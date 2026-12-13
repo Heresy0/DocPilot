@@ -1,5 +1,6 @@
 // Real app.js handlers with an in-memory DOM and mocked HTTP responses.
 const assert = require("node:assert/strict");
+const { createHash, webcrypto } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -8,7 +9,7 @@ const { test } = require("node:test");
 class Node {
   constructor(tag = "div") {
     this.tag = tag; this.children = []; this.listeners = {}; this.files = [];
-    this.value = ""; this.textContent = ""; this.hidden = false; this.className = "";
+    this.value = ""; this.checked = false; this.textContent = ""; this.hidden = false; this.className = "";
     const classes = new Set();
     this.classList = { add: v => classes.add(v), remove: v => classes.delete(v), toggle: v => classes.has(v) ? classes.delete(v) : classes.add(v) };
   }
@@ -18,8 +19,10 @@ class Node {
   addEventListener(name, callback) { this.listeners[name] = callback; }
   setAttribute() {}
   scrollIntoView() {}
+  focus() { this.focused = true; }
   reset() {}
   click() { this.clicked = true; return this.listeners.click?.(); }
+  contains(node) { return this === node || this.children.some(child => child?.contains?.(node)); }
   remove() { this.removed = true; }
   close() { this.open = false; }
   showModal() { this.open = true; }
@@ -41,7 +44,7 @@ function setup() {
   const answer = { answer: "令牌过期后重新获取。<script>bad()</script>", answerable: true, citations: [] };
   const sandbox = {
     document: { getElementById: $, createElement: tag => new Node(tag), querySelectorAll: () => [], body: new Node("body") },
-    window: { confirm: () => true }, Headers, FormData, AbortSignal, Intl, URLSearchParams, Blob,
+    window: { confirm: () => true }, Headers, FormData, AbortSignal, Intl, URLSearchParams, Blob, TextEncoder, crypto: webcrypto,
     URL: { createObjectURL: blob => { sandbox.downloadedBlob = blob; return "blob:test"; }, revokeObjectURL: () => {} },
     clearTimeout, setTimeout,
     fetch: async (url, options = {}) => {
@@ -70,6 +73,147 @@ function setup() {
   return { $, requests, run, ask, sandbox };
 }
 
+test("document filters search only the loaded scope and keep totals from that scope", () => {
+  const h = setup();
+  h.run('state.documents = [{id:"a",file_name:"首件指导.pdf",status:"ready",version:1,chunk_count:3,updated_at:"2026-11-16T00:00:00Z",publication:{state:"published"}},{id:"b",file_name:"扫描件.pdf",status:"ready",version:1,chunk_count:2,updated_at:"2026-11-16T00:00:00Z",publication:{state:"draft"}}]');
+  h.$('document-search').value = '首件';
+  h.run('renderDocuments()');
+  assert.equal(h.$('documents-body').children.length, 1);
+  assert.match(treeText(h.$('documents-body')), /首件指导/);
+  assert.equal(h.$('documents-total').textContent, 2);
+  assert.equal(h.$('document-count').textContent, 1);
+  h.$('document-filter').value = 'draft';
+  h.run('renderDocuments()');
+  assert.match(treeText(h.$('documents-body')), /没有符合条件/);
+  h.run('state.documents = []; renderDocuments()');
+  assert.equal(h.$('documents-total').textContent, 0);
+  assert(!treeText(h.$('documents-body')).includes('首件指导'));
+  assert.equal(h.requests.length, 0);
+});
+
+test("ordinary knowledge base admins can save a publication mode", async () => {
+  const h = setup(), original = h.sandbox.fetch;
+  h.sandbox.fetch = async (url, options = {}) => {
+    if (url.endsWith("/publication-mode")) {
+      const body = JSON.parse(options.body);
+      h.requests.push({ url, method: options.method, body });
+      return jsonResponse(body);
+    }
+    return original(url, options);
+  };
+  await h.run('selectBase({id:"kb1", name:"资料", permission:"admin", publication_mode:"manual"})');
+  assert.equal(h.$("publication-mode-form").hidden, false);
+  assert.equal(h.$("publication-mode").value, "manual");
+  assert.equal(h.$("save-publication-mode").disabled, true);
+
+  h.$("publication-mode").value = "auto";
+  h.$("publication-mode").listeners.change();
+  assert.equal(h.$("save-publication-mode").disabled, false);
+  await h.$("publication-mode-form").listeners.submit({ preventDefault() {} });
+  assert.deepEqual(h.requests.find(r => r.method === "PUT"), {
+    url: "/api/knowledge-bases/kb1/publication-mode", method: "PUT", body: { publication_mode: "auto" },
+  });
+  assert.match(h.$("document-publication-help").textContent, /索引完成后自动发布.*人工发布/);
+  assert.equal(h.$("save-publication-mode").disabled, true);
+
+  h.run('state.kb.permission = "editor"; updateControls()');
+  assert.equal(h.$("publication-mode-form").hidden, true);
+  h.run('state.kb.permission = "admin"; state.config = {base_path: "/erp"}; updateControls()');
+  assert.equal(h.$("publication-mode-form").hidden, true);
+});
+
+test("a late publication mode update stays scoped to its original knowledge base", async () => {
+  const h = setup();
+  h.run('var libraryA = {id:"a", name:"资料 A", permission:"admin", publication_mode:"manual"}; var libraryB = {id:"b", name:"资料 B", permission:"admin", publication_mode:"manual"}; state.bases = [libraryA, libraryB]');
+  await h.run('selectBase(libraryA)');
+  let finishUpdate;
+  h.sandbox.fetch = async url => {
+    if (url === "/api/knowledge-bases/a/publication-mode") return new Promise(resolve => { finishUpdate = resolve; });
+    return jsonResponse({ items: [] });
+  };
+  h.$("publication-mode").value = "auto";
+  h.$("publication-mode").listeners.change();
+  const saving = h.$("publication-mode-form").listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  await h.run('selectBase(libraryB)');
+  finishUpdate(jsonResponse({ publication_mode: "auto" }));
+  await saving;
+  assert.equal(h.$("publication-mode").value, "manual");
+  assert.doesNotMatch(h.$("notice").textContent, /已保存/);
+  await h.run('selectBase(libraryA)');
+  assert.equal(h.$("publication-mode").value, "auto");
+});
+
+test("upload confirmation describes automatic publication and manual exceptions", async () => {
+  const h = setup();
+  h.run('state.config = {max_upload_bytes: 1024}; state.kb = {id:"kb1", permission:"editor", publication_mode:"auto"}');
+  h.$("upload-file").files = [new File(["example"], "policy.txt")];
+  h.sandbox.fetch = async (url, options) => {
+    if (options.method !== "POST") return jsonResponse({ items: [] });
+    assert.equal(options.body.get("manufacturing_review_required"), null);
+    return jsonResponse({ document: { file_name: "policy.txt" } });
+  };
+  await h.$("upload-form").listeners.submit({ preventDefault() {} });
+  assert.match(h.$("upload-status").textContent, /索引完成后自动发布.*人工发布/);
+  assert.match(h.$("notice").textContent, /policy\.txt.*自动发布/);
+});
+
+test("legacy publisher library indicates that annotation has been retired", async () => {
+  const h = setup();
+  h.run('state.config = {max_upload_bytes: 1024}; state.kb = {id:"kb1", permission:"editor", publication_mode:"auto", manufacturing_review_enabled:true}');
+  h.$("upload-file").files = [new File(["example"], "guide.txt")];
+  let upload;
+  h.sandbox.fetch = async (url, options) => {
+    if (options.method !== "POST") return jsonResponse({ items: [] });
+    upload = options.body;
+    assert.equal(url, "/api/knowledge-bases/kb1/documents");
+    return jsonResponse({ document: { file_name: "guide.txt" } });
+  };
+  await h.$("upload-form").listeners.submit({ preventDefault() {} });
+  assert.equal(upload.get("file").name, "guide.txt");
+  assert.deepEqual([...upload.keys()], ["file"]);
+  const markup = fs.readFileSync(path.join(__dirname, "../backend/app/static/index.html"), "utf8");
+  assert.doesNotMatch(markup, /manufacturing_review_required|需要制造复核/);
+  assert.match(h.$("upload-status").textContent, /制造标注已停用/);
+});
+
+test("viewers can open published originals without receiving review or deletion controls", () => {
+  const h = setup();
+  h.run('state.documents = [{id:"a",file_name:"已发布.pdf",mime_type:"application/pdf",status:"ready",version:1,chunk_count:3,updated_at:"2026-11-16T00:00:00Z",publication:{state:"published"}},{id:"b",file_name:"草稿.pdf",mime_type:"application/pdf",status:"ready",version:1,chunk_count:2,updated_at:"2026-11-16T00:00:00Z",publication:{state:"draft"}}]; renderDocuments()');
+  const rows = h.$('documents-body').children;
+  assert.match(treeText(rows[0]), /查看原始PDF/);
+  assert(!treeText(rows[1]).includes('查看原始PDF'));
+  assert(!treeText(h.$('documents-body')).includes('预览／复核'));
+  assert(!treeText(h.$('documents-body')).includes('删除'));
+  assert.equal(h.requests.length, 0);
+});
+
+test("MES projected libraries remain document read-only for admins and support questions", async () => {
+  const h = setup();
+  h.run(`state.config = {base_path:"/mes", max_upload_bytes:1024};
+    state.kb = {id:"kb1", permission:"admin", documents_read_only:true};
+    state.documents = [{id:"guide", file_name:"指导书.pdf", mime_type:"application/pdf", status:"ready",
+      version:1, chunk_count:1, updated_at:"2026-12-09T00:00:00Z", publication:{state:"published"}}];
+    state.jobs = [{id:"job", document_id:"guide", status:"failed"}];
+    updateControls(); renderPublicationMode(); renderDocuments(); renderJobs();`);
+  assert.equal(h.run('state.kb.permission'), "admin");
+  assert.equal(h.run('canAsk()'), true);
+  assert.equal(h.$("ask-button").disabled, false);
+  assert.equal(h.$("upload-form").hidden, true);
+  assert.equal(h.$("publication-mode-form").hidden, true);
+  assert.equal(h.$("jobs-section").hidden, true);
+  assert.equal(h.$("jobs-list").children.length, 0);
+  assert.match(h.$("document-publication-help").textContent, /发布工作区维护/);
+  const rows = treeText(h.$("documents-body"));
+  assert.match(rows, /只读.*查看原始PDF/);
+  assert.doesNotMatch(rows, /预览／复核|删除/);
+
+  h.$("upload-file").files = [new File(["example"], "guide.txt")];
+  await h.$("upload-form").listeners.submit({ preventDefault() {} });
+  await h.run('reviewDocument(state.documents[0])');
+  assert.equal(h.requests.length, 0);
+});
+
 test("workspace API calls retain their prefix instead of reaching the general database", async () => {
   for (const prefix of ["", "/erp", "/mes"]) {
     const h = setup();
@@ -97,30 +241,38 @@ test("first question creates a conversation, followup reuses it, new conversatio
   assert.equal(requests.filter(r => r.url === "/api/qa").at(-1).body.conversation_id, "c2");
 });
 
-test("document review publishes the exact version and explicit OCR acknowledgement", async () => {
-  const { $, run, sandbox } = setup(); const original = sandbox.fetch; let submitted;
+test("ordinary review ignores historical manufacturing markers and preserves notes and OCR rules", async () => {
+  const { $, run, sandbox, requests } = setup(); const original = sandbox.fetch; let submitted;
   const doc = { id: "doc-review", file_name: "扫描.pdf", version: 2, status: "ready", mime_type: "application/pdf",
-    publication: { state: "draft", revision: 4 }, quality: { review_required: true } };
+    publication: { state: "draft", revision: 4 }, quality: { review_required: true }, manufacturing_review_required: true };
   sandbox.fetch = async (url, options = {}) => {
     if (url.endsWith("/review")) return { ok: true, status: 200, headers: new Headers(), json: async () => ({ document: doc,
       items: [{ content: "<script>不可作为HTML执行</script>", metadata: { parser: "tesseract", page_start: 2, page_end: 2 } }], next_after: null }) };
     if (url.endsWith("/publication")) { submitted = JSON.parse(options.body); return { ok: true, status: 200, headers: new Headers(), json: async () => doc }; }
     return original(url, options);
   };
-  run('state.kb.permission = "editor"'); await run('reviewDocument({ id: "doc-review", version: 2 })');
+  run('state.kb.permission = "editor"; state.kb.manufacturing_review_enabled = false');
+  await run('reviewDocument({ id: "doc-review", version: 2 })');
   const all = root => [root, ...root.children.flatMap(all)]; const nodes = all($("document-review-content"));
   assert(nodes.some(n => n.tag === "pre" && n.textContent.includes("<script>")));
+  assert.doesNotMatch(treeText($("document-review-content")), /制造适用性标注|引用原文/);
+  assert(requests.every(request => !request.url.endsWith("/manufacturing-metadata")));
   const publish = nodes.find(n => n.textContent === "确认发布");
-  await publish.listeners.click(); assert.equal(submitted, undefined);
-  nodes.find(n => n.tag === "textarea").value = "已核对原件，保留识别限制";
+  nodes.find(n => n.tag === "textarea").value = "   ";
+  for (const title of ["撤回问答使用", "退回待复核"]) {
+    await nodes.find(n => n.textContent === title).listeners.click();
+    assert.equal(submitted, undefined);
+  }
+  assert.equal(nodes.find(n => n.tag === "textarea").focused, true);
   nodes.find(n => n.tag === "input").checked = true; await publish.listeners.click();
-  assert.deepEqual(submitted, { expected_version: 2, expected_revision: 4, state: "published", review_note: "已核对原件，保留识别限制", acknowledge_ocr: true });
+  assert.deepEqual(submitted, { expected_version: 2, expected_revision: 4, state: "published", review_note: "", acknowledge_ocr: true });
 });
 
 test("late document preview after scope switch cannot restore private text", async () => {
   const { $, run, sandbox } = setup(); let finish, start;
   const started = new Promise(resolve => { start = resolve; });
   sandbox.fetch = async () => { start(); return new Promise(resolve => { finish = resolve; }); };
+  run('state.kb.permission = "editor"');
   const pending = run('reviewDocument({ id: "private", version: 1 })');
   await started;
   run('clearConversation(); state.revision += 1');
@@ -226,7 +378,9 @@ test("answer metadata counts document references and ignores legacy business fie
       business_citations: Array.from({ length: business }, (_, i) => ({ citation_id: `业务${i + 1}`, field_name: "step_actual_started_at" })) };
     run('renderAnswer(message("assistant", ""), response, "request-1")');
     const rendered = $("answer-area").children.at(-1);
-    assert.equal(rendered.querySelector(".citation-list").children.length, documents);
+    assert.equal(rendered.querySelector(".citation-list")?.children.length || 0, documents);
+    assert.equal(!!rendered.querySelector(".answer-evidence"), documents > 0);
+    assert.equal(rendered.querySelector(".answer-details").querySelector(".answer-meta").textContent, `文档引用 ${documents} 条 · 请求编号 request-1`);
     assert.equal(rendered.querySelector(".answer-meta").textContent, `文档引用 ${documents} 条 · 请求编号 request-1`);
   }
 });
@@ -557,4 +711,131 @@ test("zero-call evaluation sends hard zero budgets and resets consent on mode ch
   assert.equal(submitted.allow_model_calls,false);assert.equal(submitted.max_model_calls,0);assert.equal(submitted.max_tokens,0);
   $("evaluation-consent").checked=true;$("evaluation-mode").value="model";$("evaluation-mode").listeners.change();
   assert.equal($("evaluation-consent").checked,false);assert.equal($("evaluation-max-calls").disabled,false);
+});
+
+test("document overview filters processing separately and clearing restores the loaded scope", () => {
+  const h = setup();
+  h.run('state.documents = [{id:"a",file_name:"已发布.pdf",status:"ready",version:1,chunk_count:3,updated_at:"2026-11-16T00:00:00Z",publication:{state:"published"}},{id:"b",file_name:"待索引.pdf",status:"queued",version:1,chunk_count:0,updated_at:"2026-11-16T00:00:00Z",publication:{state:"draft"}}]; renderDocuments()');
+  h.$('documents-processing-filter').click();
+  assert.match(treeText(h.$('documents-body')), /待索引/);
+  assert(!treeText(h.$('documents-body')).includes('已发布.pdf'));
+  assert.equal(h.$('documents-total').textContent, 2);
+  h.$('documents-published-filter').click();
+  assert.equal(h.$('document-processing-filter').value, '');
+  assert.match(treeText(h.$('documents-body')), /已发布.pdf/);
+  h.$('document-clear-filters').click();
+  assert.equal(h.$('documents-body').children.length, 2);
+  assert.equal(h.requests.length, 0);
+});
+
+test("failed document reads stop loading and expose local recovery without erasing the last loaded list", async () => {
+  const h = setup();
+  h.run('state.documents = [{id:"old", file_name:"上次加载.pdf"}];');
+  h.sandbox.fetch = async () => { throw new Error('offline'); };
+  await h.run('refreshDocuments()');
+  assert.equal(h.$('documents-retry').hidden, false);
+  assert.match(h.$('document-status').textContent, /上次加载结果/);
+  assert.equal(h.run('state.loading'), false);
+  assert.equal(h.run('state.documents[0].id'), 'old');
+  h.sandbox.fetch = async () => jsonResponse({items:[]});
+  await h.$('documents-retry').click();
+  assert.equal(h.$('documents-retry').hidden, true);
+  assert.equal(h.$('document-status').hidden, true);
+});
+
+test("failed QA keeps the original editable question and resends the same question on manual retry", async () => {
+  const h = setup(); let attempts = 0; const submitted = [];
+  h.run('state.conversationId = "c1";');
+  h.sandbox.fetch = async (url, options = {}) => {
+    if (url === '/api/qa') {
+      attempts++; submitted.push(JSON.parse(options.body).question);
+      if (attempts === 1) throw new Error('offline');
+      return jsonResponse({answer:'完成',answerable:true,citations:[]});
+    }
+    return jsonResponse({items:[]});
+  };
+  const original = '  首件检查条件？  ';
+  await h.ask(original);
+  assert.equal(h.$('question').value, original);
+  assert.equal(attempts, 1);
+  assert.match(h.$('notice').textContent, /问题已保留/);
+  await h.ask(h.$('question').value);
+  assert.equal(attempts, 2); assert.equal(submitted[0], submitted[1]);
+  assert.equal(h.$('question').value, '');
+});
+
+test("wait notices report elapsed time without sending another request and stop after completion", async () => {
+  const h = setup(); const timers = []; const cancelled = [];
+  h.sandbox.setTimeout = (callback, delay) => { const timer = {callback, delay}; timers.push(timer); return timer; };
+  h.sandbox.clearTimeout = timer => cancelled.push(timer);
+  h.run('state.conversationId = "c1";');
+  let release, started; const ready = new Promise(resolve => { started = resolve; }); let calls = 0;
+  h.sandbox.fetch = async url => {
+    if (url === '/api/qa') { calls++; started(); await new Promise(resolve => { release = resolve; }); return jsonResponse({answer:'最终回答',answerable:true,citations:[]}); }
+    return jsonResponse({items:[]});
+  };
+  const pending = h.ask('问题'); await ready;
+  const timer = timers.find(item => item.delay === 15000); timer.callback();
+  assert.match(treeText(h.$('answer-area')), /已等待/); assert.equal(calls, 1);
+  release(); await pending;
+  assert.match(treeText(h.$('answer-area')), /最终回答/);
+  assert(cancelled.includes(timers.at(-1)));
+  timer.callback(); assert(!treeText(h.$('answer-area')).includes('已等待'));
+});
+
+test("management navigation follows the selected library permission and remains grouped on verification", async () => {
+  const h = setup(); h.run('updateControls()');
+  assert.equal(h.$('quality-nav').hidden, true);
+  admin(h.run); await h.run('setTab("verification")');
+  assert.equal(h.$('quality-nav').hidden, false);
+  assert.equal(h.$('quality-subnav').hidden, false);
+  await h.run('setTab("feedback")'); assert.equal(h.$('quality-subnav').hidden, true);
+  h.run('state.kb.permission = "viewer"; updateControls()');
+  assert.equal(h.$('quality-nav').hidden, true);
+});
+
+test("quality list read failure replaces the loading placeholder with actionable local text", async () => {
+  const h = setup(); admin(h.run);
+  h.sandbox.fetch = async () => { throw new Error('offline'); };
+  await h.run('qualityWorkspace.refresh()');
+  assert.match(treeText(h.$('quality-list')), /审核列表加载失败/);
+  assert(!treeText(h.$('quality-list')).includes('正在加载'));
+});
+
+test("verification read failure is explicit and permission loss prevents additional reads", async () => {
+  const h = setup(); admin(h.run); let calls = 0;
+  h.sandbox.fetch = async () => { calls++; throw new Error('offline'); };
+  await h.run('verificationWorkspace.refresh()');
+  assert.equal(h.$('verification-status').hidden, false);
+  assert.match(h.$('verification-status').textContent, /上次加载结果/);
+  const previous = calls;
+  h.run('state.kb.permission="viewer"; updateControls()');
+  await h.run('verificationWorkspace.refresh()'); assert.equal(calls, previous);
+  h.run('resetWorkspace()'); assert.equal(h.$('verification-status').hidden, true);
+});
+
+test("answer completion cancels the wait notice before a slow conversation list refresh", async () => {
+  const h = setup(); const timers = [], cancelled = [];
+  h.sandbox.setTimeout = (callback, delay) => { const timer = {callback, delay}; timers.push(timer); return timer; };
+  h.sandbox.clearTimeout = timer => cancelled.push(timer);
+  h.run('state.conversationId="c1"'); let release, started;
+  const ready = new Promise(resolve => { started = resolve; });
+  h.sandbox.fetch = async url => {
+    if (url === '/api/qa') return jsonResponse({answer:'已完成回答',answerable:true,citations:[]});
+    started(); await new Promise(resolve => { release=resolve; }); return jsonResponse({items:[]});
+  };
+  const pending = h.ask('问题'); await ready;
+  assert.match(treeText(h.$('answer-area')), /已完成回答/);
+  assert(cancelled.includes(timers.find(item=>item.delay===15000)));
+  release(); await pending;
+});
+
+
+test("retired workflows are absent from the generic workbench", () => {
+  const markup = fs.readFileSync(path.join(__dirname, "../backend/app/static/index.html"), "utf8");
+  for (const tab of ["qa", "documents", "quality"]) {
+    assert.match(markup, new RegExp('<button class="nav-item[^"]*" data-tab="' + tab + '"'));
+  }
+  assert.match(markup, /id="quality-nav"/);
+  assert.doesNotMatch(markup, /data-tab="guidance"|id="manufacturing-panel"|id="openmes-execution"/);
 });

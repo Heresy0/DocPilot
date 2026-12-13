@@ -19,6 +19,11 @@ def is_published(document):
     return publication(document).get("state") in ("published", "legacy_published")
 
 
+def requires_manufacturing_review(document: KnowledgeDocument) -> bool:
+    metadata = document.metadata_json or {}
+    return metadata.get("manufacturing_review_required") is True or "manufacturing" in metadata
+
+
 # 为 SQL 查询提供统一的发布条件，与 is_published 对单条记录的可见性约定对应。
 def published_predicate():
     metadata = KnowledgeDocument.metadata_json
@@ -36,9 +41,40 @@ def require_review(document):
                              "publication": pending_publication(publication(document))}
 
 
-def reviewed_publication(document, *, state, actor_id, note, acknowledge_ocr):
+def _versioned_publication(document, *, state):
     return {"state": state, "revision": publication(document).get("revision", 0) + 1,
             "document_version": document.version, "content_hash": document.content_hash,
-            "chunking_version": (document.metadata_json or {}).get("chunking_version"),
+            "chunking_version": (document.metadata_json or {}).get("chunking_version")}
+
+
+def reviewed_publication(document, *, state, actor_id, note, acknowledge_ocr):
+    return {**_versioned_publication(document, state=state),
             "reviewed_by": str(actor_id), "reviewed_at": datetime.now(timezone.utc).isoformat(),
             "review_note": note, "ocr_limitation_acknowledged": acknowledge_ocr}
+
+
+def apply_index_publication(document: KnowledgeDocument, *, automatic: bool) -> bool:
+    metadata = dict(document.metadata_json)
+    previous = publication(document)
+    state = previous.get("state")
+    if state == "withdrawn" or (state == "draft" and previous.get("reviewed_by")):
+        # 重建索引不能解除人工撤回或退回，同时使旧复核页面的修订号失效。
+        metadata["publication"] = {**previous, "revision": previous.get("revision", 0) + 1}
+        document.metadata_json = metadata
+        return False
+    if (not automatic or document.status != "ready" or not metadata.get("chunk_count")
+            or metadata.get("quality", {}).get("review_required") or requires_manufacturing_review(document)):
+        require_review(document)
+        return False
+
+    metadata["publication"] = {
+        **_versioned_publication(document, state="published"),
+        "method": "automatic",
+        "published_at": datetime.now(timezone.utc).isoformat(),
+        "reviewed_by": None,
+        "reviewed_at": None,
+        "review_note": "",
+        "ocr_limitation_acknowledged": False,
+    }
+    document.metadata_json = metadata
+    return True

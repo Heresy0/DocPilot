@@ -1,6 +1,7 @@
 # 通用问答与资料管理的 HTTP 数据模型，约定输入字段、类型检查和返回结构。
 from uuid import UUID
-from pydantic import BaseModel, Field
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field
 from .knowledge.answer.models import AnswerResult
 from datetime import datetime
 
@@ -24,11 +25,22 @@ class KnowledgeQuestionResponse(AnswerResult):
     conversation_context_ms: float | None = None
 
 
+PublicationMode = Literal["manual", "auto"]
+
+
+class KnowledgeBasePublicationMode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    publication_mode: PublicationMode
+
+
 class KnowledgeBaseSummary(BaseModel):
     id: UUID
     name: str
     visibility: str
     permission: str
+    publication_mode: PublicationMode
+    manufacturing_review_enabled: bool = False
+    documents_read_only: bool = False
 
 
 class KnowledgeBaseListResponse(BaseModel):
@@ -46,6 +58,7 @@ class KnowledgeDocumentSummary(BaseModel):
     updated_at: datetime
     publication: dict = Field(default_factory=dict)
     quality: dict = Field(default_factory=dict)
+    manufacturing_review_required: bool = False
 
 
 class KnowledgeDocumentListResponse(BaseModel):

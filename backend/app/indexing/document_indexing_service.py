@@ -11,19 +11,21 @@ from langchain_core.embeddings import Embeddings
 from langchain_core.documents import Document
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
+from ..audit_service import AuditService
 from ..knowledge.keyword_tokenizer import build_keyword_text
 from ..documents.policy_metadata import enrich_chunks
 from ..documents.chunk_quality import summarize_quality
 from ..documents.file_splitter import split_file
 from ..documents.ocr_review import review_revision
 from ..documents.parent_chunks import publish_parents
-from ..documents.publication import require_review
+from ..documents.publication import apply_index_publication
 
 from ..config import Settings
 from ..model_usage import audited_scope
 from ..db.models import (
     EMBEDDING_DIMENSION,
     DocumentChunk,
+    KnowledgeBase,
     KnowledgeDocument,
     Tenant,
 )
@@ -205,8 +207,8 @@ class DocumentIndexingService:
                 ),
             }
 
-            require_review(document)
             publish_parents(self._session, document, new_chunks)
+            self._apply_publication_policy(document)
             self._session.commit()
 
         except Exception:
@@ -229,6 +231,7 @@ class DocumentIndexingService:
         candidate_mime_type: str,
         candidate_content_hash: str,
         final_storage_uri: str,
+        manufacturing_review_required: bool = False,
     ) -> int:
         """把暂存候选文件写入指定文档和目标版本。"""
         if target_version < 1:
@@ -275,6 +278,7 @@ class DocumentIndexingService:
             current = self._candidate_is_current(
                 document=document,
                 target_version=target_version,
+                manufacturing_review_required=manufacturing_review_required,
                 candidate_file_name=(
                     candidate_file_name
                 ),
@@ -346,6 +350,7 @@ class DocumentIndexingService:
             if self._candidate_is_current(
                 document=document,
                 target_version=target_version,
+                manufacturing_review_required=manufacturing_review_required,
                 candidate_file_name=(
                     candidate_file_name
                 ),
@@ -422,9 +427,11 @@ class DocumentIndexingService:
                     self._settings.embedding_model
                 ),
             }
+            if manufacturing_review_required:
+                document.metadata_json = {**document.metadata_json, "manufacturing_review_required": True}
 
-            require_review(document)
             publish_parents(self._session, document, new_chunks)
+            self._apply_publication_policy(document)
             self._session.commit()
 
         except Exception:
@@ -432,6 +439,22 @@ class DocumentIndexingService:
             raise
 
         return len(new_chunks)
+
+    def _apply_publication_policy(self, document: KnowledgeDocument) -> None:
+        if document.knowledge_base_id in getattr(self._settings, "manufacturing_publisher_kb_ids", ()):
+            document.metadata_json = {**document.metadata_json, "manufacturing_review_required": True}
+        mode = self._session.scalar(select(KnowledgeBase.publication_mode).where(
+            KnowledgeBase.tenant_id == document.tenant_id,
+            KnowledgeBase.id == document.knowledge_base_id,
+            KnowledgeBase.status == "active",
+        ))
+        if apply_index_publication(document, automatic=mode == "auto"):
+            AuditService(self._session).add(
+                tenant_id=document.tenant_id, actor_user_id=None, knowledge_base_id=document.knowledge_base_id,
+                action="document.publication_changed", resource_type="document",
+                resource_id=document.id, outcome="success",
+                details={"document_version": document.version, "reason": "automatic"},
+            )
 
     def _lock_tenant(self, scope):
         tenant = self._session.scalar(select(Tenant).where(Tenant.id == scope.tenant_id).with_for_update())
@@ -550,6 +573,7 @@ class DocumentIndexingService:
         candidate_mime_type: str,
         candidate_content_hash: str,
         final_storage_uri: str,
+        manufacturing_review_required: bool,
     ) -> bool:
         if (
             document.status != "ready"
@@ -573,7 +597,8 @@ class DocumentIndexingService:
         metadata = dict(document.metadata_json)
 
         if (
-            metadata.get("chunking_version")
+            (manufacturing_review_required and metadata.get("manufacturing_review_required") is not True)
+            or metadata.get("chunking_version")
             != CHUNKING_VERSION
             or metadata.get("ocr_review_revision") != review_revision(candidate_content_hash)
             or metadata.get("embedding_model")

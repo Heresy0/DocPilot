@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from redis.exceptions import TimeoutError as RedisTimeout
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, select
 from sqlalchemy.pool import StaticPool
 
 from backend.app.api import knowledge_bases
@@ -15,6 +15,7 @@ from backend.app.api.knowledge_bases import (
 )
 from backend.app.db.base import Base
 from backend.app.db.models import (
+    AuditEvent,
     Department,
     DepartmentMembership,
     DocumentListRevision,
@@ -259,6 +260,62 @@ def test_lists_only_accessible_knowledge_bases(
     }
 
     assert "人力资源部知识库" not in permissions
+    assert {item["publication_mode"] for item in items} == {"manual"}
+    assert all(not item["manufacturing_review_enabled"] and not item["documents_read_only"] for item in items)
+
+
+def _grant_knowledge_base_admin(context):
+    app = context["app"]
+    principal = context["principal"]
+    kb_id = context["special_kb_id"]
+    with app.state.database_session_factory.begin() as session:
+        grant = session.scalar(select(KnowledgeBaseUserGrant).where(
+            KnowledgeBaseUserGrant.tenant_id == principal.tenant_id,
+            KnowledgeBaseUserGrant.knowledge_base_id == kb_id,
+            KnowledgeBaseUserGrant.user_id == principal.user_id,
+        ))
+        grant.permission = "admin"
+    return kb_id
+
+
+def test_admin_can_change_publication_mode_and_audit_once_per_change(api_context):
+    app = api_context["app"]
+    principal = api_context["principal"]
+    app.dependency_overrides[get_current_principal] = lambda: principal
+    kb_id = _grant_knowledge_base_admin(api_context)
+    path = f"/api/knowledge-bases/{kb_id}/publication-mode"
+
+    with TestClient(app) as client:
+        invalid = client.put(path, json={"publication_mode": "unknown"})
+        assert invalid.status_code == 422
+        for mode in ("auto", "auto", "manual"):
+            response = client.put(path, json={"publication_mode": mode})
+            assert response.status_code == 200
+            assert response.json() == {"publication_mode": mode}
+            listing = client.get("/api/knowledge-bases").json()["items"]
+            assert {item["id"]: item["publication_mode"] for item in listing}[str(kb_id)] == mode
+
+    with app.state.database_session_factory() as session:
+        events = session.scalars(select(AuditEvent).where(
+            AuditEvent.action == "knowledge_base.publication_mode_changed",
+        )).all()
+        assert sorted(event.details_json["reason"] for event in events) == ["auto", "manual"]
+        assert all(event.knowledge_base_id == kb_id and event.actor_user_id == principal.user_id for event in events)
+
+
+def test_publication_mode_requires_admin_and_writable_knowledge_base(api_context):
+    app = api_context["app"]
+    app.dependency_overrides[get_current_principal] = lambda: api_context["principal"]
+    kb_id = api_context["special_kb_id"]
+    path = f"/api/knowledge-bases/{kb_id}/publication-mode"
+
+    with TestClient(app) as client:
+        assert client.put(path, json={"publication_mode": "auto"}).status_code == 403
+        _grant_knowledge_base_admin(api_context)
+        app.state.shared_manufacturing_library = Mock(is_managed=lambda candidate: candidate == kb_id)
+        response = client.put(path, json={"publication_mode": "auto"})
+        assert response.status_code == 403
+        assert "只读" in response.json()["detail"]
 
 
 def test_lists_documents_only_in_requested_knowledge_base(

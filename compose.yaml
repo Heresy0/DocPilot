@@ -290,6 +290,7 @@ services:
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      - ./monitoring/vector-sync-targets:/etc/prometheus/vector-sync-targets:ro
       - enterprise_prometheus_data:/prometheus
     depends_on:
       api:

@@ -79,8 +79,7 @@ func loadServiceSettings() (workerSettings, error) {
 		}
 		token = strings.TrimSpace(string(contents))
 	}
-	username, password, found := strings.Cut(token, ":")
-	if !found || username == "" || password == "" || strings.ContainsAny(token, "\r\n") {
+	if !validWorkerToken(token) {
 		return workerSettings{}, errors.New("Milvus Worker 凭据需要是 username:password")
 	}
 	return workerSettings{
@@ -89,6 +88,11 @@ func loadServiceSettings() (workerSettings, error) {
 		milvusCollection: collection,
 		milvusToken:      token,
 	}, nil
+}
+
+func validWorkerToken(token string) bool {
+	username, password, found := strings.Cut(token, ":")
+	return found && username != "" && password != "" && !strings.ContainsAny(token, "\r\n")
 }
 
 func serviceSetting(key, fallback string) string {

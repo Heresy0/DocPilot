@@ -49,6 +49,20 @@ def test_empty_authorization_never_calls_milvus():
     transport.post.assert_not_called()
 
 
+def test_routed_orphan_scan_only_queries_owned_tenant_and_library_pairs():
+    vector_store, transport = store()
+    first_tenant, second_tenant, first_library, second_library = (uuid4() for _ in range(4))
+    scopes = frozenset({(first_tenant, first_library), (second_tenant, second_library)})
+    assert vector_store.old_records(cutoff=120, scopes=frozenset()) == []
+    transport.post.assert_not_called()
+    vector_store.old_records(cutoff=120, scopes=scopes)
+    query = transport.post.call_args.kwargs["json"]
+    assert query["filter"].startswith("created_at < 120 and (")
+    for tenant, library in scopes:
+        assert f'(tenant_id == "{tenant}" and knowledge_base_id in ["{library}"])' in query["filter"]
+    assert " or " in query["filter"]
+
+
 @pytest.mark.parametrize("change", ["nan", "dimension", "identity", "generation", "mixed", "duplicate"])
 def test_invalid_records_rejected_before_network(change):
     vector_store, transport = store()

@@ -7,18 +7,19 @@ M2 提供可审核的制造文件目录、确定性选版和检索范围。入�
 ## 审核流程
 
 所有接口沿用 Keycloak 身份及知识库 `editor` 权限，只能操作当前租户的当前文档；响应禁止缓存。
+制造标注入口限于已配置的制造共享发布库。单 API 的 ERP 发布范围沿用 MES 的共享库订阅配置；独立审核环境通过 `MANUFACTURING_SHARED_LIBRARY_PUBLISHER_KB_IDS` 指定实际授权的库 UUID。
 
 | 操作 | 接口 | 关键约束 |
 | --- | --- | --- |
 | 预览权威正文与锚点 | `GET /api/knowledge-bases/{kb_id}/documents/{doc_id}/review` | 可用 `expected_version`、`after_index`、`limit` 分页；`include_parents=true` 返回当前父块 |
 | 查看制造标注 | `GET /api/knowledge-bases/{kb_id}/documents/{doc_id}/manufacturing-metadata` | 未配置时 `manufacturing=null`、`revision=0` |
 | 保存草稿、复核草稿 | `PUT /api/knowledge-bases/{kb_id}/documents/{doc_id}/manufacturing-metadata` | 文档版本和标注修订双重并发检查 |
-| 发布或撤回文档 | `PUT /api/knowledge-bases/{kb_id}/documents/{doc_id}/publication` | 复用已有发布接口和发布修订；制造资料必须有当前适用性复核 |
+| 发布、撤回或退回待复核 | `PUT /api/knowledge-bases/{kb_id}/documents/{doc_id}/publication` | 发布制造资料需要当前适用性复核。撤回和退回待复核须填写原因 |
 
 操作顺序：
 
 1. 编辑者预览当前文档及 SQL 分块。预览返回分块 `id`、`content`、`content_hash` 和 `vector_generation`；父块窗口额外返回父块 ID、正文、指纹及索引区间。不能从过期向量记录或本地另存的文本构造锚点。
-2. 写入 `state=draft`、当前 `expected_document_version`、当前 `expected_revision`、完整 `metadata` 和非空 `review_note`。每次保存递增标注修订，并使文档发布状态回到草稿。
+2. 写入 `state=draft`、当前 `expected_document_version`、当前 `expected_revision` 和完整 `metadata`。可选填 `review_note`。每次保存递增标注修订，并使文档发布状态回到草稿。
 3. 核对实际原件、业务版本、适用范围、摘录和条件后，使用同一份完整标注、最新修订写入 `state=reviewed`。初次直接复核、复核时同时改变标注、使用旧文档版本或旧修订都返回 409。
 4. 使用最新的发布修订调用既有发布接口。索引必须完成且有正文；OCR 资料继续要求明确确认识别限制。发布时再次检查制造审核及 SQL 锚点。
 
@@ -34,7 +35,7 @@ M2 提供可审核的制造文件目录、确定性选版和检索范围。入�
 | `expected_revision` | 当前制造标注修订；初次为 0 |
 | `state` | `draft` 或 `reviewed` |
 | `metadata` | 下述 `manufacturing-metadata-v1` 标注 |
-| `review_note` | 1～2,000 字符的复核或修改说明 |
+| `review_note` | 保存草稿和复核时均可选填，最多 2,000 字符 |
 
 `metadata` 字段：
 

@@ -2,6 +2,7 @@
 import hashlib
 from dataclasses import dataclass
 from os import name as operating_system
+from os.path import abspath
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 from uuid import UUID
@@ -32,12 +33,27 @@ class ManagedDocumentFileService:
         self,
         *,
         storage_dir: str | Path,
+        source_storage_dir: str | Path | None = None,
     ) -> None:
         self._storage_dir = (
             Path(storage_dir)
             .expanduser()
             .resolve()
         )
+        # API 写入 URI 时使用的根目录在 Worker 中可能不存在。
+        self._source_storage_dir = (
+            Path(abspath(Path(source_storage_dir).expanduser()))
+            if source_storage_dir is not None
+            else self._storage_dir
+        )
+
+    def canonical_path(self, path: Path) -> Path:
+        """Express a mounted file using the logical root shared with workers."""
+        try:
+            relative_path = path.resolve().relative_to(self._storage_dir)
+        except ValueError as exc:
+            raise ManagedDocumentPathError("文件路径不在受管存储目录中") from exc
+        return self._source_storage_dir / relative_path
 
     def prepare_candidate(
         self,
@@ -194,18 +210,7 @@ class ManagedDocumentFileService:
         *,
         scope: RetrievalScope,
     ) -> Path:
-        path = self._resolve_managed_uri(storage_uri)
-        expected_directory = (
-            self._scope_directory(scope)
-            / ".staging"
-        ).resolve()
-
-        if path.parent != expected_directory:
-            raise ManagedDocumentPathError(
-                "候选文件不在当前知识库的暂存目录中"
-            )
-
-        return path
+        return self._resolve_scoped_uri(storage_uri, scope=scope, staged=True)
 
     def resolve_target_uri(
         self,
@@ -213,50 +218,28 @@ class ManagedDocumentFileService:
         *,
         scope: RetrievalScope,
     ) -> Path:
-        path = self._resolve_managed_uri(storage_uri)
+        return self._resolve_scoped_uri(storage_uri, scope=scope, staged=False)
 
-        if path.parent != self._scope_directory(scope):
-            raise ManagedDocumentPathError(
-                "正式文件不在当前知识库的存储目录中"
-            )
-
-        return path
-
-    def _scope_directory(
-        self,
-        scope: RetrievalScope,
-    ) -> Path:
-        directory = (
-            self._storage_dir
-            / str(scope.tenant_id)
-            / str(scope.knowledge_base_id)
-        ).resolve()
-
-        try:
-            directory.relative_to(self._storage_dir)
-
-        except ValueError as exc:
-            raise ManagedDocumentPathError(
-                "知识库存储路径不在受管目录中"
-            ) from exc
-
-        return directory
-
-    def _resolve_managed_uri(
+    def _resolve_scoped_uri(
         self,
         storage_uri: str,
+        *,
+        scope: RetrievalScope,
+        staged: bool,
     ) -> Path:
-        parsed = urlparse(storage_uri)
-
+        try:
+            parsed = urlparse(storage_uri)
+            decoded_path = unquote(parsed.path, errors="strict")
+        except ValueError as exc:
+            raise ManagedDocumentPathError("文件路径无效") from exc
         if (
             parsed.scheme.lower() != "file"
             or parsed.netloc not in {"", "localhost"}
+            or parsed.query
+            or parsed.fragment
+            or "\x00" in decoded_path
         ):
-            raise ManagedDocumentPathError(
-                "只支持受管目录中的本地文件"
-            )
-
-        decoded_path = unquote(parsed.path)
+            raise ManagedDocumentPathError("只支持受管目录中的本地文件")
 
         if (
             operating_system == "nt"
@@ -266,15 +249,33 @@ class ManagedDocumentFileService:
         ):
             decoded_path = decoded_path[1:]
 
-        path = Path(decoded_path).resolve()
+        logical_path = Path(decoded_path)
+        if not logical_path.is_absolute() or ".." in logical_path.parts:
+            raise ManagedDocumentPathError("文件路径不在受管存储目录中")
 
         try:
-            path.relative_to(self._storage_dir)
-
+            relative = Path(abspath(logical_path)).relative_to(self._source_storage_dir)
         except ValueError as exc:
+            raise ManagedDocumentPathError("文件路径不在受管存储目录中") from exc
+
+        expected_directory = Path(str(scope.tenant_id), str(scope.knowledge_base_id))
+        if staged:
+            expected_directory /= ".staging"
+        if scope.knowledge_base_id is None or relative.parent != expected_directory:
             raise ManagedDocumentPathError(
-                "文件路径不在受管存储目录中"
-            ) from exc
+                "候选文件不在当前知识库的暂存目录中"
+                if staged
+                else "正式文件不在当前知识库的存储目录中"
+            )
+
+        path = self._storage_dir / relative
+        try:
+            resolved = path.resolve()
+        except (OSError, RuntimeError) as exc:
+            raise ManagedDocumentPathError("无法安全确认受管文件路径") from exc
+        if resolved != path:
+            # 拒绝重定向到卷外或其他知识库的链接。
+            raise ManagedDocumentPathError("文件链接不在当前知识库的受管路径中")
 
         return path
 

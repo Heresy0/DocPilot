@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -17,10 +18,13 @@ import (
 )
 
 const (
-	previewTimeout = 5 * time.Second
-	deleteTimeout  = 10 * time.Second
-	jobTimeout     = 20 * time.Second
-	pollInterval   = time.Second
+	previewTimeout  = 5 * time.Second
+	deleteTimeout   = 10 * time.Second
+	jobTimeout      = 20 * time.Second
+	pollInterval    = time.Second
+	orphanInterval  = time.Hour
+	orphanRetention = 24 * time.Hour
+	orphanLimit     = 1000
 )
 
 func main() {
@@ -37,14 +41,25 @@ func run(ctx context.Context, args []string) error {
 	once := flags.Bool("once", false, "preview one due delete job")
 	deleteTest := flags.Bool("delete-test", false, "consume one delete job using test configuration")
 	continuous := flags.Bool("run", false, "continuously consume delete jobs using service configuration")
+	allOperations := flags.Bool("all-operations", false, "also consume upserts and reclaim orphan vectors")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
 	}
-	if flags.NArg() != 0 || *once == *continuous || (*continuous && *deleteTest) {
-		return errors.New("use --once [--delete-test] or --run")
+	if flags.NArg() != 0 || *once == *continuous || (*continuous && *deleteTest) || (*allOperations && !*continuous) {
+		return errors.New("use --once [--delete-test] or --run [--all-operations]")
+	}
+	if path := strings.TrimSpace(os.Getenv("WORKER_ROUTES_FILE")); path != "" {
+		if !*continuous || !*allOperations {
+			return errors.New("WORKER_ROUTES_FILE requires --run --all-operations")
+		}
+		routes, err := loadVectorWorkerRoutes(path)
+		if err != nil {
+			return err
+		}
+		return runRoutedVectorWorker(ctx, routes)
 	}
 
 	settings, err := loadWorkerSettings(*continuous, *deleteTest)
@@ -54,6 +69,9 @@ func run(ctx context.Context, args []string) error {
 	dbConfig, err := pgx.ParseConfig(settings.databaseURL)
 	if err != nil {
 		return errors.New("invalid PostgreSQL connection configuration")
+	}
+	if dbConfig.ConnectTimeout == 0 {
+		dbConfig.ConnectTimeout = databaseTimeout
 	}
 	db := sql.OpenDB(stdlib.GetConnector(*dbConfig))
 	defer db.Close()
@@ -68,36 +86,29 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	operations := vectorJobOperations{delete: milvus.delete}
+	if *allOperations {
+		operations.upsert = milvus.upsert
+	}
 	if *deleteTest {
 		jobCtx, cancel := context.WithTimeout(ctx, jobTimeout)
 		defer cancel()
-		processed, err := processOnce(jobCtx, db, milvus.delete, deleteTimeout)
+		processed, err := processOnce(jobCtx, db, operations, deleteTimeout)
 		if err == nil && !processed {
 			fmt.Println("no due delete job")
 		}
 		return err
 	}
 
-	log.Print("vector sync delete worker started")
-	for ctx.Err() == nil {
-		jobCtx, cancel := context.WithTimeout(ctx, jobTimeout)
-		processed, err := processOnce(jobCtx, db, milvus.delete, deleteTimeout)
-		cancel()
-		if ctx.Err() != nil {
-			break
-		}
+	metrics := newVectorWorkerMetrics()
+	if address := strings.TrimSpace(os.Getenv("VECTOR_SYNC_METRICS_ADDR")); address != "" {
+		stopMetrics, err := startMetricsServer(address, metrics.handler())
 		if err != nil {
-			log.Printf("vector sync iteration: %v", err)
+			return err
 		}
-		if processed && err == nil {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(pollInterval):
-		}
+		defer stopMetrics()
 	}
-	log.Print("vector sync delete worker stopped")
+	newVectorPoller("", db, milvus, operations, metrics).run(ctx)
 	return nil
 }
 
@@ -108,7 +119,7 @@ func previewOnce(ctx context.Context, db *sql.DB) error {
 	}
 	defer tx.Rollback()
 
-	job, found, err := claimDeleteJob(ctx, tx)
+	job, found, err := claimVectorJob(ctx, tx, false, nil)
 	if err != nil {
 		return err
 	}

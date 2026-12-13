@@ -9,6 +9,7 @@ from uuid import UUID
 import requests
 
 from ...db.models import EMBEDDING_DIMENSION
+from ...security.retrieval_scope import RetrievalScope
 from ..request_budget import active_deadline, remaining_timeout
 
 
@@ -164,10 +165,19 @@ class MilvusVectorStore:
             expression += " and generation == " + json.dumps(self._generation(generation))
         self._call("entities/delete", filter=expression)
 
-    def old_records(self, *, cutoff, offset=0, limit=1000, exclude_generations=()):
+    def old_records(self, *, cutoff, offset=0, limit=1000, exclude_generations=(), scopes=None):
         expression = f"created_at < {int(cutoff)}"
         if exclude_generations:
             expression += " and generation not in " + json.dumps(sorted({self._generation(g) for g in exclude_generations}))
+        if scopes is not None:
+            if not scopes:
+                return []
+            by_tenant = {}
+            for tenant, knowledge_base in sorted(scopes):
+                by_tenant.setdefault(tenant, set()).add(knowledge_base)
+            owned_filters = [self._scope_filter(RetrievalScope(tenant_id=tenant, knowledge_base_ids=ids))
+                             for tenant, ids in by_tenant.items()]
+            expression += " and (" + " or ".join(f"({scope_filter})" for scope_filter in owned_filters) + ")"
         return self._call("entities/query", filter=expression, offset=offset, limit=limit,
                           outputFields=["id", "tenant_id", "knowledge_base_id", "document_id", "generation"],
                           consistencyLevel="Strong") or []

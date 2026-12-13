@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.config import required_env
 from backend.app.db.conversation_models import Conversation
-from backend.app.db.models import KnowledgeBase, KnowledgeDocument, Tenant, User
+from backend.app.db.models import DocumentIndexingJob, KnowledgeBase, KnowledgeDocument, Tenant, User
 from backend.app.db.verification_models import QualityEvaluationJob as Job, QualityEvaluationReview, QualityImprovement, QualityImprovementEvent
 from backend.app.quality.eval_budget import EvaluationStopped, EvaluationBudget
 from backend.app.quality.evaluation_worker import QualityEvaluationWorker
@@ -44,11 +44,13 @@ def test_runtime_upgrade_joins_legacy_memory_and_quality_without_data_loss(start
             connection.execute(text(f'CREATE SCHEMA "{schema}"'))
         created = True
         with engine.begin() as connection:
-            for model in (Tenant, User, KnowledgeBase, KnowledgeDocument, Conversation):
+            for model in (Tenant, User, KnowledgeBase, KnowledgeDocument, DocumentIndexingJob, Conversation):
                 model.__table__.create(connection)
-            # The e1 baseline predates memory_json; current ORM models already
-            # include it, so restore the historical shape before applying branches.
+            # The ORM models include columns added after these starting revisions.
+            # Restore the historical shape before applying the migration graph.
             connection.execute(text('ALTER TABLE conversations DROP COLUMN memory_json'))
+            connection.execute(text('ALTER TABLE knowledge_bases DROP COLUMN publication_mode'))
+            connection.execute(text('ALTER TABLE document_indexing_jobs DROP COLUMN manufacturing_review_required'))
             context = MigrationContext.configure(connection, opts={
                 'fn': lambda revisions, _: script._upgrade_revs('head', revisions)})
             with Operations.context(context):

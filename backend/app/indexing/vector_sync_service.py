@@ -2,12 +2,14 @@
 import logging
 from datetime import datetime, timedelta, timezone
 from time import time
+from uuid import UUID
 
 from sqlalchemy import select
 
 from ..db.models import DocumentChunk, VectorSyncJob, Tenant
 from ..security.retrieval_scope import RetrievalScope
 from ..knowledge.retrieval.milvus_store import vector_record_id
+from ..worker_routes import worker_scope_filter
 
 logger = logging.getLogger(__name__)
 
@@ -19,13 +21,15 @@ def enqueue_vector_delete(session, *, scope, document_id, generation=None):
 
 # 执行 SQL 中持久化的 Milvus 写入或删除任务，供索引 Worker 重试跨存储操作。
 class VectorSyncService:
-    def __init__(self, session, store):
+    def __init__(self, session, store, *, scopes=None):
         self.session, self.store = session, store
+        self.scopes = scopes
 
     def run_once(self, *, delete_enabled=True):
         now = datetime.now(timezone.utc)
         query = select(VectorSyncJob).where(
             VectorSyncJob.status == "queued", VectorSyncJob.available_at <= now,
+            worker_scope_filter(VectorSyncJob, self.scopes),
         )
         if not delete_enabled:
             query = query.where(VectorSyncJob.operation == "upsert")
@@ -69,16 +73,20 @@ class VectorSyncService:
         # 有限量扫描补充持久化删除队列，清理由发布失败留下的孤立向量。
         protected = set(self.session.scalars(select(DocumentChunk.vector_generation).distinct()).all())
         self.session.rollback()
-        rows = self.store.old_records(cutoff=time() - retention_hours * 3600, limit=limit, exclude_generations=protected)
+        filters = {"cutoff": time() - retention_hours * 3600, "limit": limit, "exclude_generations": protected}
+        if self.scopes is not None:
+            filters["scopes"] = self.scopes
+        rows = self.store.old_records(**filters)
         cleaned = 0
         seen = set()
         for row in rows:
             key = (row["tenant_id"], row["knowledge_base_id"], row["document_id"], row["generation"])
             if key in seen or row["generation"] in protected:
                 continue
-            seen.add(key)
-            from uuid import UUID
             scope = RetrievalScope(UUID(row["tenant_id"]), UUID(row["knowledge_base_id"]))
+            if self.scopes is not None and (scope.tenant_id, scope.knowledge_base_id) not in self.scopes:
+                continue
+            seen.add(key)
             try:
                 # 初筛后锁住租户，删除前再次确认 SQL 未引用这批向量。
                 self.session.scalar(select(Tenant).where(Tenant.id == scope.tenant_id).with_for_update())

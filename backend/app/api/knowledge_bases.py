@@ -25,11 +25,13 @@ from ..db.models import (
     KnowledgeDocument,
     DocumentChunk,
     DocumentListRevision,
+    Tenant,
 )
 from ..schemas import (
     AuditEventListResponse,
     AuditEventSummary,
     KnowledgeBaseListResponse,
+    KnowledgeBasePublicationMode,
     KnowledgeBaseSummary,
     KnowledgeDocumentListResponse,
     KnowledgeDocumentSummary,
@@ -76,7 +78,9 @@ from ..documents.document_deletion_service import (
     DocumentNotFoundError,
 )
 from ..knowledge.retrieval.chunk_repository import ChunkRepository
-from ..documents.publication import publication, published_predicate
+from ..documents.publication import publication, published_predicate, requires_manufacturing_review
+from .document_review import manufacturing_review_enabled, require_writable_documents, shared_library_for
+from .shared_manufacturing_library import refresh_shared_library
 
 
 router = APIRouter(
@@ -105,46 +109,47 @@ def _indexing_job_detail(
     )
 
 def _load_document_list(
-        session: Session,
-        *,
-        tenant_id: UUID,
-        knowledge_base_id: UUID,
+    session: Session,
+    *,
+    tenant_id: UUID,
+    knowledge_base_id: UUID,
+    published_only: bool = False,
 ) -> KnowledgeDocumentListResponse:
-        documents = session.scalars(
-            select(KnowledgeDocument)
-            .where(
-                KnowledgeDocument.tenant_id == tenant_id,
-                KnowledgeDocument.knowledge_base_id == knowledge_base_id,
-            )
-            .order_by(
-                KnowledgeDocument.updated_at.desc(),
-                KnowledgeDocument.id,
-            )
-        ).all()
+    query = select(KnowledgeDocument).where(
+        KnowledgeDocument.tenant_id == tenant_id,
+        KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+    )
+    if published_only:
+        query = query.where(KnowledgeDocument.status == "ready", published_predicate())
+    documents = session.scalars(
+        query.order_by(KnowledgeDocument.updated_at.desc(), KnowledgeDocument.id)
+    ).all()
 
-        return KnowledgeDocumentListResponse(
-            items=[
-                KnowledgeDocumentSummary(
-                    id=document.id,
-                    file_name=document.file_name,
-                    mime_type=document.mime_type,
-                    status=document.status,
-                    version=document.version,
-                    chunk_count=_document_chunk_count(document),
-                    created_at=document.created_at,
-                    updated_at=document.updated_at,
-                    publication=publication(document),
-                    quality=(document.metadata_json or {}).get("quality", {}),
-                )
-                for document in documents
-            ]
-        )
+    return KnowledgeDocumentListResponse(
+        items=[
+            KnowledgeDocumentSummary(
+                id=document.id,
+                file_name=document.file_name,
+                mime_type=document.mime_type,
+                status=document.status,
+                version=document.version,
+                chunk_count=_document_chunk_count(document),
+                created_at=document.created_at,
+                updated_at=document.updated_at,
+                publication=publication(document),
+                quality=(document.metadata_json or {}).get("quality", {}),
+                manufacturing_review_required=requires_manufacturing_review(document),
+            )
+            for document in documents
+        ]
+    )
 
 @router.get(
     "",
     response_model=KnowledgeBaseListResponse,
 )
 def list_accessible_knowledge_bases(
+    request: Request,
     principal: Principal = Depends(
         get_current_principal
     ),
@@ -186,10 +191,51 @@ def list_accessible_knowledge_bases(
                 name=knowledge_base.name,
                 visibility=knowledge_base.visibility,
                 permission=permission,
+                publication_mode=knowledge_base.publication_mode,
+                manufacturing_review_enabled=manufacturing_review_enabled(request, knowledge_base.id),
+                documents_read_only=shared_library_for(request, knowledge_base.id) is not None,
             )
         )
 
     return KnowledgeBaseListResponse(items=items)
+
+
+@router.put("/{knowledge_base_id}/publication-mode", response_model=KnowledgeBasePublicationMode)
+def update_knowledge_base_publication_mode(
+    knowledge_base_id: UUID,
+    payload: KnowledgeBasePublicationMode,
+    request: Request,
+    principal: Principal = Depends(get_current_principal),
+    session: Session = Depends(get_database_session),
+) -> KnowledgeBasePublicationMode:
+    """更改后续索引完成时使用的文档发布方式。"""
+    # 沿用索引切换时的租户先加锁顺序，提交前切换策略不会与发布决定交错。
+    session.scalar(select(Tenant.id).where(Tenant.id == principal.tenant_id).with_for_update())
+    try:
+        AuthorizationService(session).require_permission(
+            principal=principal, knowledge_base_id=knowledge_base_id, required_permission="admin",
+        )
+    except AuthorizationDenied as exc:
+        raise HTTPException(403, str(exc)) from exc
+    require_writable_documents(request, knowledge_base_id)
+    knowledge_base = session.scalar(select(KnowledgeBase).where(
+        KnowledgeBase.id == knowledge_base_id,
+        KnowledgeBase.tenant_id == principal.tenant_id,
+        KnowledgeBase.status == "active",
+    ).with_for_update().execution_options(populate_existing=True))
+    if knowledge_base is None:
+        raise HTTPException(403, "没有权限访问该知识库。")
+
+    if knowledge_base.publication_mode != payload.publication_mode:
+        knowledge_base.publication_mode = payload.publication_mode
+        AuditService(session).add(
+            tenant_id=principal.tenant_id, actor_user_id=principal.user_id,
+            knowledge_base_id=knowledge_base_id, action="knowledge_base.publication_mode_changed",
+            resource_type="knowledge_base", resource_id=knowledge_base_id, outcome="success",
+            request_id=getattr(request.state, "request_id", None), details={"reason": payload.publication_mode},
+        )
+    session.commit()
+    return payload
 
 
 def _document_chunk_count(
@@ -253,6 +299,15 @@ def list_knowledge_base_documents(
         ) from exc
 
     tenant_id = principal.tenant_id
+    if shared_library_for(request, knowledge_base_id) is not None:
+        refresh_shared_library(request, tenant_id, {knowledge_base_id})
+        return _load_document_list(
+            session,
+            tenant_id=tenant_id,
+            knowledge_base_id=knowledge_base_id,
+            published_only=True,
+        )
+
     cache = getattr(request.app.state, "document_list_cache", None)
     revision = None
     cache_key = None
@@ -307,6 +362,7 @@ def preview_citation(
     expected_version: Annotated[int | None, Query(ge=1)] = None,
     principal: Principal = Depends(get_current_principal),
     session: Session = Depends(get_database_session),
+    request: Request = None,
 ) -> CitationPreview:
     """重新鉴权后预览当前索引中引用的原文；失效引用不会替换为其他分块。"""
     response.headers["Cache-Control"] = "no-store"
@@ -316,6 +372,8 @@ def preview_citation(
         )
     except AuthorizationDenied as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    if request is not None:
+        refresh_shared_library(request, principal.tenant_id, {knowledge_base_id})
     row = session.execute(select(DocumentChunk, KnowledgeDocument).join(
         KnowledgeDocument,
         (KnowledgeDocument.id == DocumentChunk.document_id)
@@ -395,6 +453,8 @@ def upload_knowledge_base_document(
             detail=str(exc),
         ) from exc
 
+    require_writable_documents(request, knowledge_base_id)
+
     scope = RetrievalScope(
         tenant_id=principal.tenant_id,
         knowledge_base_id=knowledge_base_id,
@@ -406,6 +466,7 @@ def upload_knowledge_base_document(
         session=session,
         storage_dir=settings.document_storage_dir,
         max_upload_bytes=settings.max_upload_bytes,
+        storage_uri_root=getattr(settings, "document_storage_uri_root", None),
     )
 
     try:
@@ -414,6 +475,7 @@ def upload_knowledge_base_document(
             source=file.file,
             scope=scope,
             created_by_user_id=principal.user_id,
+            manufacturing_review_required=manufacturing_review_enabled(request, knowledge_base_id),
             request_id=request_id,
         )
 
@@ -470,6 +532,7 @@ def upload_knowledge_base_document(
             ),
             created_at=document.created_at,
             updated_at=document.updated_at,
+            manufacturing_review_required=requires_manufacturing_review(document),
         ),
         indexing_job=DocumentIndexingJobSummary(
             id=indexing_job.id,
@@ -634,6 +697,8 @@ def retry_document_indexing_job(
             detail=str(exc),
         ) from exc
 
+    require_writable_documents(request, knowledge_base_id)
+
     scope = RetrievalScope(
         tenant_id=principal.tenant_id,
         knowledge_base_id=knowledge_base_id,
@@ -650,11 +715,10 @@ def retry_document_indexing_job(
                 "只有最终失败的任务可以人工重试。"
             )
 
+        settings = request.app.state.settings
         file_service = ManagedDocumentFileService(
-            storage_dir=(
-                request.app.state.settings
-                .document_storage_dir
-            )
+            storage_dir=settings.document_storage_dir,
+            source_storage_dir=getattr(settings, "document_storage_uri_root", None),
         )
 
         def validate_candidate(
@@ -729,17 +793,18 @@ def delete_knowledge_base_document(
             detail=str(exc),
         ) from exc
 
+    require_writable_documents(request, knowledge_base_id)
+
     scope = RetrievalScope(
         tenant_id=principal.tenant_id,
         knowledge_base_id=knowledge_base_id,
     )
 
+    settings = request.app.state.settings
     deletion_service = DocumentDeletionService(
         session=session,
-        storage_dir=(
-            request.app.state.settings
-            .document_storage_dir
-        ),
+        storage_dir=settings.document_storage_dir,
+        storage_uri_root=getattr(settings, "document_storage_uri_root", None),
     )
 
     try:

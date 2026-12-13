@@ -60,6 +60,7 @@ services:
     environment:
       <<: *environment
       MILVUS_WORKER_TOKEN_FILE: /run/secrets/milvus_worker_token
+      VECTOR_SYNC_ENABLED: ${VECTOR_SYNC_ENABLED:-true}
       VECTOR_SYNC_DELETE_ENABLED: ${VECTOR_SYNC_DELETE_ENABLED:-true}
     command: [python, scripts/run_indexing_worker.py]
     volumes:
@@ -82,21 +83,31 @@ services:
     build:
       context: ./services/vector_sync_worker_go
     restart: "on-failure:3"
-    networks: [dependencies]
+    networks:
+      dependencies:
+        aliases: [vector-sync-worker]
+    expose: ["9091"]
     env_file:
       - {path: "${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/vector-sync-go.env", format: raw, required: false}
     environment:
+      VECTOR_SYNC_ENABLED: ${VECTOR_SYNC_ENABLED:-true}
       VECTOR_SYNC_DELETE_ENABLED: ${VECTOR_SYNC_DELETE_ENABLED:-true}
       VECTOR_SYNC_MILVUS_TOKEN: ""
       VECTOR_SYNC_MILVUS_TOKEN_FILE: /run/secrets/milvus_worker_token
+      VECTOR_SYNC_METRICS_ADDR: ":9091"
     secrets:
       - {source: knowledge_worker_token, target: milvus_worker_token}
     entrypoint:
       - /bin/sh
       - -ec
       - |
-        if [ "$${VECTOR_SYNC_DELETE_ENABLED}" != false ]; then
-          echo "Set VECTOR_SYNC_DELETE_ENABLED=false for the Go delete worker" >&2
+        flag_is_false() {
+          printf '%s' "$$1" | grep -Eiq '^[[:space:]]*false[[:space:]]*$$'
+        }
+        if flag_is_false "$${VECTOR_SYNC_ENABLED}"; then
+          set -- "$$@" --all-operations
+        elif ! flag_is_false "$${VECTOR_SYNC_DELETE_ENABLED}"; then
+          echo "Set VECTOR_SYNC_ENABLED=false or VECTOR_SYNC_DELETE_ENABLED=false for the Go worker" >&2
           exit 78
         fi
         exec /usr/local/bin/vector-sync-worker "$$@"

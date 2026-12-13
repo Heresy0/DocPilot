@@ -369,8 +369,9 @@ def test_delete_returns_500_when_service_fails(
             *,
             session: Session,
             storage_dir: str | Path,
+            storage_uri_root: str | Path | None = None,
         ) -> None:
-            del session, storage_dir
+            del session, storage_dir, storage_uri_root
 
         def delete(self, **_kwargs) -> None:
             raise RuntimeError("database unavailable")

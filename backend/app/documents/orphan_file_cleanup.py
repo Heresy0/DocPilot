@@ -22,6 +22,8 @@ def _ordinary(path: Path) -> bool:
 
 
 def cleanup_orphan_files(*, session: Session, storage_dir: str | Path,
+                         source_storage_dir: str | Path | None = None,
+                         scopes: frozenset[tuple[UUID, UUID]] | None = None,
                          retention_hours: float = 24, limit: int = 100) -> int:
     if not 0 < retention_hours or not 1 <= limit <= 1000:
         raise ValueError("保留期须为正数，清理上限须介于 1 和 1000")
@@ -31,9 +33,15 @@ def cleanup_orphan_files(*, session: Session, storage_dir: str | Path,
     root = raw_root.resolve()
     if not root.is_dir():
         return 0
-    service = ManagedDocumentFileService(storage_dir=root)
+    service = ManagedDocumentFileService(storage_dir=root, source_storage_dir=source_storage_dir)
+    scoped_directories: dict[Path, list[Path]] = {}
+    for tenant_id, kb_id in sorted(scopes or ()):
+        tenant_dir = root / str(tenant_id)
+        scoped_directories.setdefault(tenant_dir, []).append(tenant_dir / str(kb_id))
+
     cutoff, cleaned = time.time() - retention_hours * 3600, 0
-    for tenant_dir in root.iterdir():
+    tenant_dirs = root.iterdir() if scopes is None else scoped_directories
+    for tenant_dir in tenant_dirs:
         if not _ordinary(tenant_dir) or not tenant_dir.is_dir():
             continue
         try:
@@ -42,7 +50,8 @@ def cleanup_orphan_files(*, session: Session, storage_dir: str | Path,
             continue
         if tenant_dir.name != str(tenant_id):
             continue
-        for scope_dir in tenant_dir.iterdir():
+        scope_dirs = tenant_dir.iterdir() if scopes is None else scoped_directories[tenant_dir]
+        for scope_dir in scope_dirs:
             if not _ordinary(scope_dir) or not scope_dir.is_dir():
                 continue
             try:

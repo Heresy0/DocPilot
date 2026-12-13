@@ -1,3 +1,8 @@
+import asyncio
+import json
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
 import pytest
 
 from backend.app.config import Settings
@@ -28,6 +33,7 @@ def application_environment(monkeypatch):
     for name in ("DEEPSEEK_MODEL", "DEEPSEEK_BASE_URL", "DEEPSEEK_API_KEY", "OSS_REGION", "OSS_ENDPOINT",
                  "OSS_ACCESS_KEY_ID", "OSS_ACCESS_KEY_SECRET", "OSS_BUCKET"):
         monkeypatch.delenv(name, raising=False)
+    return active
 
 
 def test_settings_only_require_active_rag_services(application_environment):
@@ -35,6 +41,113 @@ def test_settings_only_require_active_rag_services(application_environment):
     assert settings.chat_model == "test-chat"
     assert settings.embedding_model == "test-embedding"
     assert not hasattr(settings, "summary_model") and not hasattr(settings, "database_path")
+
+
+def test_manufacturing_publisher_settings_require_explicit_library_uuids(application_environment):
+    first, second = uuid4(), uuid4()
+    key = "MANUFACTURING_SHARED_LIBRARY_PUBLISHER_KB_IDS"
+    assert Settings(environ=application_environment).manufacturing_publisher_kb_ids == frozenset()
+    settings = Settings(environ={**application_environment, key: f"{first}, {second}"})
+    assert settings.manufacturing_publisher_kb_ids == {first, second}
+    with pytest.raises(RuntimeError, match="发布端知识库 ID"):
+        Settings(environ={**application_environment, key: f"{first},invalid"})
+
+
+def test_unified_erp_publishes_mes_subscriptions_without_enabling_other_workspaces(
+    application_environment, monkeypatch, tmp_path,
+):
+    from fastapi import FastAPI
+    from backend.app import unified
+
+    subscribed, explicit = uuid4(), uuid4()
+    role_key = "MANUFACTURING_SHARED_LIBRARY_PUBLISHER_KB_IDS"
+    process_env = {**application_environment, role_key: str(explicit)}
+    for name in ("erp", "mes", "knowledge"):
+        env = tmp_path / f"{name}.env"
+        values = {
+            "DATABASE_URL": f"postgresql://{name}",
+            "REDIS_URL": f"redis://{name}",
+        }
+        if name == "mes":
+            values.update(
+                MANUFACTURING_SHARED_LIBRARY_SOURCE_DATABASE_URL="postgresql://erp-read",
+                MANUFACTURING_SHARED_LIBRARY_KB_IDS=str(subscribed),
+                MANUFACTURING_SHARED_LIBRARY_SOURCE_STORAGE_DIR=str(tmp_path / "shared-documents"),
+            )
+        env.write_text("".join(f"{key}={value}\n" for key, value in values.items()), encoding="utf-8")
+        process_env[f"UNIFIED_{name.upper()}_ENV_FILE"] = str(env)
+
+    captured = {}
+
+    def capture(settings, *, configure_logging):
+        assert not configure_logging
+        captured[settings.database_url] = settings
+        return FastAPI()
+
+    monkeypatch.setattr(unified, "create_app", capture)
+    monkeypatch.setattr(unified, "configure_application_logging", lambda level: None)
+    app = unified.create_unified_app(environ=process_env)
+
+    async def check():
+        async with app.router.lifespan_context(app):
+            assert captured["postgresql://erp"].manufacturing_publisher_kb_ids == {subscribed, explicit}
+            assert captured["postgresql://mes"].shared_manufacturing_kb_ids == {subscribed}
+            assert not captured["postgresql://mes"].manufacturing_publisher_kb_ids
+            assert not captured["postgresql://knowledge"].manufacturing_publisher_kb_ids
+
+    asyncio.run(check())
+
+
+def test_workspace_settings_use_only_their_mapping(application_environment, tmp_path):
+    erp_environment = {**application_environment, "OIDC_AUDIENCE": "erp-api",
+                       "DOCUMENT_STORAGE_URI_ROOT": str(tmp_path / "originals"),
+                       "DOCUMENT_LIST_CACHE_REDIS_URL": "redis://cache.test/0",
+                       "DOCUMENT_LIST_CACHE_NAMESPACE": "erp"}
+    erp = Settings(environ=erp_environment)
+    mes = Settings(environ={**application_environment, "OIDC_AUDIENCE": "mes-api"})
+
+    erp_environment["OIDC_AUDIENCE"] = "replacement-api"
+    assert erp.oidc_audience == erp.environ["OIDC_AUDIENCE"] == "erp-api"
+    assert erp.document_storage_uri_root == tmp_path / "originals"
+    assert erp.document_list_cache_redis_url == "redis://cache.test/0"
+    assert erp.document_list_cache_namespace == "erp"
+    assert mes.oidc_audience == "mes-api" and mes.document_storage_uri_root is None
+    assert not mes.document_list_cache_redis_url
+    assert Settings().oidc_audience == "test-api"
+
+    del erp_environment["DATABASE_URL"]
+    with pytest.raises(RuntimeError, match="DATABASE_URL"):
+        Settings(environ=erp_environment)
+
+
+def test_workspace_factory_uses_injected_settings_and_can_leave_logging_to_parent(application_environment, monkeypatch):
+    from backend.app import main
+
+    @asynccontextmanager
+    async def lifespan(app, *, settings, configure_logging):
+        app.state.settings = settings
+        assert not configure_logging
+        yield
+
+    monkeypatch.setattr(main, "lifespan", lifespan)
+    first = Settings(environ={**application_environment, "OIDC_AUDIENCE": "erp-api"})
+    second = Settings(environ={**application_environment, "OIDC_AUDIENCE": "mes-api"})
+    erp = main.create_app(first, configure_logging=False)
+    mes = main.create_app(second, configure_logging=False)
+
+    async def check():
+        async with erp.router.lifespan_context(erp), mes.router.lifespan_context(mes):
+            assert erp.state.settings is first
+            assert mes.state.settings is second
+
+    asyncio.run(check())
+
+
+def test_retired_connectors_do_not_read_credentials(application_environment):
+    settings = Settings(environ={**application_environment, "MANUFACTURING_SOURCES_FILE": "unused",
+                                 "MANUFACTURING_EVALUATION_REGISTRY": "unused"})
+    assert not hasattr(settings, "manufacturing_sources_file")
+    assert not hasattr(settings, "manufacturing_evaluation_registry")
 
 
 def test_qa_snapshots_can_be_disabled_and_reject_invalid_configuration(application_environment, monkeypatch):

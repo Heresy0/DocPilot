@@ -16,7 +16,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.app.db.models import AuditEvent, KnowledgeBase, KnowledgeDocument, Tenant, User
+from backend.app.db.models import AuditEvent, DocumentIndexingJob, KnowledgeBase, KnowledgeDocument, Tenant, User
 from backend.app.db.conversation_models import Conversation
 from backend.app.db.quality_models import QARun
 from backend.app.db.business_models import BusinessScopeGrant, ConversationBusinessBinding, QARunBusinessScope
@@ -67,6 +67,23 @@ def test_alembic_graph_upgrade_matches_models_and_preserves_old_rows(database):
     assert expected_head is not None
     with database.begin() as connection:
         ids=seed(connection)
+        DocumentIndexingJob.__table__.create(connection)
+        legacy_kb_id = uuid4()
+        legacy_doc_id = uuid4()
+        legacy_job_id = uuid4()
+        connection.execute(KnowledgeBase.__table__.insert().values(
+            id=legacy_kb_id, tenant_id=ids[0], name="preserved knowledge base"))
+        connection.execute(KnowledgeDocument.__table__.insert().values(
+            id=legacy_doc_id, tenant_id=ids[0], knowledge_base_id=legacy_kb_id,
+            source_id="a" * 64, file_name="legacy.txt", storage_uri="file:///legacy.txt",
+            mime_type="text/plain", content_hash="b" * 64))
+        connection.execute(DocumentIndexingJob.__table__.insert().values(
+            id=legacy_job_id, tenant_id=ids[0], knowledge_base_id=legacy_kb_id, document_id=legacy_doc_id,
+            requested_by_user_id=ids[1], staged_storage_uri="file:///staged/legacy.txt",
+            candidate_file_name="legacy.txt", candidate_mime_type="text/plain",
+            candidate_content_hash="b" * 64, target_version=1))
+        connection.execute(text("ALTER TABLE knowledge_bases DROP COLUMN publication_mode"))
+        connection.execute(text("ALTER TABLE document_indexing_jobs DROP COLUMN manufacturing_review_required"))
         context=MigrationContext.configure(connection,opts={"fn":lambda revisions,_:script._upgrade_revs("head",revisions)})
         with Operations.context(context):
             context.stamp(script,MIGRATION.down_revision)
@@ -79,6 +96,12 @@ def test_alembic_graph_upgrade_matches_models_and_preserves_old_rows(database):
                 c.name for c in model.__table__.constraints if c.__class__.__name__=="CheckConstraint"}
         assert connection.scalar(select(Conversation.title).where(Conversation.id==ids[2]))=="preserved conversation"
         assert connection.scalar(select(QARun.question).where(QARun.id==ids[3]))=="preserved question"
+        row = connection.execute(select(KnowledgeBase.name, KnowledgeBase.publication_mode).where(
+            KnowledgeBase.id == legacy_kb_id)).one()
+        assert row == ("preserved knowledge base", "manual")
+        job = connection.execute(select(DocumentIndexingJob.status, DocumentIndexingJob.manufacturing_review_required)
+            .where(DocumentIndexingJob.id == legacy_job_id)).one()
+        assert job == ("queued", False)
 
 
 def test_postgres_composite_constraints_and_historical_scope_survive_revocation(database):

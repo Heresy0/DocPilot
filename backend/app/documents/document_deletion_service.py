@@ -1,7 +1,5 @@
 import logging
-from os import name as operating_system
 from pathlib import Path
-from urllib.parse import unquote, urlparse
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -18,6 +16,7 @@ from ..audit_service import (
 )
 from ..security.retrieval_scope import RetrievalScope
 from ..indexing.vector_sync_service import enqueue_vector_delete
+from .managed_document_files import ManagedDocumentFileService, ManagedDocumentPathError
 
 
 logger = logging.getLogger(__name__)
@@ -35,13 +34,10 @@ class DocumentDeletionService:
         *,
         session: Session,
         storage_dir: str | Path,
+        storage_uri_root: str | Path | None = None,
     ) -> None:
         self._session = session
-        self._storage_dir = (
-            Path(storage_dir)
-            .expanduser()
-            .resolve()
-        )
+        self._file_service = ManagedDocumentFileService(storage_dir=storage_dir, source_storage_dir=storage_uri_root)
 
     def delete(
         self,
@@ -76,9 +72,11 @@ class DocumentDeletionService:
                 "文档不存在。"
             )
 
-        managed_path = self._managed_file_path(
-            document.storage_uri
-        )
+        try:
+            managed_path = self._file_service.resolve_target_uri(document.storage_uri, scope=scope)
+        except ManagedDocumentPathError:
+            # A document indexed by the CLI can reference an external original.
+            managed_path = None
         queued_staged_paths: list[Path] = []
 
         for storage_uri in self._session.scalars(
@@ -93,16 +91,11 @@ class DocumentDeletionService:
                 == document_id,
             )
         ).all():
-            queued_staged_path = (
-                self._managed_staging_file_path(
-                    storage_uri
-                )
-            )
-
-            if queued_staged_path is not None:
-                queued_staged_paths.append(
-                    queued_staged_path
-                )
+            try:
+                queued_staged_path = self._file_service.resolve_staged_uri(storage_uri, scope=scope)
+            except ManagedDocumentPathError:
+                continue
+            queued_staged_paths.append(queued_staged_path)
 
         staged_path: Path | None = None
 
@@ -204,59 +197,3 @@ class DocumentDeletionService:
             except OSError:
                 # 其他文档可能仍有候选文件。
                 pass
-
-    def _managed_file_path(
-        self,
-        storage_uri: str,
-    ) -> Path | None:
-        """只返回文档存储目录中的本地文件路径。"""
-        parsed = urlparse(storage_uri)
-
-        if parsed.scheme.lower() != "file":
-            return None
-
-        if parsed.netloc not in {
-            "",
-            "localhost",
-        }:
-            return None
-
-        decoded_path = unquote(parsed.path)
-
-        if (
-            operating_system == "nt"
-            and len(decoded_path) >= 3
-            and decoded_path[0] == "/"
-            and decoded_path[2] == ":"
-        ):
-            # file:///D:/documents/file.txt
-            # 转换为 D:/documents/file.txt。
-            decoded_path = decoded_path[1:]
-
-        local_path = Path(decoded_path).resolve()
-
-        try:
-            local_path.relative_to(
-                self._storage_dir
-            )
-
-        except ValueError:
-            # CLI 入库文件可能位于 sample_docs 等目录，
-            # 删除索引时不能删除这些原始文件。
-            return None
-
-        return local_path
-
-    def _managed_staging_file_path(
-        self,
-        storage_uri: str,
-    ) -> Path | None:
-        path = self._managed_file_path(storage_uri)
-
-        if (
-            path is None
-            or path.parent.name != ".staging"
-        ):
-            return None
-
-        return path

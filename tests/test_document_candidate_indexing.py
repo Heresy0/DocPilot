@@ -14,16 +14,19 @@ from backend.app.config import Settings
 from backend.app.db.base import Base
 from backend.app.db.models import (
     EMBEDDING_DIMENSION,
+    AuditEvent,
     DocumentChunk,
     KnowledgeBase,
     KnowledgeDocument,
     Tenant,
     User,
 )
+from backend.app.documents.publication import pending_publication, publication, reviewed_publication
 from backend.app.indexing.document_indexing_service import (
     DocumentCandidateNotFound,
     DocumentIndexingService,
 )
+from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository
 from backend.app.security.retrieval_scope import RetrievalScope
 
 
@@ -235,11 +238,21 @@ def test_review_revision_change_reindexes_same_file_and_version_once(session, sc
     assert document.metadata_json['ocr_review_revision'] == 'review-r2'
 
 
+@pytest.mark.parametrize("publication_mode,manufacturing_review_required", [
+    ("manual", False), ("auto", False), ("auto", True),
+])
 def test_indexes_pending_document_at_version_one_and_is_idempotent(
     session: Session,
     scenario: Scenario,
     tmp_path: Path,
+    publication_mode: str,
+    manufacturing_review_required: bool,
 ) -> None:
+    scope = scenario.technology_scope
+    knowledge_base = session.get(KnowledgeBase, scope.knowledge_base_id)
+    assert knowledge_base.publication_mode == "manual"
+    if publication_mode == "auto":
+        knowledge_base.publication_mode = publication_mode
     path, candidate_hash = _write_candidate(
         tmp_path,
         "版本: 1.4\n生效日期: 2026年7月1日\n异步上传的新文档内容。",
@@ -257,6 +270,7 @@ def test_indexes_pending_document_at_version_one_and_is_idempotent(
         version=1,
         marker="a",
     )
+    document.metadata_json = {"publication": pending_publication()}
     session.commit()
     embeddings = FakeEmbeddings()
     service = DocumentIndexingService(
@@ -265,9 +279,9 @@ def test_indexes_pending_document_at_version_one_and_is_idempotent(
         embeddings=embeddings,
     )
 
-    first_count = service.index_document_candidate(
+    arguments = dict(
         file_path=path,
-        scope=scenario.technology_scope,
+        scope=scope,
         document_id=document.id,
         created_by_user_id=scenario.user_id,
         target_version=1,
@@ -275,18 +289,10 @@ def test_indexes_pending_document_at_version_one_and_is_idempotent(
         candidate_mime_type="text/plain",
         candidate_content_hash=candidate_hash,
         final_storage_uri=final_uri,
+        manufacturing_review_required=manufacturing_review_required,
     )
-    second_count = service.index_document_candidate(
-        file_path=path,
-        scope=scenario.technology_scope,
-        document_id=document.id,
-        created_by_user_id=scenario.user_id,
-        target_version=1,
-        candidate_file_name="研发规范.txt",
-        candidate_mime_type="text/plain",
-        candidate_content_hash=candidate_hash,
-        final_storage_uri=final_uri,
-    )
+    first_count = service.index_document_candidate(**arguments)
+    second_count = service.index_document_candidate(**arguments)
 
     session.expire_all()
     stored = session.get(KnowledgeDocument, document.id)
@@ -306,6 +312,32 @@ def test_indexes_pending_document_at_version_one_and_is_idempotent(
     assert first_count >= 1
     assert second_count == 0
     assert embeddings.document_calls == 1
+    published = publication(stored)
+    eligible_chunks = ChunkRepository(session).list_chunks(scope=scope)
+    events = list(session.scalars(select(AuditEvent).where(AuditEvent.resource_id == str(stored.id))))
+    if publication_mode == "auto" and not manufacturing_review_required:
+        assert published["state"] == "published"
+        assert published["method"] == "automatic"
+        assert published["document_version"] == stored.version
+        assert published["content_hash"] == candidate_hash
+        assert published.get("reviewed_by") is None
+        assert published.get("reviewed_at") is None
+        assert published["published_at"]
+        assert len(eligible_chunks) == first_count
+        assert len(events) == 1
+        assert events[0].actor_user_id is None
+        assert events[0].action == "document.publication_changed"
+        assert events[0].details_json["reason"] == "automatic"
+        assert events[0].details_json["document_version"] == stored.version
+    else:
+        assert published["state"] == "draft"
+        assert stored.metadata_json.get("manufacturing_review_required", False) is manufacturing_review_required
+        assert eligible_chunks == []
+        assert events == []
+        knowledge_base.publication_mode = "auto"
+        session.commit()
+        assert service.index_document_candidate(**arguments) == 0
+        assert publication(stored) == published
     assert all(
         chunk.metadata_json["source"] == final_uri
         and chunk.metadata_json["cleaning_version"] == "conservative-v2"
@@ -317,11 +349,71 @@ def test_indexes_pending_document_at_version_one_and_is_idempotent(
     )
 
 
+@pytest.mark.parametrize(
+    ("hold", "expected_state"),
+    [("withdrawn", "withdrawn"), ("draft", "draft"), ("manufacturing", "draft")],
+)
+def test_auto_publication_keeps_held_documents_out_of_retrieval_after_replacements(
+    session, scenario, tmp_path, hold, expected_state,
+):
+    scope = scenario.technology_scope
+    session.get(KnowledgeBase, scope.knowledge_base_id).publication_mode = "auto"
+    first_path, first_hash = _write_candidate(tmp_path, "当前已经发布的资料。")
+    uri = first_path.resolve().as_uri()
+    document = _add_document(
+        session, scenario, file_name="文档.txt", storage_uri=uri, content_hash=first_hash,
+        status="pending", version=1, marker="v",
+    )
+    document.metadata_json = {"publication": pending_publication()}
+    session.commit()
+    service = DocumentIndexingService(session=session, settings=_settings(), embeddings=FakeEmbeddings())
+    arguments = dict(
+        scope=scope, document_id=document.id, created_by_user_id=scenario.user_id,
+        candidate_file_name=document.file_name, candidate_mime_type="text/plain", final_storage_uri=uri,
+    )
+    service.index_document_candidate(
+        file_path=first_path, target_version=1, candidate_content_hash=first_hash, **arguments,
+    )
+    assert publication(document)["state"] == "published"
+    if hold == "manufacturing":
+        document.metadata_json = {**document.metadata_json, "manufacturing": {"state": "draft"}}
+    else:
+        document.metadata_json = {
+            **document.metadata_json,
+            "publication": reviewed_publication(
+                document, state=hold, actor_id=scenario.user_id, note="待核对修订", acknowledge_ocr=False,
+            ),
+        }
+    session.commit()
+    publication_revision = publication(document)["revision"]
+
+    for version in (2, 3):
+        replacement, digest = _write_candidate(tmp_path, f"等待人工复核的第 {version} 版资料。")
+        assert service.index_document_candidate(
+            file_path=replacement, target_version=version, candidate_content_hash=digest, **arguments,
+        ) > 0
+        assert document.version == version
+        assert publication(document)["state"] == expected_state
+        publication_revision += 1
+        assert publication(document)["revision"] == publication_revision
+        if hold != "manufacturing":
+            assert publication(document)["review_note"] == "待核对修订"
+            assert publication(document)["reviewed_by"] == str(scenario.user_id)
+        assert ChunkRepository(session).list_chunks(scope=scope) == []
+
+    events = list(session.scalars(select(AuditEvent).where(AuditEvent.resource_id == str(document.id))))
+    assert len(events) == 1
+
+
+@pytest.mark.parametrize("manufacturing_review_required", [False, True])
 def test_replaces_existing_chunks_at_exact_target_version(
     session: Session,
     scenario: Scenario,
     tmp_path: Path,
+    manufacturing_review_required: bool,
 ) -> None:
+    scope = scenario.technology_scope
+    session.get(KnowledgeBase, scope.knowledge_base_id).publication_mode = "auto"
     path, candidate_hash = _write_candidate(
         tmp_path,
         "第二版研发规范内容。",
@@ -346,9 +438,9 @@ def test_replaces_existing_chunks_at_exact_target_version(
         embeddings=FakeEmbeddings(),
     )
 
-    count = service.index_document_candidate(
+    arguments = dict(
         file_path=path,
-        scope=scenario.technology_scope,
+        scope=scope,
         document_id=document.id,
         created_by_user_id=scenario.user_id,
         target_version=2,
@@ -356,7 +448,23 @@ def test_replaces_existing_chunks_at_exact_target_version(
         candidate_mime_type="text/plain",
         candidate_content_hash=candidate_hash,
         final_storage_uri=final_uri,
+        manufacturing_review_required=manufacturing_review_required,
     )
+
+    def fail_index_commit(_session):
+        raise RuntimeError("测试索引提交失败")
+
+    previous_publication = dict(publication(document))
+    event.listen(session, "before_commit", fail_index_commit, once=True)
+    with pytest.raises(RuntimeError, match="测试索引提交失败"):
+        service.index_document_candidate(**arguments)
+    assert document.version == 1
+    assert publication(document) == previous_publication
+    assert "manufacturing_review_required" not in document.metadata_json
+    assert session.get(DocumentChunk, old_chunk_id) is not None
+    assert session.scalars(select(AuditEvent)).all() == []
+
+    count = service.index_document_candidate(**arguments)
 
     session.expire_all()
     stored = session.get(KnowledgeDocument, document.id)
@@ -374,6 +482,20 @@ def test_replaces_existing_chunks_at_exact_target_version(
     assert stored.file_name == "研发规范.txt"
     assert stored.content_hash == candidate_hash
     assert stored.storage_uri == final_uri
+    if manufacturing_review_required:
+        assert stored.metadata_json["manufacturing_review_required"] is True
+        assert publication(stored)["state"] == "draft"
+        replacement, digest = _write_candidate(tmp_path, "后续普通上传仍保留制造复核要求。")
+        next_version = dict(arguments, file_path=replacement, target_version=3, candidate_content_hash=digest,
+                            manufacturing_review_required=False)
+        assert service.index_document_candidate(**next_version) > 0
+        assert stored.version == 3
+        assert stored.metadata_json["manufacturing_review_required"] is True
+        assert publication(stored)["state"] == "draft"
+    else:
+        assert publication(stored)["state"] == "published"
+        assert publication(stored)["document_version"] == 2
+        assert publication(stored)["content_hash"] == candidate_hash
     assert len(chunk_ids) == count
     assert old_chunk_id not in chunk_ids
 

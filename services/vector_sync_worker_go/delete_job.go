@@ -20,12 +20,6 @@ type deleteJob struct {
 }
 
 func (job deleteJob) filter() (string, error) {
-	if !vectorUUIDPattern.MatchString(job.TenantID) ||
-		!vectorUUIDPattern.MatchString(job.KnowledgeBaseID) ||
-		!vectorUUIDPattern.MatchString(job.DocumentID) {
-		return "", fmt.Errorf("invalid vector delete scope")
-	}
-
 	decoder := json.NewDecoder(bytes.NewReader(job.Payload))
 	if !json.Valid(job.Payload) {
 		return "", fmt.Errorf("invalid vector delete payload")
@@ -43,7 +37,15 @@ func (job deleteJob) filter() (string, error) {
 	if err := decoder.Decode(&generation); err != nil || decoder.More() {
 		return "", fmt.Errorf("invalid generation payload")
 	}
+	return job.filterForGeneration(generation)
+}
 
+func (job deleteJob) filterForGeneration(generation *string) (string, error) {
+	if !vectorUUIDPattern.MatchString(job.TenantID) ||
+		!vectorUUIDPattern.MatchString(job.KnowledgeBaseID) ||
+		!vectorUUIDPattern.MatchString(job.DocumentID) {
+		return "", fmt.Errorf("invalid vector delete scope")
+	}
 	expr := fmt.Sprintf(
 		`tenant_id == %q and knowledge_base_id in [%q] and document_id == %q`,
 		job.TenantID, job.KnowledgeBaseID, job.DocumentID,

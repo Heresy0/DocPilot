@@ -56,16 +56,38 @@ export class AuthSession {
     this.claims = claims;
   }
 
-  async login() {
+  async login({ silent = false, config = this.config } = {}) {
     if (!crypto.subtle) throw new Error("企业登录需要 HTTPS 或 localhost / 127.0.0.1 环境。");
+    const epoch = this.epoch;
     const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)));
     const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
-    const redirect = `${location.origin}${this.config.base_path || ""}/`;
+    const basePath = config.base_path || "";
+    const redirect = `${location.origin}${basePath}/`;
     const challenge = base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
-    sessionStorage.setItem(this.pendingKey, JSON.stringify({ verifier, state, redirect, created: Date.now() }));
-    const url = new URL(`${this.config.issuer}/protocol/openid-connect/auth`);
-    url.search = new URLSearchParams({ client_id: this.config.client_id, redirect_uri: redirect, response_type: "code", scope: "openid profile", state, code_challenge: challenge, code_challenge_method: "S256" });
+    if (epoch !== this.epoch) return;
+    const url = new URL(`${config.issuer}/protocol/openid-connect/auth`);
+    url.search = new URLSearchParams({ client_id: config.client_id, redirect_uri: redirect, response_type: "code", scope: "openid profile", state, code_challenge: challenge, code_challenge_method: "S256" });
+    if (silent) url.searchParams.set("prompt", "none");
+    sessionStorage.setItem(PENDING_KEY + basePath, JSON.stringify({ verifier, state, redirect, silent, created: Date.now() }));
     location.assign(url.href);
+  }
+
+  async switchWorkspace(path) {
+    if (!this.config.workspaces?.some(workspace => workspace.path === path)) return;
+    const target = new URL(path, location.origin);
+    if (target.origin !== location.origin || target.pathname !== path || path === (this.config.base_path || "") + "/") return;
+    if (!this.authenticated) { location.assign(path); return; }
+
+    const epoch = this.epoch;
+    try {
+      const response = await fetch(new URL("ui/config", target), { signal: AbortSignal.timeout(5000) });
+      if (!response.ok) throw new Error("无法加载目标工作区登录配置。");
+      const config = await response.json();
+      if ((config.base_path || "") + "/" !== path || !config.issuer || !config.client_id) throw new Error("目标工作区登录配置无效。");
+      if (epoch === this.epoch) await this.login({ silent: true, config });
+    } catch {
+      if (epoch === this.epoch) location.assign(path);
+    }
   }
 
   async callback() {
@@ -78,8 +100,12 @@ export class AuthSession {
     if (!pending || pending.state !== params.get("state") || Date.now() - pending.created > 600000 || (params.has("iss") && params.get("iss") !== this.config.issuer)) {
       throw new Error("登录校验失败或登录请求已过期，请重新登录。");
     }
+    const error = params.get("error");
+    if (pending.silent && ["login_required", "interaction_required", "consent_required", "account_selection_required"].includes(error)) return false;
     if (params.has("error")) throw new Error("企业登录已取消或被拒绝，请重试。");
+    const epoch = this.epoch;
     const data = await this.exchange({ grant_type: "authorization_code", code: params.get("code"), redirect_uri: pending.redirect, code_verifier: pending.verifier });
+    if (epoch !== this.epoch) return false;
     this.applyTokens(data);
     return true;
   }

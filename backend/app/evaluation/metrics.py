@@ -70,8 +70,8 @@ def score_answer(case, response, context=None):
         rule = case.get('fact_assertions', {}).get(fact)
         if rule:
             if rule.get('use_literal') is False:
-                # 仅靠“不是”之类的词判断范围过宽。
-                # 经过复核的规则可以要求匹配完整且范围明确的断言。
+                # Labels such as "不是" are too broad on their own. A reviewed
+                # rule can require complete, scoped assertions instead.
                 options = alternatives.get(fact, [])
             options = [normalize(option) for option in options]
             rule = dict(rule, contradictions=[normalize(value) for value in rule.get('contradictions', [])])
@@ -87,7 +87,7 @@ def score_answer(case, response, context=None):
     cited = {document_key(item.get("document_name", "")) for item in response["citations"]}
     source_sets = [expected, *[{document_key(name) for name in group}
                               for group in case.get("accepted_source_document_sets", []) if group]]
-    # 只接受完整且显式标注的备选集合，避免拼接不同集合的片段。
+    # Complete, explicitly annotated alternatives only. Never union partial sets.
     expected = max(source_sets, key=lambda group: (group.issubset(cited), len(group & cited) / len(group) if group else 0))
     supported = None
     integrity = None
@@ -154,8 +154,8 @@ def score_generation(case, trace):
         return dict(observed=False, reason="no_first_pass_observation")
     row = rows[0]
     first = score_answer(case, row["response"], stages.get("context"))
-    # 生成无效后给出的安全拒答不计为首次模型回答成功，
-    # 即使题目本身预期拒答也是如此。
+    # A safety refusal after an invalid generation is not a successful first
+    # model answer, even if the case itself expects refusal.
     if row.get("validation_errors"):
         first["automatic_proxy_pass"] = False
     complete = (row["response"]["answerable"] and not first["missing_facts"]

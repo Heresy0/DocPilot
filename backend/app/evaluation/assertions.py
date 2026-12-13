@@ -20,7 +20,7 @@ def _occurrences(text, phrase):
     start = 0
     while phrase and (index := text.find(phrase, start)) >= 0:
         end = index + len(phrase)
-        # 数字别名必须完整匹配，避免把 50 当成 5，或匹配到 19 个点里的 9 个点。
+        # Numeric aliases must not accept 5 as 50 or 9个点 inside 19个点.
         left_ok = not (phrase[0].isdigit() and index and (text[index-1].isdigit() or text[index-1] == '.'))
         right_ok = not (phrase[-1].isdigit() and end < len(text) and (text[end].isdigit() or text[end] == '.'))
         if left_ok and right_ok:
@@ -35,13 +35,13 @@ def negative_assertion_match(text, aliases, rule):
 def fact_assertion_match(text, aliases, rule):
     if rule.get('polarity') not in ('negative', 'positive'):
         raise ValueError('Unsupported fact assertion polarity')
-    # 用标点划定范围，避免前面无关的否定词影响本分句。
+    # Punctuation boundaries keep unrelated earlier negations from changing this clause.
     def prefix(index):
         return re.split(r'[。；;，,！？!?\n]|但是|然而|但|却|实际上', text[max(0, index - 24):index])[-1]
 
-    # 只把明确启用且范围受限的补救说明视为假设情形。
-    # 这类说明既不计为正向证据，也不计为反证。仍要保留
-    # 其他含“如果”的分句及相邻的实际失败描述。
+    # Only explicitly enabled, bounded remediation instructions are hypothetical.
+    # Ignore them both as positive evidence and as contradictions. Do not discard
+    # arbitrary clauses containing "如果" or a current factual failure nearby.
     conditional_spans = ([match.span() for match in _REMEDIATION_CONDITION.finditer(text)]
                          if rule.get('ignore_remediation_conditionals') else [])
     def hypothetical(index):

@@ -210,7 +210,8 @@ async def observe_http_request(
     call_next: Callable[[Request], Awaitable[Response]],
 ) -> Response:
     """记录低基数 HTTP 指标，忽略 Prometheus 自身抓取。"""
-    if request.url.path == "/metrics":
+    metrics_path = request.scope.get("root_path", "").rstrip("/") + "/metrics"
+    if request.url.path in ("/metrics", metrics_path):
         return await call_next(request)
 
     started = perf_counter()

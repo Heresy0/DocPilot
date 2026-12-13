@@ -1,0 +1,66 @@
+# Load last, after the base template.
+x-routed-worker: &routed-worker
+  image: ${UNIFIED_ROUTED_WORKER_IMAGE:-enterprise-knowledge-worker:routed-local}
+  env_file: !override
+    - {path: "${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/common.env", format: raw}
+    - {path: "${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/worker-routing.env", format: raw}
+
+x-route-manifests:
+  routes: &routes
+    type: bind
+    source: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/worker-routes.json
+    target: /app/config/worker-routes/routes.json
+    read_only: true
+    bind: {create_host_path: false}
+  knowledge_db: &knowledge_db
+    type: bind
+    source: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/knowledge-worker-db.url
+    target: /app/config/worker-routes/knowledge-worker-db.url
+    read_only: true
+    bind: {create_host_path: false}
+
+services:
+  index_worker:
+    <<: *routed-worker
+    profiles: !override [workers]
+    environment:
+      WORKER_ROUTES_FILE: /app/config/worker-routes/routes.json
+      MILVUS_TOKEN_FILE: /run/secrets/knowledge_api_token
+      MILVUS_WORKER_TOKEN_FILE: /run/secrets/knowledge_worker_token
+      VECTOR_SYNC_ENABLED: "false"
+      VECTOR_SYNC_DELETE_ENABLED: "true"
+    volumes: !override
+      - knowledge_documents:/app/worker-documents/knowledge
+      - *routes
+      - *knowledge_db
+    secrets: !override
+      - knowledge_api_token
+      - knowledge_worker_token
+
+  quality_worker:
+    <<: *routed-worker
+    profiles: !override [quality-evaluation]
+    environment:
+      WORKER_ROUTES_FILE: /app/config/worker-routes/routes.json
+      MILVUS_TOKEN_FILE: /run/secrets/knowledge_api_token
+      MILVUS_WORKER_TOKEN_FILE: ""
+    volumes: !override
+      - knowledge_documents:/app/worker-documents/knowledge:ro
+      - *routes
+      - *knowledge_db
+    secrets: !override
+      - knowledge_api_token
+
+  vector_sync_worker:
+    profiles: !override [workers]
+    env_file: !reset []
+    environment: !override
+      WORKER_ROUTES_FILE: /app/config/worker-routes/routes.json
+      VECTOR_SYNC_METRICS_ADDR: ":9091"
+    entrypoint: !reset null
+    command: [--run, --all-operations]
+    volumes: !override
+      - *routes
+      - *knowledge_db
+    secrets: !override
+      - knowledge_worker_token

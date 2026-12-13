@@ -3,6 +3,7 @@ import logging
 from ..documents.pdf_splitter import PdfTextExtractionError
 from datetime import datetime, timedelta, timezone
 from time import perf_counter
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -27,6 +28,7 @@ from .document_indexing_service import (
     DocumentIndexingService,
 )
 from ..security.retrieval_scope import RetrievalScope
+from ..worker_routes import worker_scope_filter
 
 
 logger = logging.getLogger(__name__)
@@ -41,14 +43,18 @@ class DocumentIndexingWorker:
         session: Session,
         settings: Settings,
         indexing_service: DocumentIndexingService | None = None,
+        scopes: frozenset[tuple[UUID, UUID]] | None = None,
     ) -> None:
         self._session = session
         self._settings = settings
+        self._scopes = scopes
+        self._source_storage_dir = getattr(settings, "source_document_storage_dir", None)
         self._job_service = DocumentIndexingJobService(
             session=session,
             retry_delay_seconds=(
                 settings.indexing_job_retry_delay_seconds
             ),
+            scopes=scopes,
         )
         self._indexing_service = (
             indexing_service
@@ -58,7 +64,8 @@ class DocumentIndexingWorker:
             )
         )
         self._file_service = ManagedDocumentFileService(
-            storage_dir=settings.document_storage_dir
+            storage_dir=settings.document_storage_dir,
+            source_storage_dir=self._source_storage_dir,
         )
 
     # 外层循环根据返回值判断本轮是否领到任务。任务失败后的重试和错误状态由 Worker 负责记录。
@@ -134,6 +141,7 @@ class DocumentIndexingWorker:
                     final_storage_uri=(
                         document.storage_uri
                     ),
+                    manufacturing_review_required=job.manufacturing_review_required,
                 )
 
         except Exception as exc:
@@ -218,9 +226,14 @@ class DocumentIndexingWorker:
         )
 
     def cleanup_orphan_files(self, *, limit: int = 100) -> int:
-        return cleanup_orphan_files(session=self._session, storage_dir=self._settings.document_storage_dir,
-                                    retention_hours=getattr(self._settings, "indexing_orphan_file_retention_hours", 24),
-                                    limit=limit)
+        return cleanup_orphan_files(
+            session=self._session,
+            storage_dir=self._settings.document_storage_dir,
+            source_storage_dir=self._source_storage_dir,
+            scopes=self._scopes,
+            retention_hours=getattr(self._settings, "indexing_orphan_file_retention_hours", 24),
+            limit=limit,
+        )
 
     def cleanup_expired_failed_candidates(
         self,
@@ -249,6 +262,7 @@ class DocumentIndexingWorker:
                     DocumentIndexingJob
                     .staged_candidate_deleted_at
                     .is_(None),
+                    worker_scope_filter(DocumentIndexingJob, self._scopes),
                 )
                 .order_by(
                     DocumentIndexingJob.finished_at,

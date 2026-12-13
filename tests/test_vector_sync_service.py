@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -130,3 +131,36 @@ def test_missing_remote_vectors_are_rebuilt_instead_of_idempotently_skipped(sess
     assert service.index_file(file_path=path, scope=scope, created_by_user_id=scope_data.user_id) > 0
     assert indexing_vector_store.records
     assert session.get(KnowledgeDocument, doc_id).content_hash == old_hash
+
+
+def test_routed_vector_sync_does_not_claim_another_knowledge_base(session, scope_data):
+    owner = RetrievalScope(scope_data.tenant_id, scope_data.technology_kb_id)
+    other = RetrievalScope(scope_data.tenant_id, uuid4())
+    owned_doc, other_doc = uuid4(), uuid4()
+    enqueue_vector_delete(session, scope=other, document_id=other_doc)
+    enqueue_vector_delete(session, scope=owner, document_id=owned_doc)
+    session.commit()
+    store = Mock()
+    worker = VectorSyncService(session, store, scopes=frozenset({(owner.tenant_id, owner.knowledge_base_id)}))
+    assert worker.run_once()
+    assert not worker.run_once()
+    store.delete.assert_called_once_with(scope=owner, document_id=owned_doc, generation=None)
+    jobs = {job.document_id: job for job in session.scalars(select(VectorSyncJob)).all()}
+    assert jobs[other_doc].status == "queued"
+    assert jobs[owned_doc].status == "succeeded"
+
+
+def test_routed_orphan_cleanup_rechecks_scope_from_milvus(session, scope_data):
+    owner = RetrievalScope(scope_data.tenant_id, scope_data.technology_kb_id)
+    other = uuid4()
+    document_id, generation = uuid4(), uuid4().hex
+    store = Mock()
+    store.old_records.return_value = [
+        dict(tenant_id=str(owner.tenant_id), knowledge_base_id=str(kb), document_id=str(document_id), generation=generation)
+        for kb in (other, owner.knowledge_base_id)
+    ]
+    scopes = frozenset({(owner.tenant_id, owner.knowledge_base_id)})
+    cleaned = VectorSyncService(session, store, scopes=scopes).cleanup_orphans()
+    assert cleaned == 1
+    assert store.old_records.call_args.kwargs["scopes"] == scopes
+    store.delete.assert_called_once_with(scope=owner, document_id=document_id, generation=generation)

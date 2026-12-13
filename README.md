@@ -1,4 +1,4 @@
-# 企业通用知识库
+# SOPilot · 企业通用知识库
 
 本机的[通用知识库](http://127.0.0.1:8000/)与[合同平台](http://127.0.0.1:8012/)独立运行。新环境可参考[通用知识库部署说明](deploy/unified_workspace/README.md)。合同平台的独立发布源码位于本地 `codex/contract-core` 分支。
 
@@ -14,19 +14,15 @@
 
 以下为停用前的设计和评测记录。涉及 ERP、MES、制造业专属镜像及三工作区的部署和回退命令已经失效。
 
-[![CI](https://github.com/Heresy0/Agentic_RAG_Enterprise_knowledge_base/actions/workflows/ci.yml/badge.svg)](https://github.com/Heresy0/Agentic_RAG_Enterprise_knowledge_base/actions/workflows/ci.yml)
+[![CI](https://github.com/Heresy0/SOPilot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Heresy0/SOPilot/actions/workflows/ci.yml)
 
 将工艺资料、指导书版本和 ERP/MES 执行记录接入同一问答流程的多租户平台。支持按工单及具体工序、作业卡或批次、步骤限定问题范围，分别追溯文档原文与业务字段来源，并将反馈纳入审核、样本冻结和回归验证。
 
-核心知识问答、ERP/MES只读接入、权限与来源追溯、反馈审核和预算评测链路已实现。当前定位为本地演示与技术验证平台，具备试点准备基础；真实工厂接入、独立业务验收、完整恢复演练和生产容量验证尚未完成。
+统一工作台提供通用知识 `/`、ERP `/erp/` 和 MES `/mes/` 三个入口，通过 Keycloak 登录。通用知识工作区提供文档入库与检索问答。ERP 和 MES 接入工单执行记录，支持按业务上下文查找适用指导书和核验来源。部署从[统一工作台说明](deploy/unified_workspace/README.md)开始。
 
-当前本机统一入口为[8000](http://127.0.0.1:8000/)，左侧切换通用知识、[ERP工作区](http://127.0.0.1:8000/erp/)和[MES工作区](http://127.0.0.1:8000/mes/)。统一部署已启用真实模型及第二版默认提示，原三库、资料、权限与历史保留；8005/8006旧API已停止常驻。[部署验收](docs/reports/unified-workspace-8000-20261114-r1.md)记录2026-11-14的版本与验证范围。
+`main` 已合入统一工作台、Go ERPNext 适配器和告警网关，并支持多工作区 Worker 路由。启用路由后，一个 Python 索引进程和一个 Go 向量同步进程可以服务多个工作区，质量评估 Worker 按独立 profile 启用。东京使用单独的发布分支，实际部署版本以获批镜像摘要为准。 [统一工作台 PR #23](https://github.com/Heresy0/SOPilot/pull/23) · [Worker 路由 PR #26](https://github.com/Heresy0/SOPilot/pull/26) · [东京发布说明](https://github.com/Heresy0/SOPilot/blob/release/tokyo/deploy/tokyo/README.md)
 
-最近一次完整真实模型百题r18为**结构96/100、助手非独立语义85/100**，保留15题失败；答全程度改善，无依据补充和跨工序错误仍需改进。这是已知开发集结果，不是生产准确率或独立工厂验收。[完整报告](docs/reports/manufacturing-prompt-v2-full-live-20261114-r18.md)
-
-问答收敛与统一部署、可移植模板已分别通过[PR #19](https://github.com/Heresy0/Agentic_RAG_Enterprise_knowledge_base/pull/19)和[PR #20](https://github.com/Heresy0/Agentic_RAG_Enterprise_knowledge_base/pull/20)合入`main`，完整CI通过。换机器使用[无凭据Compose模板与恢复说明](deploy/unified_workspace/README.md)，先准备依赖、原数据和身份配置；模板仅做离线检查，尚未完成新机器实际恢复验收。
-
-求职展示可从[5分钟演示流程](docs/MANUFACTURING_FIVE_MINUTE_DEMO.md)开始；AI应用开发与后端／制造业IT两版介绍见[简历项目描述](docs/MANUFACTURING_RESUME.md)。以下当前状态整理于**2026-11-15**，模型与部署证据沿用各自已完成批次；历史报告和成绩独立保留。
+项目已完成核心功能和自建环境联调。真实工厂接入、独立业务验收、完整恢复演练和生产容量验证仍待完成。已冻结的 r18 开发集记录了结构 96/100、助手非独立语义 85/100，详细保留失败题、评分口径与运行条件。 [r18 完整报告](docs/reports/manufacturing-prompt-v2-full-live-20261114-r18.md)
 
 ## 典型业务场景
 
@@ -47,9 +43,10 @@
 | 步骤指导书审核映射、批次/步骤样本冻结 | [OpenMES 审核与质量冻结](docs/OPENMES_GUIDANCE_QUALITY.md) |
 | 历史实施阶段及当轮验收边界 | [分阶段进度](docs/MANUFACTURING_PHASE1_PROGRESS.md)、[OpenMES O4/O5 报告](docs/reports/openmes-guidance-quality-20261110-r1.json) |
 | ERPNext 历史16题真实模型验证与未通过项 | [评分v2完整16题报告](docs/reports/erpnext-model-v2-20261110-r1.md) |
-| 当前8000统一入口、ERP/MES及原数据保留 | [部署版本、启动入口及验收记录](docs/reports/unified-workspace-8000-20261114-r1.md)；[旧8005/8006部署历史](docs/reports/main-isolated-demo-20261110-r1.md) |
-| 换机器复现8000统一入口 | [无凭据Compose模板与迁移说明](deploy/unified_workspace/README.md)，复用分别恢复的三库、资料、向量及认证，不切换当前部署 |
-| 求职演示与简历 | [5分钟演示流程](docs/MANUFACTURING_FIVE_MINUTE_DEMO.md)、[两版简历描述](docs/MANUFACTURING_RESUME.md) |
+| 8000统一入口、ERP/MES及原数据保留 | [工作区静默登录及启动记录](docs/reports/workspace-silent-sso-deploy-20261205-r1.md)、[新版前端](docs/reports/frontend-workspace-deploy-20261116-r1.md)、[原统一部署](docs/reports/unified-workspace-8000-20261114-r1.md)、[旧8005/8006部署历史](docs/reports/main-isolated-demo-20261110-r1.md) |
+| 恢复统一工作台 | [无凭据 Compose 模板与恢复说明](deploy/unified_workspace/README.md)，涵盖平台库、原件卷、向量和身份配置 |
+| 新版前端源码与独立预览 | [页面功能、按需预览与检查范围](docs/FRONTEND_WORKSPACE.md)，已更新8000，沿用现有API |
+| 异步索引、向量同步与监控 | [多工作区 Worker 路由](deploy/unified_workspace/README.md#可选的多工作区-worker-路由)、[Go 向量同步 Worker](services/vector_sync_worker_go/README.md) |
 | 制造业40题黄金候选与人工审阅 | [题集说明](evals/manufacturing_gold_v1/README.md)、[逐题答案与证据](evals/manufacturing_gold_v1/REVIEW.md)；40题待审核，未执行、无新成绩 |
 | 中文100题候选与隔离单次验证 | [候选与证据](evals/manufacturing_gold_100_v1/README.md)、[隔离运行说明](evals/manufacturing_gold_100_live_v1/README.md)、[本轮报告](docs/reports/manufacturing-gold100-live-20261112-r1.md)；结构89/100、助手非独立语义69/100，独立人工批准0，未全量通过 |
 | 百题候选v2与单次验证 | [题目、答案与证据](evals/manufacturing_gold_100_v2/REVIEW.md)、[语料格式修订](sample_docs/manufacturing_zh_corrections_v2/README.md)、[运行与结果](evals/manufacturing_gold_100_live_v2/README.md)、[本轮报告](docs/reports/manufacturing-gold100-v2-live-20261112-r1.md)；结构96/100、助手非独立语义82/100，保留18题未全过，不与旧批次拼分 |
@@ -63,7 +60,8 @@
 
 ```mermaid
 flowchart LR
-    UI["浏览器工作台"] --> API["FastAPI：认证、权限与请求治理"]
+    UI["浏览器工作台"] --> GW["Caddy 统一入口"]
+    GW --> API["FastAPI 工作区：通用知识、ERP、MES"]
     KC["Keycloak / OIDC"] --> API
     API --> REDIS["Redis：限流与并发控制"]
     API --> QA["制造问答：会话绑定、适用性与步骤映射"]
@@ -78,13 +76,16 @@ flowchart LR
     RAG -->|按需调用| MODEL["LLM / Embedding / Rerank"]
     RAG --> OUT["后端字段编译、两类引用与交付校验"]
     OUT --> FB["快照、反馈审核与样本冻结"]
-    FB --> EW["独立预算评测 Worker"]
+    FB --> EW["可选的质量评估 Worker"]
     EW -. 复用问答与来源校验 .-> QA
     API --> DOC["文档解析 / OCR、适用性审核与发布"]
     DOC --> FILE[("受管原件目录")]
-    DOC --> IW["异步索引 Worker"]
+    DOC --> IW["Python 文档索引 Worker"]
     IW --> PG
     IW --> VEC
+    PG --> VW["Go 向量同步 Worker（可选）"]
+    VW --> VEC
+    VW -. 指标 .-> OBS
     API -. 日志与指标 .-> OBS["Loki / Prometheus / Grafana / Alertmanager"]
 ```
 
@@ -96,7 +97,7 @@ flowchart LR
 4. 获取来源、生成前和交付前共进行三次完整核验，并复查权限、相关资料和步骤映射；发生变化中止交付，成功后保存会话、快照及审计。
 5. 反馈共享、导出同意和审核权限分别检查。Worker 复读冻结记录与适用依据，同源同工单的不同工序、卡、批次或步骤不能拆入固定集和反馈集。
 
-普通 `/api/qa` 中的文档问答不自动读取ERP/MES；已有业务上下文中命中确定性投影的字段问法由后端交付。统一入口下的ERP与MES工作区仍保留独立平台数据库和源配置；每个应用内的租户当前只绑定一个业务源，尚未实现两者工单自动关联或同步。
+普通 `/api/qa` 中的文档问答不自动读取ERP/MES；已有业务上下文中命中确定性投影的字段问法由后端交付。统一入口下的各工作区隔离平台数据和来源配置。每个工作区内的租户绑定一个业务源。可选的制造共享库由 ERP 发布，MES 读取同一批已发布资料，工单自动关联和业务记录同步仍待实现。
 
 ## ERPNext / OpenMES 接入能力
 
@@ -113,7 +114,7 @@ flowchart LR
 
 平台统一保留知识库权限、工厂业务范围与来源核验。步骤映射和样本批准还需知识库 `admin` 及业务 `view+review`。审核、反馈和样本写入平台数据库，连接器不向 ERP/MES 登记开工、报工或质量放行。
 
-本机入口与部署版本（2026-11-14验收记录）：
+以下工作区地址为统一入口的本地示例，数据列来自历史部署记录。
 
 | 工作区 | 平台入口 | 数据与版本 |
 | --- | --- | --- |
@@ -121,9 +122,9 @@ flowchart LR
 | ERPNext | [8000/erp/](http://127.0.0.1:8000/erp/) | 原`main_isolated_erpnext_20261110_r1`库、资料及业务授权保留 |
 | OpenMES | [8000/mes/](http://127.0.0.1:8000/mes/) | 原`main_isolated_openmes_20261110_r1`库、步骤映射及历史保留 |
 
-三个API及两个通用Worker使用同一代码镜像，部署冻结源码为`a995666`，采用第二版普通文档默认提示，支持真实模型。后续主线合并补齐测试依赖、夹具和可移植模板，没有重新部署应用。只有网关发布回环8000；旧8005/8006API停止并关闭自动重启，原容器、镜像及备份保留，8003/8004保持停止。上游仍为自建ERPNext/OpenMES，只读适配范围保持。
+2026-11-17的部署记录使用前端镜像`frontend-20261117-r4`，前端源码为`c4040d2`，采用SOPilot品牌及B款工序双轨标识。该轮两个通用Worker保留原镜像，三个API各自其余167个Python文件保持原始字节，采用第二版普通文档默认提示，支持真实模型。只有网关发布回环8000，旧8005/8006 API停止并关闭自动重启，原镜像、备份与业务历史保留，8003/8004保持停止。上游使用自建ERPNext/OpenMES的只读适配。
 
-本机实际启动仍使用忽略目录`tmp/unified-workspace-8000-20261114-r1/compose.json`；新机器使用[可移植模板](deploy/unified_workspace/README.md)，不将新模板直接套用到现有部署。租户、用户、授权、凭据和业务记录属于运行数据，不随Git克隆生成。[统一部署与数据保留记录](docs/reports/unified-workspace-8000-20261114-r1.md)
+本机统一入口的启动与回退见[2026-12-05 工作区静默登录部署记录](docs/reports/workspace-silent-sso-deploy-20261205-r1.md)。11 月 17 日的镜像及覆盖配置见[当轮部署记录](docs/reports/sopilot-welcome-deploy-20261117-r1.md)。新环境的依赖、数据与凭据要求见[可移植模板](deploy/unified_workspace/README.md)。
 
 <details>
 <summary>历史独立入口与隔离验证环境（2026-11-10至12）</summary>
@@ -145,13 +146,14 @@ flowchart LR
 
 ## 当前验收状态
 
-当前版本已完成核心功能实现、主线工程验证及本机统一部署验收。问答质量仍有开发集失败，尚未完成独立业务或工厂验收；工程回归、模型质量和部署检查分别记录。
+核心功能已实现，并有主线工程验证和本机部署记录。以下结果对应各自的源码版本、环境和验证范围。问答质量仍有开发集失败，独立业务和工厂验收仍待完成。
 
 | 范围 | 最近已记录结果 | 证据与边界 |
 | --- | --- | --- |
 | 完整百题真实模型r18 | 结构96/100、助手非独立语义85/100；模型参与64/79、零模型21/21 | 必答260/274；无依据补充8题、禁止结论1题，保留15题失败。相对r14有15题改善、8道原成功题退步，不能称稳定无退步。[报告](docs/reports/manufacturing-prompt-v2-full-live-20261114-r18.md) |
 | 第二版默认提示采纳 | 已作为普通文档问答正式默认，随后部署到统一工作台 | 仅替换已验证静态提示，制造提示及当轮检索/校验保持；192项相关离线回归通过。[采纳记录](docs/reports/prompt-v2-default-adoption-20261114-r1.md) |
-| 主线工程验证与合并 | PR #19、#20的完整CI均通过，包含PostgreSQL、Redis、Milvus集成项及镜像构建 | 合并前非集成回归2601通过、1项既有跳过，前端69通过；首次CI暴露的4项测试夹具/开发依赖遗漏已修正。[PR #19](https://github.com/Heresy0/Agentic_RAG_Enterprise_knowledge_base/pull/19)、[PR #20](https://github.com/Heresy0/Agentic_RAG_Enterprise_knowledge_base/pull/20) |
+| 多工作区 Worker | PR #26 已合入，主线 `f8b482b` 的 CI 通过 | CI 覆盖 Python 与前端测试、数据库迁移、应用镜像构建，以及 Go 向量同步 Worker 的竞态测试、`go vet` 和镜像构建。 [主线 CI](https://github.com/Heresy0/SOPilot/actions/runs/47674120314) |
+| 历史主线工程验证 | PR #19、#20 的完整 CI 均通过，包含 PostgreSQL、Redis、Milvus 集成项及镜像构建 | 合并前非集成回归 2601 通过、1 项既有跳过，前端 69 通过。 [PR #19](https://github.com/Heresy0/SOPilot/pull/19) · [PR #20](https://github.com/Heresy0/SOPilot/pull/20) |
 | 8000统一部署 | 33次HTTP检查、三个工作区正常登录与核心浏览器流程、各一次真实文档问答通过 | 真实问答共9次物理调用、20956 Token；三库及原件保留，ERP/MES字段快照保留三次来源校验。属于部署冒烟，不产生新百题成绩。[部署验收](docs/reports/unified-workspace-8000-20261114-r1.md) |
 | 可移植Compose | 模板、5份无凭据env示例和恢复说明已合入main；离线配置检查通过 | 覆盖profile、路径、镜像覆盖、raw值及工作区隔离；未在新机器实际启动，不称完整迁移或恢复通过。[部署说明](deploy/unified_workspace/README.md) |
 | 真实业务与生产交付 | 自建ERP/MES只读联调通过，真实工厂试点与独立验收待完成 | 尚未建立生产容量、未见工厂问题准确率、完整灾备恢复或真实业务改进收益承诺 |
@@ -167,7 +169,7 @@ r18分数来自已知开发集的助手非独立复核，不是项目完成百�
 | --- | --- | --- |
 | 历史v3完整100题隔离验证 | 结构93/100、助手非独立语义78/100；79道模型参与题58/79，21道零模型题20/21 | 242调用、949868已知及1109868预算Token，5次未知预留；无索引、重试补跑，不拼分，22题未全过。[完整报告](docs/reports/manufacturing-gold100-v3-live-20261112-r1.md) |
 | 历史v1完整100题隔离验证 | 结构89/100、助手非独立语义69/100；82道用例内有模型调用、18道零模型 | 问答243调用、969332已知Token，3次未知预留后1065332预算Token；索引另104调用/101449 Token。无重试补跑、不拼分，未全量通过，原环境保持。[完整报告](docs/reports/manufacturing-gold100-live-20261112-r1.md) |
-| 历史主线工程回归（2026-11-10） | `e386bf4` 上2406项非集成通过、1项既有跳过、98项集成排除；独立PostgreSQL M3/M4为14/12项通过 | 属于合并检查，未调用真实模型；后续 `cd5c2be` 部署记录合并另有72项定向测试及120题套件完整性通过。[阶段记录](docs/MANUFACTURING_PHASE1_PROGRESS.md#2026-11-10-求职文档与已保留合并检查记录)；业务约束改造时的2396项回归另见[专题报告](docs/reports/manufacturing-answer-contracts-20261110-r1.md) |
+| 历史主线工程回归（2026-11-10） | `e386bf4` 上2406项非集成通过、1项既有跳过、98项集成排除；独立PostgreSQL M3/M4为14/12项通过 | 属于合并检查，未调用真实模型；后续 `cd5c2be` 部署记录合并另有72项定向测试及120题套件完整性通过。[阶段记录](docs/MANUFACTURING_PHASE1_PROGRESS.md)；业务约束改造时的2396项回归另见[专题报告](docs/reports/manufacturing-answer-contracts-20261110-r1.md) |
 | 历史ERPNext完整16题真实模型验证，评分v2 | 自动16/16、关键6/6；助手非独立15/16、关键5/6 | 8道模型参与题自动8/8、非独立7/8，另8道为零模型题；Q007比较覆盖不足，整体未标通过。31次物理调用、121777 Token；无重试补跑、无拼分。[完整报告](docs/reports/erpnext-model-v2-20261110-r1.md) |
 | 历史主线零模型部署 | 8005/8006的33项API冒烟及浏览器核心流程通过；9个新快照均三次核验 | 每套307个部署文件与归档一致，97条API观测和独立账本新增调用0；无新模型成绩。[部署验收](docs/reports/main-isolated-demo-20261110-r1.md) |
 | 历史OpenMES O4/O5真实来源链路 | 71个请求、7个成功问答快照均三次核验；两次各2题零预算CLI任务通过，新增模型调用0 | 工程接入通过；问题场景有重叠，未进行真实模型质量复验。[验收说明](docs/OPENMES_GUIDANCE_QUALITY.md) |
@@ -245,8 +247,7 @@ Agent 可决定补查或读取相邻原文。生成后的覆盖记录与引用�
 实现与升级步骤见 [父子块说明](docs/PARENT_CHILD_RAG.md)。通用RAG历史评估与对照结果见下文；
 2026-10-14 的历史结果保留在 [父子块与回答修复验收](docs/PARENT_CHILD_ACCEPTANCE_20261014.md)。
 
-演示与收尾验收步骤见 [演示验收指南](docs/DEMO.md)。项目当前面向功能演示和
-技术方案验证，不将小样本评估结果或单机压测结果等同于生产级服务承诺。
+页面功能、独立预览和验收范围见[浏览器工作台说明](docs/FRONTEND_WORKSPACE.md)。
 
 ## 通用RAG历史评测与对照（2026-10-16）
 
@@ -334,9 +335,11 @@ Agent 可决定补查或读取相邻原文。生成后的覆盖记录与引用�
 
 | 类别 | 技术 |
 | --- | --- |
-| Web API | FastAPI、Pydantic、Uvicorn |
+| Web API | Python 3.12、FastAPI、Pydantic、Uvicorn |
+| 浏览器工作台 | HTML、CSS、JavaScript、Caddy |
+| 后台处理 | Python 文档索引、Go 向量同步 |
 | 身份认证 | Keycloak、OIDC、JWT |
-| 业务接入 | ERPNext、OpenMES、独立只读HTTP适配器与版本化来源契约 |
+| 业务接入 | ERPNext、OpenMES、只读 HTTP 适配器与版本化来源契约 |
 | 数据库 | PostgreSQL 16、SQLAlchemy、Alembic |
 | 向量检索 | Milvus 3.0.2、REST v2、COSINE / HNSW |
 | RAG | LangChain、BM25、DashScope Embedding/Rerank/LLM |
@@ -363,7 +366,7 @@ Agent 可决定补查或读取相邻原文。生成后的覆盖记录与引用�
 │   │   ├── answer/             # 草稿、提示、校验、修复与生成后补查
 │   │   └── conversation/       # 会话状态、追问改写与记忆
 │   └── quality/             # 反馈审核、样本冻结及预算Worker
-├── services/                # 模拟MES、ERPNext及OpenMES独立适配服务
+├── services/                # 只读适配器、Go 向量同步 Worker 和告警网关
 ├── deploy/                  # ERPNext/OpenMES独立部署及适配器配置
 ├── config/                  # 不含凭据的来源映射与评测登记样例
 ├── docs/                    # 接入说明、架构专题、阶段验收及失败报告
@@ -376,10 +379,19 @@ Agent 可决定补查或读取相邻原文。生成后的覆盖记录与引用�
 │   └── archive/              # 保留的历史套件；其他制造套件各自记录
 ├── sample_docs/              # 演示文档
 ├── monitoring/               # Prometheus、Alertmanager、Alloy、Loki 与 Grafana 配置
-├── compose.yaml              # 应用、依赖服务与监控栈
+├── compose.yaml              # 通用知识库基础环境及监控栈
+├── compose.unified.yaml      # 通用、ERP、MES 的统一入口和应用服务
 ├── Dockerfile                # API 生产镜像入口
 └── requirements.txt
 ```
+
+## 统一工作台部署
+
+`compose.unified.yaml` 启动通用、ERP、MES 的 API 和 Caddy 网关。依赖服务、租户与身份配置、平台数据库、Milvus 集合和原件卷由目标环境准备。网关默认绑定本机 `127.0.0.1:8000`。 [统一工作台配置与恢复说明](deploy/unified_workspace/README.md)
+
+- **多工作区 Worker**。叠加 `deploy/unified_workspace/compose.worker-routing.yaml` 并启用 `workers` profile。Python 按工作区路由处理文档索引，Go 消费队列中的向量写入和删除任务，并回收孤儿向量。每条路由限定数据库或 schema、租户及知识库范围、原件目录与 Milvus 集合。质量评估使用独立的 `quality-evaluation` profile。 [路由配置说明](deploy/unified_workspace/README.md#可选的多工作区-worker-路由)
+- **制造共享库**。可配置 ERP 审核、写入和索引共享资料，MES 使用只读源连接和原件挂载查询。共享资料的写入归属由路由配置明确；通用工作区管理自己的资料。 [制造共享库说明](deploy/unified_workspace/README.md#可选的制造共享知识库)
+- **文档列表缓存**。按工作区配置，默认关闭。启用前需为该工作区应用 Alembic 迁移 `4d2f7a9c1b60` 并准备 Redis。 [缓存配置说明](deploy/unified_workspace/README.md#可选文档列表缓存)
 
 ## 快速开始（通用知识库基础环境）
 
@@ -391,14 +403,14 @@ Agent 可决定补查或读取相邻原文。生成后的覆盖记录与引用�
 
 - Git
 - Docker Desktop，支持 Docker Compose
-- 可选：Python 3.12，用于不通过容器运行 API 和测试
+- Python 3.12，用于初始化 Milvus 凭据、运行测试或直接启动 API
 - 可用的对话、Embedding 和 Rerank 模型服务
 
 ### 2. 获取代码
 
 ```powershell
-git clone https://github.com/Heresy0/Agentic_RAG_Enterprise_knowledge_base.git manufacturing-guidance-platform
-Set-Location manufacturing-guidance-platform
+git clone https://github.com/Heresy0/SOPilot.git
+Set-Location SOPilot
 ```
 
 ### 3. 配置环境变量
@@ -447,26 +459,20 @@ docker compose ps
 
 ### 5. 启动 API 和索引 Worker
 
-Keycloak Realm 和模型配置准备完成后，构建并启动全部服务：
+Keycloak Realm 和模型配置准备完成后，构建并启动根 Compose 的默认服务。
 
 ```powershell
 docker compose up --build -d
 docker compose ps
 ```
 
-检查服务：
+检查 API 及依赖是否就绪。
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8000/health
+Invoke-RestMethod http://127.0.0.1:8000/health/ready
 ```
 
-正常响应：
-
-```json
-{
-  "status": "ok"
-}
-```
+就绪时返回 `status: ok`，PostgreSQL、Redis 和 Milvus 均为 `up`。
 
 常用地址：
 
@@ -489,7 +495,7 @@ docker compose logs -f api worker alloy loki alertmanager alert-webhook
 健康检查地址：
 
 - `/health/live`：API 进程存活检查
-- `/health/ready`：数据库就绪检查
+- `/health/ready`：PostgreSQL、Redis 和 Milvus 就绪检查
 - `/health/indexing`：Worker 心跳与索引队列状态
 
 Worker 默认每 10 秒写入一次心跳，30 秒没有新心跳即视为不可用。
@@ -622,6 +628,8 @@ API 指标由 `api:8000/metrics` 提供；索引执行计数和耗时由 Worker
 内部的 `worker:9101/metrics` 提供。Worker 指标端口只暴露在 Compose
 内部网络，不映射到宿主机。
 
+启用 Go 向量同步 Worker 后，可以通过内部 `9091/metrics` 抓取轮询、任务和清理指标。多工作区模式的 Go 指标带 `route` 标签；Python 的索引执行指标按进程汇总。 [Go 监控接入](deploy/unified_workspace/README.md#可选-go-向量同步监控)
+
 Alertmanager 和 Webhook 网关分别监听 `9093` 和 `8090`。本地端口只绑定
 到 `127.0.0.1`；生产部署时也应通过防火墙、反向代理或私有网络限制访问。
 
@@ -644,7 +652,7 @@ docker compose down
 
 ## 浏览器工作台
 
-新建基础环境启动后打开 <http://127.0.0.1:8000/>，即可使用本平台的内置浏览器工作台；本机ERPNext/OpenMES候选分别使用上文的8003/8004入口。
+基础环境使用 [通用入口](http://127.0.0.1:8000/)。启用统一工作台后，可在同一入口切换 [ERP](http://127.0.0.1:8000/erp/) 和 [MES](http://127.0.0.1:8000/mes/) 工作区。
 页面使用原生 HTML / CSS / JavaScript，由 FastAPI 同源提供，Docker 镜像自动包含
 静态资源，无需 Node.js、前端构建或额外容器。`3000` 端口仍为 Grafana。
 
@@ -689,7 +697,7 @@ Token 后仍由原有 JWT 验证和数据库权限链路鉴权。浏览器登录
 issuer 或签名公钥校验失败，不一定是真的过期。优先核对上述 Audience 映射；修改
 映射后必须刷新页面并重新登录以取得新令牌，不要关闭后端校验或粘贴令牌到公共网站。
 
-更新 Docker 页面与 API：
+根 Compose 的通用知识库基础环境可用下列命令更新页面与 API。三工作区按[统一工作台指南](deploy/unified_workspace/README.md)更新。
 
 ```powershell
 docker compose up -d --build api worker
@@ -955,8 +963,8 @@ GitHub Actions 会在 Pull Request 和 `main` 分支推送时自动执行：
 2. 安装开发依赖。
 3. 编译 Python 源码。
 4. 执行 Alembic 数据库迁移。
-5. 运行完整 pytest 测试。
-6. 构建 API Docker 镜像。
+5. 运行 pytest 和前端 JavaScript 测试，并构建 API 镜像。
+6. 测试及构建 Go 告警网关、ERPNext 适配器和向量同步 Worker。向量同步 Worker 额外执行竞态检查和 `go vet`。
 
 ## 性能压测与容量基线
 

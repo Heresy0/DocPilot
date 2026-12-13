@@ -50,6 +50,7 @@ from ..governance.tenant_concurrency_limiter import (
     TenantConcurrencyLimiter,
     maintain_concurrency_lease,
 )
+from .shared_manufacturing_library import refresh_shared_library
 
 
 logger = logging.getLogger(__name__)
@@ -254,10 +255,17 @@ def answer_question(
             response.headers[header] = value
 
         run_fields = {}
+        check_shared = refresh_shared_library(request, principal.tenant_id, scope.knowledge_base_ids)
 
         # 多轮会话暂缓提交消息，由这里一并提交会话轮次、快照和成功审计。
         def record_answer_success(result):
             check_lease()
+            if check_shared is not None:
+                try:
+                    check_shared()
+                except HTTPException:
+                    session.rollback()
+                    raise
             if getattr(request.app.state.settings, "qa_snapshots_enabled", False):
                 try:
                     run = save_run(session, run_id=UUID(request_id), request_id=request_id,
@@ -567,6 +575,8 @@ def answer_question(
             },
         ) from exc
 
+    except HTTPException:
+        raise
     except Exception as exc:
         try:
             commit_audit(

@@ -24,6 +24,13 @@ scrape_configs:
       - targets:
           - worker:9101
 
+  - job_name: enterprise-vector-sync-worker
+    metrics_path: /metrics
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/vector-sync-targets/*.json
+        refresh_interval: 15s
+
   - job_name: enterprise-knowledge-alertmanager
     static_configs:
       - targets:

@@ -119,3 +119,14 @@ def test_metrics_do_not_export_business_identifiers(
     assert "document_id" not in metrics
     assert "job_id" not in metrics
     assert "file_name" not in metrics
+
+
+def test_metrics_scrape_is_excluded_under_workspace_prefix(metrics_app) -> None:
+    app, _ = metrics_app
+    unified = FastAPI()
+    unified.mount("/erp", app)
+    labels = {"method": "GET", "route": "/metrics", "status": "200"}
+    before = REGISTRY.get_sample_value("enterprise_http_requests_total", labels)
+
+    assert TestClient(unified).get("/erp/metrics").status_code == 200
+    assert REGISTRY.get_sample_value("enterprise_http_requests_total", labels) == before

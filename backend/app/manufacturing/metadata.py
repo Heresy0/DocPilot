@@ -137,7 +137,7 @@ class ManufacturingReview(Contract):
     document_content_hash: Digest
     reviewed_by: UUID | None = None
     reviewed_at: datetime | None = None
-    review_note: str = Field(min_length=1, max_length=2000)
+    review_note: str = Field(default="", max_length=2000)
 
     @model_validator(mode="after")
     def fingerprint(self):
@@ -154,13 +154,11 @@ class MetadataInput(Contract):
     expected_revision: int = Field(ge=0, strict=True)
     state: Literal["draft", "reviewed"] = "draft"
     metadata: ManufacturingMetadata
-    review_note: str = Field(min_length=1, max_length=2000)
+    review_note: str = Field(default="", max_length=2000)
 
     @field_validator("review_note")
     @classmethod
-    def nonblank(cls, value):
-        if not value.strip():
-            raise ValueError("请填写适用性复核说明。")
+    def strip_review_note(cls, value):
         return value.strip()
 
 

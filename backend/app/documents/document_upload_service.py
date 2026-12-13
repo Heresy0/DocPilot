@@ -27,8 +27,9 @@ from .document_staging_service import (
     UnsupportedUploadType,
     UploadTooLarge,
 )
+from .managed_document_files import ManagedDocumentFileService
 from ..knowledge.rag import calculate_source_id
-from .publication import pending_publication
+from .publication import is_published, pending_publication, require_review, requires_manufacturing_review
 from ..monitoring.metrics import (
     record_tenant_upload_quota_rejection,
 )
@@ -61,8 +62,10 @@ class DocumentUploadService:
         session: Session,
         storage_dir: str | Path,
         max_upload_bytes: int,
+        storage_uri_root: str | Path | None = None,
     ) -> None:
         self._session = session
+        self._file_service = ManagedDocumentFileService(storage_dir=storage_dir, source_storage_dir=storage_uri_root)
         self._staging_service = DocumentStagingService(
             storage_dir=storage_dir,
             max_upload_bytes=max_upload_bytes,
@@ -82,6 +85,7 @@ class DocumentUploadService:
         source: BinaryIO,
         scope: RetrievalScope,
         created_by_user_id: UUID,
+        manufacturing_review_required: bool = False,
         request_id: str | None = None,
     ) -> DocumentUploadResult:
         staged_document = self._staging_service.stage(
@@ -89,14 +93,10 @@ class DocumentUploadService:
             source=source,
             scope=scope,
         )
-        source_id = calculate_source_id(
-            staged_document.target_path
-        )
-        final_storage_uri = (
-            staged_document.target_path.as_uri()
-        )
-
         try:
+            target_path = self._file_service.canonical_path(staged_document.target_path)
+            source_id = calculate_source_id(target_path)
+            final_storage_uri = target_path.as_uri()
             tenant = self._quota_service.lock_tenant(
                 scope.tenant_id
             )
@@ -186,6 +186,12 @@ class DocumentUploadService:
                 target_version = document.version
                 self._session.flush()
 
+            if manufacturing_review_required and target_version == document.version:
+                # 新文档或沿用当前内容时现在生效。换版由索引任务在新版本就绪时生效。
+                if not requires_manufacturing_review(document) and is_published(document):
+                    require_review(document)
+                document.metadata_json = {**document.metadata_json, "manufacturing_review_required": True}
+
             # 文档记录、队列任务和上传审计在同一次提交后对其他会话可见。
             indexing_job = self._job_service.create(
                 scope=scope,
@@ -194,7 +200,7 @@ class DocumentUploadService:
                     created_by_user_id
                 ),
                 staged_storage_uri=(
-                    staged_document.staged_path.as_uri()
+                    self._file_service.canonical_path(staged_document.staged_path).as_uri()
                 ),
                 candidate_file_name=(
                     staged_document.file_name
@@ -208,6 +214,7 @@ class DocumentUploadService:
                 candidate_size_bytes=(
                     staged_document.size_bytes
                 ),
+                manufacturing_review_required=manufacturing_review_required,
                 target_version=target_version,
                 commit=False,
             )

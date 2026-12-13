@@ -48,8 +48,10 @@ def test_draft_publish_refresh_and_withdraw_use_same_sql_gate(api_context):
         preview=client.get(base+'/review');assert preview.status_code==200
         doc=preview.json()['document'];assert doc['publication']['state']=='draft'
         assert client.get(base+'/chunks/'+'c'*64).status_code==404
-        payload=dict(expected_version=1,expected_revision=doc['publication']['revision'],state='published',review_note='核对原件与适用范围')
-        assert client.put(base+'/publication',json=payload).status_code==200
+        payload=dict(expected_version=1,expected_revision=doc['publication']['revision'],state='published')
+        published=client.put(base+'/publication',json=payload)
+        assert published.status_code==200
+        assert published.json()['publication']['review_note']==''
         assert client.put(base+'/publication',json=payload).status_code==409
         assert client.get(base+'/chunks/'+'c'*64).status_code==200
         with c.session_factory() as s:
@@ -60,6 +62,28 @@ def test_draft_publish_refresh_and_withdraw_use_same_sql_gate(api_context):
         with c.session_factory() as s:
             assert ChunkRepository(s).current_chunks(scope=scope,expected=before)==[]
         assert client.get(base+'/chunks/'+'c'*64).status_code==404
+
+
+@pytest.mark.parametrize('state', ['withdrawn', 'draft'])
+def test_withdrawal_and_return_to_draft_require_a_note(api_context, state):
+    document_id = indexed(api_context)
+    base = urls(api_context, document_id)
+    with TestClient(api_context.app) as client:
+        revision = client.get(base + '/review').json()['document']['publication']['revision']
+        payload = dict(expected_version=1, expected_revision=revision, state='published', review_note='')
+        published = client.put(base + '/publication', json=payload)
+        assert published.status_code == 200
+        publication_revision = published.json()['publication']['revision']
+        payload = dict(expected_version=1, expected_revision=publication_revision, state=state)
+
+        for note_fields in ({}, {'review_note': ''}, {'review_note': '   '}):
+            rejected = client.put(base + '/publication', json={**payload, **note_fields})
+            assert rejected.status_code == 422
+
+        updated = client.put(base + '/publication', json={**payload, 'review_note': '  核对修订版本  '})
+        assert updated.status_code == 200
+        assert updated.json()['publication']['state'] == state
+        assert updated.json()['publication']['review_note'] == '核对修订版本'
 
 
 def test_viewer_cannot_review_publish_or_read_draft_source(api_context):
@@ -75,11 +99,12 @@ def test_ocr_release_requires_acknowledgment_and_keeps_warning(api_context):
     c=api_context;identifier=indexed(c,ocr=True);base=urls(c,identifier)
     with TestClient(c.app) as client:
         doc=client.get(base+'/review').json()['document']
-        payload=dict(expected_version=1,expected_revision=doc['publication']['revision'],state='published',review_note='已逐页检查')
+        payload=dict(expected_version=1,expected_revision=doc['publication']['revision'],state='published',review_note='   ')
         assert client.put(base+'/publication',json=payload).status_code==422
         payload['acknowledge_ocr']=True
         result=client.put(base+'/publication',json=payload);assert result.status_code==200
         assert result.json()['quality']['review_required'] is True
+        assert result.json()['publication']['review_note']==''
 
 
 def test_source_checks_version_and_hash_and_legacy_stays_readable(api_context):

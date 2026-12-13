@@ -228,6 +228,7 @@ def test_update_keeps_ready_document_and_old_file_available(
         source=BytesIO(b"new-content"),
         scope=scope,
         created_by_user_id=user_id,
+        manufacturing_review_required=True,
     )
 
     session.expire_all()
@@ -239,16 +240,19 @@ def test_update_keeps_ready_document_and_old_file_available(
     assert stored.version == 3
     assert stored.content_hash == old_hash
     assert stored.metadata_json == {"chunk_count": 4}
+    assert result.indexing_job.manufacturing_review_required is True
     assert result.indexing_job.target_version == 4
     assert _staged_files(target_path)[0].read_bytes() == (
         b"new-content"
     )
 
 
+@pytest.mark.parametrize("manufacturing_review_required", [False, True])
 def test_unchanged_ready_document_uses_same_target_version(
     session: Session,
     scope_and_user: tuple[RetrievalScope, UUID],
     tmp_path: Path,
+    manufacturing_review_required: bool,
 ) -> None:
     scope, user_id = scope_and_user
     storage_dir = tmp_path / "documents"
@@ -281,10 +285,16 @@ def test_unchanged_ready_document_uses_same_target_version(
         source=BytesIO(content),
         scope=scope,
         created_by_user_id=user_id,
+        manufacturing_review_required=manufacturing_review_required,
     )
 
     assert result.indexing_job.target_version == 2
     assert result.document.version == 2
+    if manufacturing_review_required:
+        assert result.document.metadata_json["manufacturing_review_required"] is True
+        assert result.document.metadata_json["publication"] == {"state": "draft", "revision": 1}
+    else:
+        assert result.document.metadata_json == {"chunk_count": 1}
 
 
 def test_second_active_upload_is_rejected_and_cleaned_up(

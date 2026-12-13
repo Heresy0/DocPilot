@@ -147,10 +147,22 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: services/alert_webhook_go/go.mod
-          cache-dependency-path: services/alert_webhook_go/go.sum
+          cache-dependency-path: |
+            services/alert_webhook_go/go.sum
+            services/vector_sync_worker_go/go.sum
 
       - name: Run Go tests
         run: go test -race ./...
 
       - name: Build alert webhook Docker image
         run: docker build --tag enterprise-alert-webhook-go:${{ github.sha }} .
+
+      - name: Test vector sync Go worker
+        working-directory: services/vector_sync_worker_go
+        run: |
+          go test -mod=readonly -race ./...
+          go vet -mod=readonly ./...
+
+      - name: Build vector sync Go worker Docker image
+        working-directory: services/vector_sync_worker_go
+        run: docker build --tag enterprise-vector-sync-worker:${{ github.sha }} .

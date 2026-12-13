@@ -1,8 +1,9 @@
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from io import BytesIO
+from os import utime
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -52,6 +53,7 @@ class FakeCandidateIndexingService:
         self._session = session
         self._errors = list(errors or [])
         self.calls: list[Path] = []
+        self.manufacturing_review_requirements: list[bool] = []
 
     def index_document_candidate(
         self,
@@ -65,9 +67,11 @@ class FakeCandidateIndexingService:
         candidate_mime_type: str,
         candidate_content_hash: str,
         final_storage_uri: str,
+        manufacturing_review_required: bool = False,
     ) -> int:
         path = Path(file_path).resolve()
         self.calls.append(path)
+        self.manufacturing_review_requirements.append(manufacturing_review_required)
 
         if self._errors:
             raise self._errors.pop(0)
@@ -168,6 +172,19 @@ def scenario(
     )
 
 
+@pytest.fixture
+def other_scenario(session: Session, scenario: Scenario) -> Scenario:
+    scope = RetrievalScope(scenario.scope.tenant_id, uuid4())
+    session.add(KnowledgeBase(
+        id=scope.knowledge_base_id,
+        tenant_id=scope.tenant_id,
+        name="另一个知识库",
+        visibility="restricted",
+    ))
+    session.commit()
+    return replace(scenario, scope=scope)
+
+
 def _settings(scenario: Scenario) -> SimpleNamespace:
     return SimpleNamespace(
         document_storage_dir=scenario.storage_dir,
@@ -183,6 +200,7 @@ def _upload(
     *,
     file_name: str,
     content: bytes,
+    manufacturing_review_required: bool = False,
 ) -> DocumentUploadResult:
     return DocumentUploadService(
         session=session,
@@ -193,6 +211,7 @@ def _upload(
         source=BytesIO(content),
         scope=scenario.scope,
         created_by_user_id=scenario.user_id,
+        manufacturing_review_required=manufacturing_review_required,
     )
 
 
@@ -260,15 +279,18 @@ def test_empty_ocr_is_a_permanent_failure_without_automatic_retries(session, sce
     assert not worker.run_once()
 
 
+@pytest.mark.parametrize("manufacturing_review_required", [False, True])
 def test_worker_completes_new_document(
     session: Session,
     scenario: Scenario,
+    manufacturing_review_required: bool,
 ) -> None:
     upload = _upload(
         session,
         scenario,
         file_name="研发规范.txt",
         content=b"new-document",
+        manufacturing_review_required=manufacturing_review_required,
     )
     fake_indexing = FakeCandidateIndexingService(session)
     worker = DocumentIndexingWorker(
@@ -320,8 +342,94 @@ def test_worker_completes_new_document(
     assert job.reservation_released_at is not None
     assert target_path.read_bytes() == b"new-document"
     assert fake_indexing.calls == [target_path]
+    assert fake_indexing.manufacturing_review_requirements == [manufacturing_review_required]
     assert _staged_files(scenario) == []
     assert worker.run_once() is False
+
+
+def test_scoped_worker_uses_mounted_originals_and_leaves_other_jobs_untouched(
+    session: Session,
+    scenario: Scenario,
+    other_scenario: Scenario,
+    tmp_path: Path,
+) -> None:
+    outside = _upload(session, other_scenario, file_name="other.txt", content=b"outside")
+    inside = _upload(session, scenario, file_name="owned.txt", content=b"inside")
+    original_uri = inside.document.storage_uri
+    old = datetime.now(timezone.utc) - timedelta(hours=48)
+    outside.indexing_job.available_at = old
+    session.commit()
+
+    settings = _settings(scenario)
+    settings.source_document_storage_dir = scenario.storage_dir
+    settings.document_storage_dir = scenario.storage_dir.rename(tmp_path / "worker files")
+    mounted = replace(scenario, storage_dir=settings.document_storage_dir)
+    mounted_other = replace(other_scenario, storage_dir=settings.document_storage_dir)
+    target = _target_path(mounted, "owned.txt")
+    indexing = FakeCandidateIndexingService(session)
+    worker = DocumentIndexingWorker(
+        session=session,
+        settings=settings,
+        indexing_service=indexing,
+        scopes=frozenset({(scenario.scope.tenant_id, scenario.scope.knowledge_base_id)}),
+    )
+
+    staging = target.parent / ".staging"
+    other_staging = _target_path(mounted_other, "other.txt").parent / ".staging"
+    inside_candidate = next(staging.iterdir())
+    orphan = staging / f"{uuid4().hex}.txt"
+    other_orphan = other_staging / f"{uuid4().hex}.txt"
+    for path in (orphan, other_orphan):
+        path.write_bytes(b"orphan")
+    for path in (inside_candidate, orphan, other_orphan):
+        utime(path, (old.timestamp(), old.timestamp()))
+
+    assert worker.cleanup_orphan_files() == 1
+    assert not orphan.exists()
+    assert inside_candidate.exists() and other_orphan.exists()
+
+    assert worker.run_once() is True
+    assert worker.run_once() is False
+    assert indexing.calls == [target]
+    assert target.read_bytes() == b"inside"
+    assert inside.document.storage_uri == original_uri
+    assert inside.indexing_job.status == "succeeded"
+    assert outside.indexing_job.status == "queued"
+    assert not scenario.storage_dir.exists()
+
+
+def test_scoped_worker_recovers_and_cleans_failed_candidates_only_in_its_scope(
+    session: Session,
+    scenario: Scenario,
+    other_scenario: Scenario,
+) -> None:
+    inside = _upload(session, scenario, file_name="owned.txt", content=b"inside").indexing_job
+    outside = _upload(session, other_scenario, file_name="other.txt", content=b"outside").indexing_job
+    old = datetime.now(timezone.utc) - timedelta(hours=48)
+    for job in (inside, outside):
+        job.status = "running"
+        job.started_at = old
+    session.commit()
+    worker = DocumentIndexingWorker(
+        session=session,
+        settings=_settings(scenario),
+        indexing_service=FakeCandidateIndexingService(session),
+        scopes=frozenset({(scenario.scope.tenant_id, scenario.scope.knowledge_base_id)}),
+    )
+
+    assert worker.recover_stale_jobs() == 1
+    assert inside.status == "queued"
+    assert outside.status == "running"
+
+    for job in (inside, outside):
+        job.status = "failed"
+        job.finished_at = old
+    session.commit()
+    assert worker.cleanup_expired_failed_candidates() == 1
+    assert inside.staged_candidate_deleted_at is not None
+    assert outside.staged_candidate_deleted_at is None
+    assert not list(_target_path(scenario, "owned.txt").parent.glob(".staging/*"))
+    assert list(_target_path(other_scenario, "other.txt").parent.glob(".staging/*"))
 
 
 def test_worker_restores_ready_version_and_stops_after_limit(
