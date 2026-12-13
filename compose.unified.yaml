@@ -17,7 +17,7 @@ x-app: &app
     retries: 12
 
 x-environment: &environment
-  UNIFIED_WORKSPACE_NAVIGATION: "true"
+  UNIFIED_WORKSPACE_NAVIGATION: "false"
   DOCUMENT_STORAGE_DIR: /app/data/documents
   MILVUS_TOKEN: ""
   MILVUS_TOKEN_FILE: /run/secrets/milvus_api_token
@@ -36,56 +36,6 @@ services:
     secrets:
       - {source: knowledge_api_token, target: milvus_api_token}
 
-  erp:
-    <<: *app
-    env_file:
-      - {path: "${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/common.env", format: raw}
-      - {path: "${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/erp.env", format: raw}
-    environment:
-      <<: *environment
-      MANUFACTURING_SOURCES_FILE: /app/config/manufacturing/sources.json
-      MANUFACTURING_EVALUATION_REGISTRY: /app/config/manufacturing/evaluation-registry.json
-    command: [python, -m, uvicorn, backend.app.main:app, --host, 0.0.0.0, --port, "8000", --no-access-log, --root-path, /erp]
-    volumes:
-      - erp_documents:/app/data/documents
-      - type: bind
-        source: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/erp-sources.json
-        target: /app/config/manufacturing/sources.json
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/erp-evaluation-registry.json
-        target: /app/config/manufacturing/evaluation-registry.json
-        read_only: true
-        bind: {create_host_path: false}
-    secrets:
-      - {source: erp_api_token, target: milvus_api_token}
-
-  mes:
-    <<: *app
-    env_file:
-      - {path: "${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/common.env", format: raw}
-      - {path: "${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/mes.env", format: raw}
-    environment:
-      <<: *environment
-      MANUFACTURING_SOURCES_FILE: /app/config/manufacturing/sources.json
-      MANUFACTURING_EVALUATION_REGISTRY: /app/config/manufacturing/evaluation-registry.json
-    command: [python, -m, uvicorn, backend.app.main:app, --host, 0.0.0.0, --port, "8000", --no-access-log, --root-path, /mes]
-    volumes:
-      - mes_documents:/app/data/documents
-      - type: bind
-        source: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/mes-sources.json
-        target: /app/config/manufacturing/sources.json
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/mes-evaluation-registry.json
-        target: /app/config/manufacturing/evaluation-registry.json
-        read_only: true
-        bind: {create_host_path: false}
-    secrets:
-      - {source: mes_api_token, target: milvus_api_token}
-
   gateway:
     image: ${CADDY_IMAGE:-caddy:2-alpine}
     restart: unless-stopped
@@ -99,8 +49,6 @@ services:
     networks: [edge, workspaces]
     depends_on:
       knowledge: {condition: service_healthy}
-      erp: {condition: service_healthy}
-      mes: {condition: service_healthy}
 
   index_worker:
     <<: *app
@@ -182,19 +130,9 @@ volumes:
   knowledge_documents:
     external: true
     name: ${KNOWLEDGE_DOCUMENT_VOLUME:?Set the restored knowledge document volume}
-  erp_documents:
-    external: true
-    name: ${ERP_DOCUMENT_VOLUME:?Set the restored ERP document volume}
-  mes_documents:
-    external: true
-    name: ${MES_DOCUMENT_VOLUME:?Set the restored MES document volume}
 
 secrets:
   knowledge_api_token:
     file: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/knowledge-api.token
   knowledge_worker_token:
     file: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/knowledge-worker.token
-  erp_api_token:
-    file: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/erp-api.token
-  mes_api_token:
-    file: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/mes-api.token

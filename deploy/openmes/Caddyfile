@@ -1,8 +1,0 @@
-:80 {
-    handle /app/* {
-        reverse_proxy reverb:8080
-    }
-    handle {
-        reverse_proxy backend:8000
-    }
-}

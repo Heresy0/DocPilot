@@ -1,4 +1,18 @@
-# 面向制造业的工艺知识与作业指导平台
+# 企业通用知识库
+
+本机的[通用知识库](http://127.0.0.1:8000/)与[合同平台](http://127.0.0.1:8012/)独立运行。新环境可参考[通用知识库部署说明](deploy/unified_workspace/README.md)。合同平台的独立发布源码位于本地 `codex/contract-core` 分支。
+
+## 制造业工作区下线与合同平台回退
+
+2026 年 12 月 13 日已移除本机 ERP、MES 专属容器、数据卷、数据库和向量集合。历史会话仍按原授权范围核验，制造业来源不再接受新评测。
+
+8000 继续使用独立网关，8001 使用相同镜像 ID 的兼容标签和独立启动配置。8012 保留原 Keycloak 绑定和合同应用回退流程。回退合同应用无需恢复制造业服务。
+
+旧制造业回退脚本已停用。如需查阅历史，按私有归档中的说明在独立离线环境恢复。不要用旧平台的全库备份覆盖现有通用知识库。
+
+## 历史版本说明
+
+以下为停用前的设计和评测记录。涉及 ERP、MES、制造业专属镜像及三工作区的部署和回退命令已经失效。
 
 [![CI](https://github.com/Heresy0/Agentic_RAG_Enterprise_knowledge_base/actions/workflows/ci.yml/badge.svg)](https://github.com/Heresy0/Agentic_RAG_Enterprise_knowledge_base/actions/workflows/ci.yml)
 

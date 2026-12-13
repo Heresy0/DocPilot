@@ -4,16 +4,7 @@
 }
 
 :8000 {
-    redir /erp /erp/ 308
-    redir /mes /mes/ 308
-
-    handle_path /erp/* {
-        reverse_proxy erp:8000
-    }
-    handle_path /mes/* {
-        reverse_proxy mes:8000
-    }
-    handle {
-        reverse_proxy knowledge:8000
-    }
+    @retired path /erp /erp/* /mes /mes/* /api/manufacturing /api/manufacturing/* /ui/assets/openmes.js /ui/assets/manufacturing-document-review.js
+    respond @retired 404
+    reverse_proxy knowledge:8000
 }
