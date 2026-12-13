@@ -150,7 +150,7 @@ class EvidenceFeedback:
                 return result
             merged = self.coordinator._merge(current, extra, scope, interleave=True)
             merged = self.retrieval.refresh_evidence(merged, scope=scope, session=session)
-            merged = select_evidence(question, merged, scope=scope)
+            merged = select_evidence(question, merged)
             enlarged = self.builder.build(merged, question=question)
             if enlarged.incomplete_reason:
                 record_rag_event(dict(kind="feedback", outcome="context_budget_incomplete"))
@@ -158,7 +158,7 @@ class EvidenceFeedback:
             if not all(item in context_signature(enlarged) for item in context_signature(context)):
                 record_rag_event(dict(kind="feedback", outcome="required_evidence_lost"))
                 return result
-            if not enlarged.business_items and future_certainty_gap(question, enlarged.items):
+            if future_certainty_gap(question, enlarged.items):
                 record_rag_event(dict(kind="feedback", outcome="future_policy_gap"))
                 return result
             existing_content = {_content_key(item.content) for item in context.items}

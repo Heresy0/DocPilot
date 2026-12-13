@@ -11,22 +11,21 @@ from test_answer_service import make_document
 from backend.app.knowledge.answer.contract import direct_answer_errors
 from backend.app.knowledge.answer.validation import AnswerValidator
 from backend.app.knowledge.context.builder import ContextBuilder
-from backend.app.knowledge.answer.output_contract import prepare_draft, validate_output, generation_schema
+from backend.app.knowledge.answer.output_contract import prepare_draft, validate_output, live_generation_schema
 from backend.app.knowledge.rag_budget import RagBudget, rag_budget_scope
 from backend.app.quality.eval_budget import EvaluationStopped
 from backend.app.security.authorization import AuthorizationDenied
-from backend.app.security.business_scope import BusinessAuthorizationDenied
-from backend.app.integrations.mes import MESError, MESContextChanged
-from backend.app.manufacturing.scope import ManufacturingScopeChanged
+from backend.app.documents.shared_manufacturing_library import SharedLibraryChanged, SharedLibraryUnavailable
+from backend.app.knowledge.conversation.store import ConversationNotFound
 
 
 @pytest.mark.parametrize("error", [
     RuntimeError, ValueError, KeyError, SQLAlchemyError, AuthorizationDenied,
-    BusinessAuthorizationDenied, ManufacturingScopeChanged, EvaluationStopped, MESError, MESContextChanged,
+    PermissionError, SharedLibraryChanged, EvaluationStopped, SharedLibraryUnavailable, ConversationNotFound,
 ])
 @pytest.mark.parametrize("stage", ["repair", "schema", "planning", "agent", "parent", "feedback"])
 def test_nonrecoverable_failure_propagates_without_fallback(monkeypatch, error, stage):
-    exc = error() if error in (BusinessAuthorizationDenied, MESError, MESContextChanged) else error("synthetic failure")
+    exc = error("synthetic failure")
     with pytest.raises(error):
         if stage == "repair":
             service, calls, _ = repair_service(exc)
@@ -78,7 +77,7 @@ def test_final_supplement_does_not_erase_original_missing_coverage():
 
 def test_ordinary_generation_contract_and_diagnostic_cleanup_are_unchanged():
     from backend.app.knowledge.answer.models import EvidenceFirstAnswerDraft
-    schema = generation_schema(ContextBuilder().build([]))
+    schema = live_generation_schema(ContextBuilder().build([]))
     assert schema is EvidenceFirstAnswerDraft
     assert "business_field" not in schema.model_json_schema()["$defs"]["AnswerClaim"]["properties"]
     value = EvidenceFirstAnswerDraft.model_validate(dict(answerable=False, response_type="clarify", claims=[],
@@ -100,14 +99,19 @@ def test_shared_validation_does_not_promote_an_explicit_validator_rejection():
                                question="温度多少？").valid
 
 
-def test_manufacturing_request_cannot_downgrade_schema_with_an_empty_context():
-    from types import SimpleNamespace
-    from backend.app.manufacturing.answer_context import manufacturing_answer_context
-    from backend.app.manufacturing.generation_models import ManufacturingGenerationDraft
-    context = ContextBuilder().build([])
-    # The request carries a legacy record while the rendered evidence is empty.
-    with manufacturing_answer_context(SimpleNamespace(context=SimpleNamespace(record=None))):
-        assert generation_schema(context) is ManufacturingGenerationDraft
+@pytest.mark.parametrize("has_document", [False, True])
+def test_old_business_fields_are_not_an_authorized_source(has_document):
+    from pydantic import ValidationError
+    document = make_document("温度是80摄氏度。")
+    document.metadata["manufacturing"] = {"document_code": "old-business-code"}
+    context = ContextBuilder().build([document] if has_document else [])
+    assert "old-business-code" not in context.text
+    value = draft(text="温度是80摄氏度", citation="业务1", indices=(1,))
+    if has_document:
+        with pytest.raises(ValidationError):
+            live_generation_schema(context).model_validate(value.model_dump())
+    result = validate_output(value, validator=AnswerValidator(), context=context, question="温度多少？")
+    assert not result.valid
 
 
 def test_schema_recovery_returns_a_prepared_draft_without_service_preparing_it_again(monkeypatch):

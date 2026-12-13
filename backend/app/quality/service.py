@@ -11,7 +11,7 @@ from sqlalchemy import exists, select
 from ..db.conversation_models import ConversationTurn
 from ..db.models import KnowledgeDocument
 from ..db.quality_models import QARun, QARunScope, QAFeedback
-from ..db.business_models import QARunBusinessScope
+from ..security.history_access import run_business_allowed
 from ..knowledge.answer import prompts
 from ..security.authorization import AuthorizationService
 
@@ -33,10 +33,8 @@ def pipeline_fingerprint():
 
 
 # 将本轮问题、回答、证据快照和授权范围写入数据库，由 API 调用方提交外层事务。
-def save_run(session, *, run_id, request_id, principal, scope, question, result, capture, settings, conversation_id=None, model_usage=(), manufacturing=None):
+def save_run(session, *, run_id, request_id, principal, scope, question, result, capture, settings, conversation_id=None, model_usage=()):
     status, snapshot = capture.freeze()
-    if manufacturing is not None:
-        snapshot.update(schema_version=3, manufacturing=manufacturing)
     config = {name: getattr(settings, name, None) for name in (
         "chat_model", "embedding_model", "rerank_model", "agentic_rag_mode", "rag_planner_mode",
         "rag_feedback_enabled", "rag_repair_enabled", "rag_max_searches", "rag_rerank_top_k",
@@ -65,10 +63,6 @@ def save_run(session, *, run_id, request_id, principal, scope, question, result,
         session.flush()
         session.add_all([QARunScope(tenant_id=scope.tenant_id, run_id=run_id, knowledge_base_id=kb)
                          for kb in scope.knowledge_base_ids])
-        if manufacturing is not None:
-            record = manufacturing["business_context"]["record"]
-            session.add(QARunBusinessScope(tenant_id=scope.tenant_id, run_id=run_id,
-                source_system_id=record["source_system_id"], plant_code=record["plant_code"], work_order_id=record["work_order_id"]))
         session.flush()
     return row
 
@@ -84,14 +78,12 @@ class FeedbackStore:
         return {kb for kb in ids if not admin or self.authorization.get_permission(
             principal=self.principal, knowledge_base_id=kb) == "admin"}
 
-    def scope_predicates(self, allowed):
-        from ..manufacturing.history_access import run_business_allowed
+    def scope_predicates(self, allowed, *, review=False):
         scoped = QARunScope
         same_run = (scoped.tenant_id == QARun.tenant_id, scoped.run_id == QARun.id)
         # 一次问答可跨知识库，历史快照只有在所有参与检索的库仍获授权时才可见。
         return [QARun.tenant_id == self.principal.tenant_id,
-                run_business_allowed(self.principal),
-                (QARun.user_id == self.principal.user_id) | run_business_allowed(self.principal, review=True),
+                run_business_allowed(self.principal, review=review),
                 exists(select(scoped.run_id).where(*same_run)),
                 ~exists(select(scoped.run_id).where(*same_run, scoped.knowledge_base_id.not_in(allowed)))]
 

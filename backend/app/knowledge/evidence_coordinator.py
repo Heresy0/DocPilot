@@ -320,7 +320,7 @@ class EvidenceCoordinator:
         # 授权失败时禁止回退到旧证据。
         guard.require()
         pool = self.retrieval.refresh_evidence(pool, scope=scope, session=session)
-        pool = select_evidence(question, pool, scope=scope)
+        pool = select_evidence(question, pool)
         record_scope(question, scope)
         record_documents("agent_evidence", pool)
         record_agent_event(dict(kind="summary", outcome=outcome, route=route or "always",

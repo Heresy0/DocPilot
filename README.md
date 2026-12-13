@@ -1,6 +1,25 @@
-# SOPilot · 企业通用知识库
+# DocPilot
 
-本机的[通用知识库](http://127.0.0.1:8000/)与[合同平台](http://127.0.0.1:8012/)独立运行。新环境可参考[通用知识库部署说明](deploy/unified_workspace/README.md)。合同平台的独立发布源码位于本地 `codex/contract-core` 分支。
+在同一份代码中开发通用知识库和合同平台。两个应用分别启动，各自维护数据库、迁移、原件、索引和访问权限。共享代码包括 [OIDC 验签](backend/app/security/oidc.py)、[浏览器登录配置](backend/app/api/frontend.py) 和 [数据库连接工厂](backend/app/db/session.py)。
+
+| 应用 | 本机现有入口 | 代码入口 | 使用与部署 |
+| --- | --- | --- | --- |
+| SOPilot 通用知识库 | [8000](http://127.0.0.1:8000/) | [应用装配](backend/app/main.py) · [检索](backend/app/knowledge/retrieval_service.py) · [回答和引用](backend/app/knowledge/answer_service.py) | [部署说明](deploy/unified_workspace/README.md) |
+| 合同档案管理与智能检索 | [8012](http://127.0.0.1:8012/) | [应用装配](backend/app/contracts/main.py) · [接口](backend/app/contracts/api.py) · [查询规划](backend/app/contracts/query_plan.py) · [证据检索](backend/app/contracts/search.py) | [合同平台说明与演示](CONTRACT_README.md) |
+
+## 本地开发
+
+在 Python 3.12 虚拟环境中，从仓库根目录执行以下 PowerShell 命令。测试时关闭插件自动加载，以免 Locust 改变测试线程行为。
+
+```powershell
+python -m pip install -r requirements-dev.txt
+$env:PYTEST_DISABLE_PLUGIN_AUTOLOAD = "1"
+python -B -m pytest -q -m "not integration" -p no:cacheprovider
+```
+
+完整集成测试需要独立测试库、消息队列和向量服务。配置见[知识库 CI](.github/workflows/ci.yml)和[合同 CI](.github/workflows/contracts-ci.yml)。请勿向测试进程提供现有部署的数据库地址或凭据。
+
+本地清理分支包含合同平台第三阶段候选，独立开发分支 `codex/contract-platform` 及其工作树仍然保留。运行 `python -m scripts.contract_quickstart` 可建立[隔离演示](http://127.0.0.1:18012/)。新功能的可选配置见 [Compose 扩展](deploy/contracts/compose.options.yaml) 和[智能分析说明](deploy/contracts/analysis.md)。Qwen 主题解析和选句均默认关闭，每次查询分别授权。主题解析可在检索前发送问题。8012 仍运行原发布版本。
 
 ## 制造业工作区下线与合同平台回退
 

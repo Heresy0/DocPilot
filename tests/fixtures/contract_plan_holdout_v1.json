@@ -1,0 +1,365 @@
+[
+  {
+    "id": "payment-1",
+    "group": "single",
+    "q": "新店开张前，加盟商要在哪一天把第一笔钱打过去？",
+    "topics": [
+      "payment"
+    ],
+    "target": "加盟商应于开业前七个工作日向品牌方汇付首期加盟费。",
+    "negative": "双方尚未约定加盟费的支付时间。"
+  },
+  {
+    "id": "payment-2",
+    "group": "single",
+    "q": "音乐上线后的版税每隔多久给一次？",
+    "topics": [
+      "payment"
+    ],
+    "target": "授权使用费按季度结算，平台在次季度首月十日前将款项划入权利人账户。",
+    "negative": "授权使用费的分期付款方案为内部草案，仅供讨论。"
+  },
+  {
+    "id": "payment-3",
+    "group": "single",
+    "q": "布展费要一次给完还是分着给？",
+    "topics": [
+      "payment"
+    ],
+    "target": "展商应将场租费和布展费分两期缴纳。",
+    "negative": "布展方应于周五支付迟延施工违约金。"
+  },
+  {
+    "id": "payment-4",
+    "group": "single",
+    "q": "做完年度审计，审计机构多久能收齐钱？",
+    "topics": [
+      "payment"
+    ],
+    "target": "委托人须在审计报告签发后六日内付清审计费。",
+    "negative": "合同未约定审计费的付款期限。"
+  },
+  {
+    "id": "payment-5",
+    "group": "single",
+    "q": "一批苗木分几车送，货款哪天结？",
+    "topics": [
+      "payment"
+    ],
+    "target": "按月结算苗木价款，次月第五个工作日统一支付。",
+    "negative": "货车应在每月五日前到达指定地点。"
+  },
+  {
+    "id": "payment-6",
+    "group": "single",
+    "q": "开通账号后什么时候交清订阅费？",
+    "topics": [
+      "payment"
+    ],
+    "target": "订户须自账号开通之日起三个自然日内缴清年度订阅费。",
+    "negative": "订阅费发票应在账号激活后十日内开具。"
+  },
+  {
+    "id": "breach-1",
+    "group": "single",
+    "q": "货代把托运的样品弄丢了，得赔到什么程度？",
+    "topics": [
+      "breach"
+    ],
+    "target": "承运人因保管不善致样品灭失的，应赔偿寄件人的直接损失。",
+    "negative": "双方对运输责任的讨论仅供参考。"
+  },
+  {
+    "id": "breach-2",
+    "group": "single",
+    "q": "展会撤场比要求晚了半天，主办方可以扣多少钱？",
+    "topics": [
+      "breach"
+    ],
+    "target": "参展商逾期撤场的，每满半日应支付违约金八百元。",
+    "negative": "正常撤展期间场地服务费为每日八百元。"
+  },
+  {
+    "id": "breach-3",
+    "group": "single",
+    "q": "如果翻译稿泄密，译者需要负什么责任？",
+    "topics": [
+      "breach"
+    ],
+    "target": "译员擅自泄露未发表稿件的，须承担违约责任并赔偿实际损失。",
+    "negative": "保密条款未约定违约金或赔偿方式。"
+  },
+  {
+    "id": "breach-4",
+    "group": "single",
+    "q": "平台没有按约保留录音，造成的损失找谁赔？",
+    "topics": [
+      "breach"
+    ],
+    "target": "因平台未依约留存录音而造成损失的，运营方应赔偿用户的直接损失。",
+    "negative": "客服需登记索赔申请表及客户联系电话。"
+  },
+  {
+    "id": "breach-5",
+    "group": "single",
+    "q": "广告误投到别的城市，赔偿上限有多高？",
+    "topics": [
+      "breach"
+    ],
+    "target": "广告投放区域违反约定的，赔偿责任上限为本次广告费的百分之五十。",
+    "negative": "以下赔偿责任上限为示例，仅供测算。"
+  },
+  {
+    "id": "breach-6",
+    "group": "single",
+    "q": "物流仓晚一天归还周转箱会怎样计罚？",
+    "topics": [
+      "breach"
+    ],
+    "target": "周转箱迟延返还的，仓储方应按每日每箱二十元支付违约金。",
+    "negative": "周转箱押金三日内原路退回。"
+  },
+  {
+    "id": "renewal-1",
+    "group": "single",
+    "q": "下一季继续办赛事，老协议会自然接着生效吗？",
+    "topics": [
+      "renewal"
+    ],
+    "target": "本赛事服务协议届满后不自动续签，双方须重新签订协议。",
+    "negative": "承办单位须每年办理营业执照换证。"
+  },
+  {
+    "id": "renewal-2",
+    "group": "single",
+    "q": "快到期了，还想继续用摄影棚，需要提前多久说？",
+    "topics": [
+      "renewal"
+    ],
+    "target": "租户希望续租的，须在租期届满前二十日书面通知出租人。",
+    "negative": "摄影器材保险到期后自动续保一年。"
+  },
+  {
+    "id": "renewal-3",
+    "group": "single",
+    "q": "期刊合作还要延续一年，得两边都签字吗？",
+    "topics": [
+      "renewal"
+    ],
+    "target": "本协议续期须经出版方与发行方书面同意。",
+    "negative": "文章授权的保护期为五年。"
+  },
+  {
+    "id": "renewal-4",
+    "group": "single",
+    "q": "下个学期教育服务还要不要重新签？",
+    "topics": [
+      "renewal"
+    ],
+    "target": "双方有意续签的，应在学期结束前重新签订书面合同。",
+    "negative": "续签安排尚未约定。"
+  },
+  {
+    "id": "renewal-5",
+    "group": "single",
+    "q": "会员到期不操作还会继续多久？",
+    "topics": [
+      "renewal"
+    ],
+    "target": "会员协议期满后自动续约六个月。",
+    "negative": "会员卡到期日印在卡背面。"
+  },
+  {
+    "id": "renewal-6",
+    "group": "single",
+    "q": "谁负责在到期前发继续合作的邀请？",
+    "topics": [
+      "renewal"
+    ],
+    "target": "服务商应于合同届满前四十日向客户发出续签邀请。",
+    "negative": "设备制造商应于保修期结束前发送保修延期报价。"
+  },
+  {
+    "id": "termination-1",
+    "group": "single",
+    "q": "展馆因装修关门，主办方能直接结束这份合作吗？",
+    "topics": [
+      "termination"
+    ],
+    "target": "展馆关闭超过五日的，主办方有权自收到闭馆通知后七日内解除本协议。",
+    "negative": "闭馆时应立即终止门禁权限。"
+  },
+  {
+    "id": "termination-2",
+    "group": "single",
+    "q": "检测机构资质被撤销，委托人最迟何时可以退出？",
+    "topics": [
+      "termination"
+    ],
+    "target": "检测资质被撤销后，委托人可在知悉之日起十五日内终止本合同。",
+    "negative": "检测系统允许管理员终止账号。"
+  },
+  {
+    "id": "termination-3",
+    "group": "single",
+    "q": "还没到期，任意一边都可以提前叫停合作吗？",
+    "topics": [
+      "termination"
+    ],
+    "target": "任一方均可提前九十日书面通知另一方终止合同。",
+    "negative": "任一方可提前暂停周末的巡检服务。"
+  },
+  {
+    "id": "termination-4",
+    "group": "single",
+    "q": "已经付了部分款，如果工期一直拖能不能解约？",
+    "topics": [
+      "termination"
+    ],
+    "target": "承包方工期延误超过四周，发包方有权解除本合同。",
+    "negative": "经核对，双方未约定合同解除条件。"
+  },
+  {
+    "id": "termination-5",
+    "group": "single",
+    "q": "遭遇违约后想让合作到此为止，书面通知是必需的吗？",
+    "topics": [
+      "termination"
+    ],
+    "target": "守约方解除合同须向违约方发出书面通知。",
+    "negative": "乙方须在二日内支付违约金，款清后解除账户冻结。"
+  },
+  {
+    "id": "termination-6",
+    "group": "single",
+    "q": "没有违约也可以无理由退出这份协议吗？",
+    "topics": [
+      "termination"
+    ],
+    "target": "任一方有权无理由提前六十日通知对方解除本协议。",
+    "negative": "平台可在审核通过后解除授权限制。"
+  },
+  {
+    "id": "multi-1",
+    "group": "multi",
+    "q": "看下第一笔款什么时候给，尾款拖了怎么算罚金？",
+    "topics": [
+      "payment",
+      "breach"
+    ]
+  },
+  {
+    "id": "multi-2",
+    "group": "multi",
+    "q": "想知道展会办完后怎么结账，第二年再办是否沿用协议。",
+    "topics": [
+      "payment",
+      "renewal"
+    ]
+  },
+  {
+    "id": "multi-3",
+    "group": "multi",
+    "q": "什么时候给首款，还有哪一方能提前退出合作？",
+    "topics": [
+      "payment",
+      "termination"
+    ]
+  },
+  {
+    "id": "multi-4",
+    "group": "multi",
+    "q": "合作能自动延续吗？提前解约的话怎么通知？",
+    "topics": [
+      "renewal",
+      "termination"
+    ]
+  },
+  {
+    "id": "multi-5",
+    "group": "multi",
+    "q": "不履行约定会赔多少，受损一方能不能解约？",
+    "topics": [
+      "breach",
+      "termination"
+    ]
+  },
+  {
+    "id": "multi-6",
+    "group": "multi",
+    "q": "续签流程和擅自泄密后的赔偿责任都列一下。",
+    "topics": [
+      "renewal",
+      "breach"
+    ]
+  },
+  {
+    "id": "multi-7",
+    "group": "multi",
+    "q": "比较合同的付款方式、续约条件和提前终止条件。",
+    "topics": [
+      "payment",
+      "renewal",
+      "termination"
+    ]
+  },
+  {
+    "id": "multi-8",
+    "group": "multi",
+    "q": "付款时间、逾期的违约金、到期续订和提前退出分别是怎么定的？",
+    "topics": [
+      "payment",
+      "breach",
+      "renewal",
+      "termination"
+    ]
+  },
+  {
+    "id": "outside-1",
+    "group": "outside",
+    "q": "合同指定在哪座城市仲裁？",
+    "topics": []
+  },
+  {
+    "id": "outside-2",
+    "group": "outside",
+    "q": "请问项目经理的联系电话？",
+    "topics": []
+  },
+  {
+    "id": "outside-3",
+    "group": "outside",
+    "q": "仓库每周开放几天？",
+    "topics": []
+  },
+  {
+    "id": "outside-4",
+    "group": "outside",
+    "q": "发票抬头应该写哪家单位？",
+    "topics": []
+  },
+  {
+    "id": "outside-5",
+    "group": "outside",
+    "q": "验收测试由哪个团队组织？",
+    "topics": []
+  },
+  {
+    "id": "outside-6",
+    "group": "outside",
+    "q": "软件源代码的所有权属于谁？",
+    "topics": []
+  },
+  {
+    "id": "outside-7",
+    "group": "outside",
+    "q": "谁负责运输保险？",
+    "topics": []
+  },
+  {
+    "id": "outside-8",
+    "group": "outside",
+    "q": "投标文件需要盖几枚印章？",
+    "topics": []
+  }
+]

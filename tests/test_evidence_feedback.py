@@ -78,12 +78,12 @@ def execute(service):
     return result, trace
 
 
-def test_manufacturing_scope_change_during_supplement_search_aborts_old_draft(monkeypatch):
-    from backend.app.manufacturing.scope import ManufacturingScopeChanged
+def test_shared_library_change_during_supplement_search_aborts_old_draft(monkeypatch):
+    from backend.app.documents.shared_manufacturing_library import SharedLibraryChanged
     def hook(guard, count):
-        if count == 2: raise ManufacturingScopeChanged("选版依据已撤回")
+        if count == 2: raise SharedLibraryChanged("共享资料已撤回")
     service, *_ = setup(monkeypatch, search_hook=hook)
-    with pytest.raises(ManufacturingScopeChanged): execute(service)
+    with pytest.raises(SharedLibraryChanged): execute(service)
 
 
 def budget(trace):

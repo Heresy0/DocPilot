@@ -1,0 +1,102 @@
+name: Contract platform CI
+
+on:
+  pull_request:
+    paths:
+      - 'backend/app/**'
+      - 'deploy/contracts/**'
+      - 'tests/test_contract*.py'
+      - 'tests/fixtures/**'
+      - 'scripts/contract_*.py'
+      - 'requirements*.txt'
+      - '.github/workflows/contracts-ci.yml'
+  push:
+    branches: [main, 'codex/contract-*', 'codex/docpilot-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: contracts_test
+          POSTGRES_USER: contracts_test
+          POSTGRES_PASSWORD: ephemeral_ci_postgres
+        ports: ['5432/tcp']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U contracts_test -d contracts_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      rabbitmq:
+        image: rabbitmq:4.4.1-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: contracts_test
+          RABBITMQ_DEFAULT_PASS: ephemeral_ci_rabbitmq
+          RABBITMQ_DEFAULT_VHOST: contracts_test
+        ports: ['5672/tcp']
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_running"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-contracts.txt
+            requirements-dev.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Run contract offline and integration tests
+        env:
+          CONTRACT_TEST_DATABASE_URL: postgresql+psycopg://contracts_test:ephemeral_ci_postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/contracts_test
+          CONTRACT_TEST_AMQP_URL: amqp://contracts_test:ephemeral_ci_rabbitmq@127.0.0.1:${{ job.services.rabbitmq.ports[5672] }}/contracts_test
+        run: python -m pytest -q tests/test_contract*.py
+
+  mobile-layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check archive filters and mobile layouts
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.62.1
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          export CHROME_BIN="$(command -v google-chrome)"
+          node tests/contract_layout.cjs
+
+  deploy-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install smoke fixture dependencies
+        run: python -m pip install pypdf==6.19.0 requests==2.34.2
+      - name: Verify isolated Compose, lexical seed, and real Milvus backfill and retrieval
+        run: |
+          docker compose --env-file deploy/contracts/.env.example -f deploy/contracts/compose.yaml -f deploy/contracts/compose.options.yaml --profile local-oidc --profile local-redis config --quiet
+          docker compose --env-file deploy/contracts/.env.example -f deploy/contracts/compose.yaml -f deploy/contracts/compose.options.yaml -f deploy/contracts/compose.hybrid.yaml --profile local-oidc --profile hybrid-fixture config --quiet
+          docker compose --env-file deploy/contracts/.env.example --env-file deploy/contracts/.env.local-models.example -f deploy/contracts/compose.yaml -f deploy/contracts/compose.options.yaml -f deploy/contracts/compose.local-models.yaml config --quiet
+          python -m py_compile deploy/contracts/local_reranker.py
+          python -m scripts.contract_quickstart --action prepare --name ci
+          python -m deploy.contracts.hybrid_smoke
+      - name: Show isolated service status on failure
+        if: failure()
+        run: docker compose --project-name enterprise-contracts-hybrid-ci --env-file deploy/contracts/.env.example -f deploy/contracts/compose.yaml -f deploy/contracts/compose.options.yaml -f deploy/contracts/compose.hybrid.yaml --profile local-oidc --profile hybrid-fixture ps -a

@@ -286,7 +286,6 @@ class Settings:
             getenv("OIDC_FRONTEND_CLIENT_ID", "enterprise-knowledge-web").strip()
             or "enterprise-knowledge-web"
         )
-        self.unified_workspace_navigation = getenv("UNIFIED_WORKSPACE_NAVIGATION", "false").strip().lower() == "true"
 
         self.chat_model = required("DASHSCOPE_MODEL")
         self.chat_base_url = required("DASHSCOPE_BASE_URL")

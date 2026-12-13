@@ -4,7 +4,7 @@ import pytest
 from test_evidence_coordinator import setup as agent_setup, collect
 from test_evidence_feedback import setup as feedback_setup, execute as feedback, outcome
 from backend.app.knowledge.retrieval.milvus_store import VectorStoreUnavailable
-from backend.app.manufacturing.scope import ManufacturingScopeChanged
+from backend.app.documents.shared_manufacturing_library import SharedLibraryChanged
 from backend.app.security.authorization import AuthorizationDenied
 
 PRIVATE = "synthetic-vector-private-response"
@@ -24,11 +24,11 @@ def test_agent_vector_outage_rechecks_access_and_sources_before_fallback(change)
     refresh = retrieval.refresh_evidence
     def current(*a, **kw):
         if change == "source" and len(retrieval.searches) and len(coordinator.decider.calls):
-            raise ManufacturingScopeChanged("rule withdrawn")
+            raise SharedLibraryChanged("rule withdrawn")
         return refresh(*a, **kw)
     retrieval.refresh_evidence = current
     if change:
-        with pytest.raises(AuthorizationDenied if change == "revoke" else ManufacturingScopeChanged):
+        with pytest.raises(AuthorizationDenied if change == "revoke" else SharedLibraryChanged):
             collect(scope, coordinator)
     else:
         result, trace = collect(scope, coordinator)

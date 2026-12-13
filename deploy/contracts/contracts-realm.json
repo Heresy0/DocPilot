@@ -1,0 +1,39 @@
+{
+  "realm": "contracts",
+  "displayName": "合同档案工作台",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "bruteForceProtected": true,
+  "clients": [
+    {
+      "clientId": "contract-workspace",
+      "name": "合同档案管理与智能检索",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "rootUrl": "${CONTRACT_BROWSER_ORIGIN}",
+      "redirectUris": ["${CONTRACT_BROWSER_ORIGIN}/"],
+      "webOrigins": ["${CONTRACT_BROWSER_ORIGIN}"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${CONTRACT_BROWSER_ORIGIN}/"
+      },
+      "protocolMappers": [
+        {
+          "name": "合同 API 受众",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "contract-workspace",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

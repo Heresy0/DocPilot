@@ -77,3 +77,8 @@ evals/manufacturing_gold_100_live_v4/** text eol=lf
 scripts/*manufacturing_gold*v4*.py text eol=lf
 evals/manufacturing_answer_contract_full_live_v1/** -text whitespace=cr-at-eol
 evals/manufacturing_generation_stability_v1/** -text whitespace=cr-at-eol
+
+# Contract-only text fixtures and deployment templates are checked as LF.
+deploy/contracts/** text eol=lf
+backend/app/contracts/static/** text eol=lf
+tests/fixtures/contract_*.json text eol=lf

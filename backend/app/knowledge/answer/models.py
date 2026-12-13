@@ -2,9 +2,6 @@ from uuid import UUID
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
-from pydantic.json_schema import SkipJsonSchema
-
-ClaimKind = Literal["business_fact", "applicability", "work_requirement", "version_comparison", "work_order_evidence"]
 
 
 class CalculationOperand(BaseModel):
@@ -22,8 +19,6 @@ class CalculationRequest(BaseModel):
 
 
 class AnswerClaim(BaseModel):
-    claim_kind: SkipJsonSchema[ClaimKind | None] = Field(
-        default=None, exclude_if=lambda value: value is None)
     text: str = Field(
         min_length=1,
         description=(
@@ -164,6 +159,7 @@ class AnswerTimings(BaseModel):
 
 # 对外返回和会话保存使用的成品结构，包含正文、引用、交互类型及耗时等信息。
 class AnswerResult(BaseModel):
+    # 旧快照可能包含以下五个字段。新问答只生成文档引用。
     manufacturing_timings: dict | None = Field(default=None, exclude_if=lambda v: v is None)
     work_order_context: dict | None = Field(default=None, exclude_if=lambda v: v is None)
     applicability: dict | None = Field(default=None, exclude_if=lambda v: v is None)

@@ -10,6 +10,7 @@ from ..audit_service import AuditService
 from ..db.models import KnowledgeDocument
 from ..db.quality_models import QARun, QARunScope, QAFeedback
 from ..db.review_models import QualityCase, QualityCaseRevision, QualityDatasetVersion
+from ..security.history_access import is_business_history
 from .service import FeedbackStore, ObservationNotFound
 
 
@@ -49,10 +50,8 @@ class ReviewStore:
         self.feedback_store = FeedbackStore(session, principal)
 
     def require_run(self, run_id, *, lock=False):
-        from ..manufacturing.history_access import run_business_allowed
         statement = select(QARun).where(QARun.id == run_id,
-            run_business_allowed(self.principal, review=True),
-            *self.feedback_store.scope_predicates(self.feedback_store.allowed_ids(admin=True)))
+            *self.feedback_store.scope_predicates(self.feedback_store.allowed_ids(admin=True), review=True))
         if lock:
             statement = statement.with_for_update()
         run = self.session.scalar(statement)
@@ -74,11 +73,9 @@ class ReviewStore:
             KnowledgeDocument.content_hash, KnowledgeDocument.status, KnowledgeDocument.metadata_json).where(
                 KnowledgeDocument.tenant_id == run.tenant_id, KnowledgeDocument.knowledge_base_id.in_(ids))
             .order_by(KnowledgeDocument.id)).all()
-        from .manufacturing import is_manufacturing
-        manufacturing = is_manufacturing(self, run)
         return digest([[str(row.id), row.version, row.content_hash, row.status] +
-            ([row.metadata_json["publication"]] if (row.metadata_json or {}).get("publication") is not None else []) +
-            ([(row.metadata_json or {}).get("manufacturing")] if manufacturing else []) for row in rows])
+            ([row.metadata_json["publication"]] if (row.metadata_json or {}).get("publication") is not None else [])
+            for row in rows])
 
     def audit(self, action, resource_id):
         AuditService(self.session).add(tenant_id=self.principal.tenant_id,
@@ -99,6 +96,10 @@ class ReviewStore:
                 QualityCase.tenant_id == self.principal.tenant_id).with_for_update().execution_options(populate_existing=True))
         return case, run, feedback
 
+    def require_editable(self, run):
+        if is_business_history(self.session, run):
+            raise ReviewConflict("该业务来源已下线，历史记录仅供查阅。")
+
     # 以一次问答为单位创建审核单，再次打开时返回已有记录。
     def open_case(self, run_id):
         run, feedback = self.require_run(run_id, lock=True)
@@ -106,6 +107,7 @@ class ReviewStore:
                                                               QualityCase.run_id == run.id))
         if case is not None:
             return case, run, feedback, False
+        self.require_editable(run)
         case = QualityCase(tenant_id=run.tenant_id, run_id=run.id, source_binding=source_binding(run, feedback))
         self.session.add(case); self.session.flush()
         payload = dict(review_status="pending", sample_status="draft", root_cause=None, review_reason="新建审核",
@@ -144,17 +146,13 @@ class ReviewStore:
 
     def update_case(self, case_id, payload):
         case, run, feedback = self.get_case(case_id, lock=True)
+        self.require_editable(run)
         if payload.expected_revision != case.revision:
             raise ReviewConflict("审核记录已被其他人更新，请重新加载后再提交。")
         if payload.sample_status == "approved" and run.snapshot_status != "captured":
             raise ReviewConflict("快照不完整或未采集，不能批准回归样本。")
         evidence = self.resolve_evidence(run, payload.evidence, require_current=payload.sample_status == "approved")
-        from .manufacturing import is_manufacturing, resolve_business_evidence
-        business = resolve_business_evidence(self, run, payload.business_evidence)
-        values = payload.model_dump(exclude={"expected_revision", "evidence", "business_evidence"})
-        if is_manufacturing(self, run) and payload.sample_status == "approved":
-            raise ReviewConflict("制造业来源已下线，历史记录仅供查阅，无法批准为新样本。")
-        values["business_evidence"] = business
+        values = payload.model_dump(exclude={"expected_revision", "evidence"})
         values.update(evidence=evidence, feedback_snapshot=feedback_snapshot(feedback), corpus_sha256=self.corpus_binding(run))
         case.revision += 1
         case.review_status, case.sample_status, case.root_cause = payload.review_status, payload.sample_status, payload.root_cause
@@ -174,11 +172,11 @@ class ReviewStore:
         if not feedback.allow_dataset_export:
             return False, "export_not_authorized"
         revision = self.revision(case)
+        if is_business_history(self.session, run) or (
+                revision is not None and revision.payload_json.get("input_kind") == "manufacturing"):
+            return False, "business_source_changed"
         if revision is None or revision.payload_json.get("corpus_sha256") != self.corpus_binding(run):
             return False, "corpus_changed"
-        from .manufacturing import is_manufacturing
-        if is_manufacturing(self, run):
-            return False, "business_source_changed"
         return True, None
 
     def case_data(self, case, run, feedback):
@@ -191,11 +189,7 @@ class ReviewStore:
     def sample(self, case, run):
         payload = self.revision(case).payload_json
         group = str(run.conversation_id) if run.conversation_id else " ".join(payload["evaluation_question"].split())
-        if payload.get("input_kind") == "manufacturing":
-            record = payload["business_context_binding"]["context"]["record"]
-            group = canonical(["manufacturing", record["source_system_id"], record["work_order_id"]])
-        return dict(**{key: payload[key] for key in ("input_kind", "business_context_binding", "applicability_binding", "business_scopes") if key in payload},
-            **({"expected_business_evidence": payload["business_evidence"]} if payload.get("input_kind") == "manufacturing" else {}),
+        return dict(
             id="FB-" + str(case.id), question=payload["evaluation_question"], original_question=run.question,
             answerable=payload["expected_answerable"], reference_answer=payload["reference_answer"],
             **({"expected_behavior": payload["expected_behavior"]} if payload.get("expected_behavior") else {}),

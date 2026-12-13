@@ -1,0 +1,13 @@
+# Optional generation provider. Only the API receives this file.
+services:
+  api:
+    environment:
+      CONTRACT_ANALYSIS_PROVIDER: qwen
+      CONTRACT_QWEN_BASE_URL: ${CONTRACT_QWEN_BASE_URL:?Set the Beijing workspace compatible-mode base URL}
+      CONTRACT_QWEN_API_KEY_FILE: /run/secrets/contract_qwen_key
+    secrets:
+      - contract_qwen_key
+
+secrets:
+  contract_qwen_key:
+    file: ${CONTRACT_QWEN_KEY_PATH:?Set a private file outside the build context}

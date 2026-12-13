@@ -17,7 +17,7 @@ from .validation import ValidationResult
 from ..evidence_coordinator import EvidenceAccess
 from ..rag_budget import current_rag_budget
 from .calculation_repair import normalize_calculations, verified_calculation_repair
-from .output_contract import generation_schema, live_generation_schema, reference_schema, prepare_draft, validate_output, with_manufacturing_rules
+from .output_contract import live_generation_schema, reference_schema, prepare_draft, validate_output
 from ..generation_errors import RECOVERABLE_GENERATION_ERRORS
 
 logger = logging.getLogger(__name__)
@@ -75,15 +75,6 @@ def numeric_binding_supported(draft, errors, validator, context, question):
         return False
     if any(claim.calculation is not None for claim in draft.claims):
         return False
-    from ...manufacturing.generation_selection import GroundedDraft
-    if isinstance(draft, GroundedDraft):
-        # 此处只判断能否修复，保留新输出约定和服务端确定的事实。
-        # 实际修复结果仍须逐条通过原有的结论绑定检查。
-        probe = draft.model_copy(deep=True)
-        for claim in probe.claims:
-            if claim.claim_kind is None:
-                claim.citations = [item.citation_id for item in [*context.items, *context.business_items]]
-        return validator.validate(draft=probe, context=context, question=question, coverage=[]).valid
     probe = AnswerDraft.model_validate(draft.model_dump(exclude={'coverage', 'evidence_gap'}))
     for claim in probe.claims:
         claim.citations = [item.citation_id for item in context.items]
@@ -93,14 +84,14 @@ def numeric_binding_supported(draft, errors, validator, context, question):
 def preserves_facts(original, candidate):
     return (candidate.answerable == original.answerable and candidate.refusal_reason == original.refusal_reason
             and candidate.evidence_gap == original.evidence_gap and len(candidate.claims) == len(original.claims)
-            and all(left.text == right.text and left.calculation == right.calculation and left.claim_kind == right.claim_kind
+            and all(left.text == right.text and left.calculation == right.calculation
                     for left, right in zip(original.claims, candidate.claims)))
 
 
 def preserves_decision_addition(original, candidate):
     # 结构化解析可能改变 Pydantic 子类，事实须保持一致。
     def bindings(claims):
-        return [(c.text, c.citations, c.calculation, c.claim_kind) for c in claims]
+        return [(c.text, c.citations, c.calculation) for c in claims]
     return (candidate.answerable == original.answerable and original.answerable
             and candidate.refusal_reason == original.refusal_reason
             and candidate.evidence_gap == original.evidence_gap
@@ -135,7 +126,7 @@ class AnswerRepair:
         calculation_mode = not decision_mode and any(claim.calculation is not None for claim in draft.claims)
         if calculation_mode:
             candidate = normalize_calculations(candidate, context, question)
-        allowed = {item.citation_id for item in [*context.items, *context.business_items]}
+        allowed = {item.citation_id for item in context.items}
         # 只规范能唯一识别的引用格式，禁止推测新的引用 ID。
         for claim in candidate.claims:
             normalized = [identifier.strip().strip("[]【】").strip() for identifier in claim.citations]
@@ -164,20 +155,13 @@ class AnswerRepair:
                 record_rag_event(dict(kind="repair", outcome="evidence_changed", model_calls=0))
                 return original
             data = dict(question=question, requirements=json.loads(requirement_prompt(question, context)),
-                        evidence=[dict(citation_id=item.citation_id, content=item.content) for item in [*context.items, *context.business_items]],
+                        evidence=[dict(citation_id=item.citation_id, content=item.content) for item in context.items],
                         draft=deepcopy(candidate.model_dump()), errors=errors)
             system = DECISION_PROMPT if decision_mode else CALCULATION_PROMPT if calculation_mode else REPAIR_PROMPT
-            system = with_manufacturing_rules(system, context, draft=draft)
             messages = [SystemMessage(content=system),
                         HumanMessage(content=json.dumps(data, ensure_ascii=False, separators=(",", ":")))]
             prompt_bytes = sum(len(str(message.content).encode("utf-8")) for message in messages)
-            from ...manufacturing.generation_selection import GroundedDraft, grounded_schema
-            if isinstance(draft, GroundedDraft):
-                schema = grounded_schema(context, claim=decision_mode)
-            elif not context.business_items:
-                schema = reference_schema(context, claim=decision_mode)
-            else:
-                schema = generation_schema(context, claim=True) if decision_mode else type(draft)
+            schema = reference_schema(context, claim=decision_mode)
             prompt_bytes += len(json.dumps(schema.model_json_schema()).encode("utf-8")) + 256
             if prompt_bytes > self.settings.rag_repair_prompt_bytes:
                 record_rag_event(dict(kind="repair", outcome="prompt_budget", model_calls=0))
@@ -201,7 +185,7 @@ class AnswerRepair:
                         if isinstance(response, BaseModel) else response)
             guard.require()
             current = refresh_context()
-            repaired = prepare_draft(repaired, context, schema=type(draft))
+            repaired = prepare_draft(repaired, schema=type(draft))
             if calculation_mode:
                 repaired = normalize_calculations(repaired, context, question)
             # 返回修复稿前同时检查原事实、当前证据与完整输出契约。
@@ -249,7 +233,7 @@ class AnswerRepair:
             if not refresh_context():
                 return None
             record_rag_event(dict(kind='schema_repair', outcome='generated'))
-            return prepare_draft(result, context)
+            return prepare_draft(result)
         except RECOVERABLE_GENERATION_ERRORS as exc:
             record_rag_event(dict(kind='schema_repair', outcome='fallback', error_type=type(exc).__name__))
             return None

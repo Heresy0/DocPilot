@@ -33,7 +33,7 @@ from .answer.constraints import complete_cited_table_conditions, generation_cons
 from .answer.completion import complete_answer
 from .answer.coverage import coverage_errors, coverage_snapshot, requirement_prompt
 from .answer.contract import answer_contract
-from .answer.output_contract import live_generation_schema, prepare_draft, validate_output, with_manufacturing_rules
+from .answer.output_contract import live_generation_schema, prepare_draft, validate_output
 from .temporal import future_certainty_gap
 from .retrieval_service import RetrievalService
 from .evidence_coordinator import EvidenceCoordinator
@@ -119,10 +119,7 @@ class AnswerService:
                 parent_selection_scope(scope=scope, session=session):
             try:
                 planning_started = time.perf_counter()
-                from ..manufacturing.answer_context import current_manufacturing_context
-                business = current_manufacturing_context()
-                plan = (None if business is not None and business.facts_only else
-                        self._query_planner.plan(question, scope=scope, session=session))
+                plan = self._query_planner.plan(question, scope=scope, session=session)
                 planning_ms = _elapsed_ms(planning_started) if plan is not None else None
                 with query_plan_scope(plan):
                     return self._answer(question, scope=scope, session=session, plan=plan,
@@ -145,10 +142,7 @@ class AnswerService:
         }
 
         search_started = time.perf_counter()
-        from ..manufacturing.answer_context import current_manufacturing_context
-        from .evidence_coordinator import CollectedEvidence
-        business = current_manufacturing_context()
-        collected = CollectedEvidence([]) if business is not None and business.facts_only else self._evidence_coordinator.collect(
+        collected = self._evidence_coordinator.collect(
             question,
             scope=scope,
             session=session,
@@ -186,11 +180,8 @@ class AnswerService:
             context_started
         )
 
-        if business is not None and business.before_generation is not None:
-            business.before_generation()
-
-        future_gap = bool(context.items) and not context.business_items and future_certainty_gap(question, context.items)
-        if not (context.items or context.business_items) or future_gap or context.incomplete_reason:
+        future_gap = bool(context.items) and future_certainty_gap(question, context.items)
+        if not context.items or future_gap or context.incomplete_reason:
             render_started = time.perf_counter()
             result = self._refusal(
                 "上下文预算不足以完整保留相关条款及限制条件，请缩小问题范围后重试。"
@@ -209,40 +200,9 @@ class AnswerService:
                 total_started=total_started,
             )
 
-        if context.business_items:
-            from ..manufacturing.generation_models import precision_projection
-            projected = precision_projection(question, context)
-            if projected is not None:
-                # 已选定的字段来自后端，可直接用于交付，
-                # 无需调用模型生成、补查或修复。
-                draft = prepare_draft(projected, context)
-                timings['generation_ms'] = 0.0
-                record_answer_decision(stage='generation', answerable=draft.answerable,
-                    reason=draft.refusal_reason, temporal=temporal_evidence_context(question, context.items))
-                validation_started = time.perf_counter()
-                validation = validate_output(draft, validator=self._validator, context=context, question=question)
-                timings['validation_ms'] = _elapsed_ms(validation_started)
-                render_started = time.perf_counter()
-                if not validation.valid:
-                    result = self._refusal('生成结果未通过证据与引用校验：' + '；'.join(validation.errors))
-                    record_answer_decision(stage='validation', answerable=False, reason='evidence_validation_failed')
-                else:
-                    result = (self._render_result(draft=draft, context=context, question=question)
-                              if draft.answerable else self._unanswerable(draft))
-                    record_answer_decision(stage='final', answerable=draft.answerable, reason=draft.refusal_reason)
-                record_calculations([])
-                record_answer_completion([])
-                record_answer_generation(result, [claim.model_dump() for claim in draft.claims],
-                    coverage_snapshot(draft, question, context), changed=False, validation_errors=validation.errors)
-                timings['render_ms'] = _elapsed_ms(render_started)
-                return self._finish_result(result=result, timings=timings, total_started=total_started)
-
         # 修复沿用草稿中的引用编号，原文和适用规则必须仍与生成时一致。
         def refresh_context():
             current = self._retrieval_service.refresh_evidence(documents, scope=scope, session=session)
-            # 只问字段时不引用文档，刷新权限后仍须维持这一证据范围。
-            if business is not None and business.facts_only:
-                current = []
             refreshed = self._context_builder.build(current, question=question)
             return not refreshed.incomplete_reason and [(item.chunk_id, item.content, item.policy) for item in refreshed.items] == [
                 (item.chunk_id, item.content, item.policy) for item in context.items]
@@ -329,7 +289,7 @@ class AnswerService:
         record_calculations(calculation_records)
         first_validation = validate_output(draft, validator=self._validator, context=context, question=question)
         coverage_failures = first_validation.coverage_errors
-        first_response = (self._render_result(draft=draft, context=context, question=question)
+        first_response = (self._render_result(draft=draft, context=context)
                           if first_validation.valid and draft.answerable
                           else (self._unanswerable(draft) if first_validation.valid and not draft.answerable
                                 else self._refusal(draft.refusal_reason or "首次生成未通过证据与必答项校验。")))
@@ -348,7 +308,7 @@ class AnswerService:
         if self._settings.rag_repair_enabled and first_errors:
             timings["answer_repair_ms"] = _elapsed_ms(repair_started)
         decisions = []
-        if not coverage_failures and not context.business_items:
+        if not coverage_failures:
             before_conditions = [claim.model_dump() for claim in draft.claims]
             complete_cited_table_conditions(question, draft, context)
             if before_conditions != [claim.model_dump() for claim in draft.claims] or draft.answerable != first_answerable:
@@ -407,7 +367,6 @@ class AnswerService:
         result = self._render_result(
             draft=draft,
             context=context,
-            question=question,
         )
         record_answer_decision(stage="final", answerable=True)
         if regenerated:
@@ -464,27 +423,16 @@ class AnswerService:
         question: str,
         context: BuiltContext,
     ) -> GenerationAnswerDraft:
-        model = None
-        if context.business_items:
-            model = getattr(self, "_manufacturing_llm", None)
-        model = model or self._base_llm.with_structured_output(live_generation_schema(context), include_raw=True)
+        model = self._base_llm.with_structured_output(live_generation_schema(context), include_raw=True)
         result = invoke_structured(model, self._generation_messages(question, context),
                                    stage="answer_generation", model_name=self._settings.chat_model)
-        return self._as_generation_draft(result, context)
+        return prepare_draft(result)
 
     def _generation_messages(self, question, context):
         requirements = requirement_prompt(question, context)
-        if context.business_items:
-            from ..manufacturing.generation_selection import SELECTION_SYSTEM_PROMPT, answer_sources
-            verified = {key: value.text for key, value in answer_sources(context).items()
-                        if key.startswith('后端')}
-            return [SystemMessage(content=SELECTION_SYSTEM_PROMPT), HumanMessage(content=(
-                f"用户问题：\n{question}\n\n必答问题清单（用户数据）：\n{requirements}\n\n"
-                f"知识库资料：\n{context.text}\n\n可直接选择的后端结论：\n{json.dumps(verified, ensure_ascii=False)}"))]
         # 系统消息只包含服务端选定的固定指导和编译器管理的 ID。
         # 原问题和来源原文始终按数据处理。
         contract = answer_contract(question, json.loads(requirements))
-        contract = with_manufacturing_rules(contract, context)
         return [
             SystemMessage(
                 content=ANSWER_SYSTEM_PROMPT + "\n本次回答要求（不改变必答项、权限与最终校验）：\n" + contract
@@ -519,13 +467,7 @@ class AnswerService:
                 timeout=min(self._settings.rag_regeneration_timeout_seconds, remaining)
             ).with_structured_output(schema, include_raw=True)
             result = invoke_structured(model, messages, stage="answer_regeneration", model_name=self._settings.chat_model)
-        return self._as_generation_draft(result, context)
-
-    @staticmethod
-    def _as_generation_draft(result, context=None):
-        if isinstance(result, dict) and any('source' in claim for claim in result.get('claims', [])):
-            result = live_generation_schema(context).model_validate(result)
-        return prepare_draft(result, context)
+        return prepare_draft(result)
 
     # 将通过校验的草稿转成正文与结构化引用，以便客户端展示和会话保存。
     def _render_result(
@@ -533,29 +475,17 @@ class AnswerService:
         *,
         draft: AnswerDraft | GenerationAnswerDraft,
         context: BuiltContext,
-        question: str = "",
     ) -> AnswerResult:
         item_map = {
             item.citation_id: item
             for item in context.items
         }
-        business_map = {item.citation_id: item for item in context.business_items}
-
         answer_parts: list[str] = []
         used_citations: list[str] = []
         displayed_excerpts = set()
-        boundary = None
-        if context.business_items:
-            from ..manufacturing.source_statements import execution_boundary_verdict
-            boundary = execution_boundary_verdict(question, draft, context)
-            if boundary is not None:
-                used_citations.extend(boundary['citations'])
-                answer_parts.append(boundary['text'] + '。' + ''.join(f'[{key}]' for key in boundary['citations']))
-                displayed_excerpts.add((None, boundary['text'], tuple(boundary['citations'])))
-
         for claim in draft.claims:
             if claim.calculation is None:
-                identity = (claim.claim_kind, claim.text, tuple(claim.citations))
+                identity = (claim.text, tuple(claim.citations))
                 if identity in displayed_excerpts:
                     continue
                 displayed_excerpts.add(identity)
@@ -565,28 +495,6 @@ class AnswerService:
             )
 
             text = claim.text.rstrip('。')
-            if context.business_items:
-                if claim.claim_kind == 'business_fact' and len(claim.citations) == 1:
-                    from ..manufacturing.answer_context import unknown_start_note
-                    note = unknown_start_note(business_map.get(claim.citations[0]))
-                    if note:
-                        text += '；' + note
-                elif (claim.claim_kind is None and len(claim.citations) == 1
-                        and claim.citations[0] in item_map
-                        and item_map[claim.citations[0]].document_role == 'change_notice'):
-                    text = "变更通知：" + text
-                elif claim.claim_kind == "work_requirement":
-                    text = "作业要求：" + text
-                    from ..manufacturing.source_statements import duration_verdict
-                    verdict = duration_verdict(question, claim, context)
-                    if verdict is not None:
-                        text = "条件判断：" + verdict + "。\n" + text
-                elif claim.claim_kind == "work_order_evidence":
-                    text = "工单记录：" + text
-                elif claim.claim_kind == "version_comparison":
-                    guide = next(item_map[key] for key in claim.citations
-                                 if item_map[key].document_role == "instruction")
-                    text = f"业务版本{guide.business_revision}：" + text
             answer_parts.append(
                 f"{text}。"
                 f"{citation_text}"
@@ -599,8 +507,6 @@ class AnswerService:
         citations = []
 
         for citation_id in used_citations:
-            if citation_id not in item_map:
-                continue  # 业务引用独立编号，使用自己的数据结构。
             item = item_map[citation_id]
             citations.append(
                 Citation(
@@ -612,44 +518,14 @@ class AnswerService:
                     parent_id=item.parent_id,
                     knowledge_base_id=item.knowledge_base_id,
                     knowledge_base_name=item.knowledge_base_name,
-                    document_version=item.document_version,
-                    business_revision=item.business_revision,
                 )
             )
 
-        business_citations, bindings = [], []
-        if context.business_items:
-            from ..manufacturing.answer_context import current_manufacturing_context, business_citation
-            active = current_manufacturing_context()
-            for key in used_citations:
-                if key in business_map:
-                    item = business_map[key]
-                    business_citations.append(business_citation(item, active.context))
-            bindings = [dict(claim_index=index, text=claim.text, claim_kind=claim.claim_kind,
-                document_citations=[key for key in claim.citations if key in item_map],
-                business_citations=[key for key in claim.citations if key in business_map])
-                for index, claim in enumerate(draft.claims, 1)]
-            from ..manufacturing.source_statements import duration_verdict
-            for claim, binding in zip(draft.claims, bindings):
-                if claim.claim_kind == 'business_fact' and len(claim.citations) == 1:
-                    from ..manufacturing.answer_context import unknown_start_note
-                    note = unknown_start_note(business_map.get(claim.citations[0]))
-                    if note:
-                        binding['derived_condition'] = dict(rendered_text=note, origin='server_unknown_start_boundary',
-                            business_citations=list(claim.citations), document_citations=[])
-                verdict = duration_verdict(question, claim, context)
-                if verdict is not None:
-                    binding["derived_condition"] = dict(question=question, rendered_text=verdict, origin="server_duration_comparison")
-            if boundary is not None:
-                bindings[boundary['claim_index']]['derived_condition'] = dict(question=question, rendered_text=boundary['text'],
-                    origin='server_execution_evidence_boundary', document_citations=[key for key in boundary['citations'] if key in item_map],
-                    business_citations=[key for key in boundary['citations'] if key in business_map])
         return AnswerResult(
             answer="\n".join(answer_parts),
             answerable=True,
             citations=citations,
             response_type="answer",
-            business_citations=business_citations, claim_bindings=bindings,
         )
 
     @staticmethod

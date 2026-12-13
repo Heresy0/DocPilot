@@ -1,0 +1,11 @@
+# Development options. Keep the release base usable without these settings.
+services:
+  api:
+    environment:
+      CONTRACT_LOCAL_ANALYSIS_URL: ${CONTRACT_LOCAL_ANALYSIS_URL:-}
+      CONTRACT_LOCAL_ANALYSIS_MODEL: ${CONTRACT_LOCAL_ANALYSIS_MODEL:-deepseek-r1:latest}
+      CONTRACT_CACHE_REDIS_URL: ${CONTRACT_CACHE_REDIS_URL:-}
+      CONTRACT_CACHE_KEY_FILE: ${CONTRACT_CACHE_KEY_FILE:-}
+  document-worker:
+    environment:
+      CONTRACT_OCR_ENABLED: ${CONTRACT_OCR_ENABLED:-false}

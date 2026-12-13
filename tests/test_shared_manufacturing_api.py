@@ -19,7 +19,7 @@ from test_document_upload_api import _set_principal, _upload_url, api_context
 from datetime import datetime, timezone
 from test_document_publication import indexed
 from backend.app.db.models import DocumentChunk, KnowledgeDocument
-from backend.app.manufacturing.metadata import ManufacturingMetadata, ManufacturingReview, SourceAnchor, digest
+from backend.app.documents.review_metadata import ManufacturingMetadata, ManufacturingReview, SourceAnchor, digest
 from test_qa_api import FakeTenantConcurrencyLimiter, FakeTenantRateLimiter
 
 

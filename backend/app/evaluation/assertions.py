@@ -28,10 +28,6 @@ def _occurrences(text, phrase):
         start = index + len(phrase)
 
 
-def negative_assertion_match(text, aliases, rule):
-    return fact_assertion_match(text, aliases, rule)
-
-
 def fact_assertion_match(text, aliases, rule):
     if rule.get('polarity') not in ('negative', 'positive'):
         raise ValueError('Unsupported fact assertion polarity')

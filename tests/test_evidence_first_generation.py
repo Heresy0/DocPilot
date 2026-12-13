@@ -4,7 +4,7 @@ from backend.app.evaluation.metrics import score_answer
 from backend.app.knowledge.answer.coverage import coverage_snapshot
 from backend.app.knowledge.answer.models import AnswerCoverage, EvidenceFirstAnswerDraft
 from backend.app.knowledge.answer.validation import AnswerValidator
-from backend.app.knowledge.answer_service import AnswerService
+from backend.app.knowledge.answer.output_contract import prepare_draft
 from backend.app.knowledge.context.builder import ContextBuilder
 from backend.app.knowledge.rag_budget import RagBudget, rag_budget_scope
 from backend.app.evaluation.trace import capture_trace
@@ -142,7 +142,7 @@ def test_unused_quote_does_not_convert_a_nonanswer_into_a_protocol_failure(respo
         clarification_questions=['请说明对象。'] if response_type=='clarify' else [],
         coverage=[dict(requirement_id='Q1', aspect='对象未确定', status='insufficient',
             claim_indices=[], missing_information='缺少对象', source_quote='模型多余的未回答要点摘录')]))
-    normalized = AnswerService._as_generation_draft(model)
+    normalized = prepare_draft(model)
     assert normalized.response_type == response_type and normalized.coverage[0].source_quote is None
     assert model.coverage[0].source_quote is not None
     assert validate(normalized).valid

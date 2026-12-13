@@ -36,6 +36,7 @@ jobs:
       MILVUS_INTEGRATION_ADMIN_TOKEN_FILE: .secrets/milvus/admin_token
       RUN_MILVUS_SECURITY_TESTS: "1"
       RUN_POSTGRES_INTEGRATION_TESTS: "1"
+      RUN_POSTGRES_MEMORY_TESTS: "1"
       RUN_MODEL_USAGE_INTEGRATION_TESTS: "1"
       RUN_QA_FEEDBACK_INTEGRATION_TESTS: "1"
       BM25_TEST_DATABASE_URL: >-
@@ -80,6 +81,7 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             requirements-dev.txt
+            requirements-contracts.txt
 
       - name: Install dependencies
         run: |

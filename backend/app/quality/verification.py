@@ -67,7 +67,7 @@ class VerificationStore:
             bindings[role] = dict(dataset_id=str(dataset.id), sha256=dataset.manifest_json["samples_sha256"],
                                   sample_ids=[row["id"] for row in rows])
             samples.extend(dict(row, role=role) for row in rows)
-        # 分组键按会话、独立问题或工单生成，同组样本只参与一侧的统计。
+        # 分组键按会话或独立问题生成，同组样本只参与一侧的统计。
         if current and groups[0] & groups[1]:
             raise ReviewConflict("固定集与反馈集有同组样本，请重新划分版本。")
         return samples, dict(bindings, fingerprint=digest(bindings)), current
@@ -185,9 +185,12 @@ class VerificationStore:
         self.reviews.audit("quality.improvement_updated", row.id)
 
     def save_improvement(self, payload, row=None):
-        case, _, _ = self.reviews.get_case(payload.case_id)
+        case, run, _ = self.reviews.get_case(payload.case_id)
+        self.reviews.require_editable(run)
         regression_id = payload.regression_case_id or case.id
-        self.reviews.get_case(regression_id)
+        if regression_id != case.id:
+            _, regression_run, _ = self.reviews.get_case(regression_id)
+            self.reviews.require_editable(regression_run)
         if case.review_status != "confirmed": raise ReviewConflict("确认问题后才能建立改进记录。")
         owner_id = payload.owner_user_id or self.principal.user_id
         owner = self.session.scalar(select(User).where(User.id == owner_id, User.tenant_id == self.principal.tenant_id, User.status == "active"))

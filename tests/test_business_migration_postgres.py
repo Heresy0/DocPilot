@@ -20,7 +20,7 @@ from backend.app.db.models import AuditEvent, DocumentIndexingJob, KnowledgeBase
 from backend.app.db.conversation_models import Conversation
 from backend.app.db.quality_models import QARun
 from backend.app.db.business_models import BusinessScopeGrant, ConversationBusinessBinding, QARunBusinessScope
-from backend.app.manufacturing.grants import BusinessGrantConfig, apply_grants
+from backend.app.security.business_grants import BusinessGrantConfig, apply_grants
 
 pytestmark=pytest.mark.integration
 MIGRATION=importlib.import_module("migrations.versions.d8f0b2c43569_business_work_order_access")

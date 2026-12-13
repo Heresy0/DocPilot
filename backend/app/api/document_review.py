@@ -1,7 +1,6 @@
 # 资料复核接口把已完成索引的文档版本与发布决定绑定，也处理 OCR 确认和制造适用性标注。
 """Inspect and publish an indexed source under the existing editor permission."""
 import hashlib
-from datetime import datetime, timezone
 from typing import Literal
 from urllib.parse import quote
 from uuid import UUID
@@ -18,7 +17,6 @@ from ..documents.managed_document_files import ManagedDocumentFileService, Manag
 from ..documents.publication import (
     is_published,
     publication,
-    require_review,
     requires_manufacturing_review,
     reviewed_publication,
 )
@@ -26,7 +24,7 @@ from ..security.authorization import AuthorizationDenied, AuthorizationService
 from ..security.dependencies import get_current_principal
 from ..security.principal import Principal
 from ..security.retrieval_scope import RetrievalScope
-from ..manufacturing.metadata import current_review, validate_anchors
+from ..documents.review_metadata import current_review, validate_anchors
 from .shared_manufacturing_library import refresh_shared_library
 
 router = APIRouter(prefix="/api/knowledge-bases", tags=["document-review"])

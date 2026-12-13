@@ -1,5 +1,15 @@
 .git
 .secrets
+**/.secrets
+**/*.key
+**/*.dump
+**/*.bak
+**/*.pem
+**/*.private.env
+**/.env
+**/.env.*
+**/__pycache__
+**/*.py[cod]
 .github
 .venv
 __pycache__

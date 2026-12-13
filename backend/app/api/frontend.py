@@ -46,20 +46,22 @@ def frontend_page(request: Request) -> FileResponse:
     )
 
 
-@router.get("/ui/config")
-def frontend_config(request: Request) -> JSONResponse:
+def browser_settings(request: Request) -> dict:
+    """Return only public browser settings shared by the two clients."""
     settings = request.app.state.settings
     _issuer_origin(settings.oidc_issuer)
-    return JSONResponse(
-        {
-            "issuer": settings.oidc_issuer,
-            "client_id": settings.oidc_frontend_client_id,
-            "max_upload_bytes": settings.max_upload_bytes,
-            "base_path": request.scope.get("root_path", ""),
-            "workspaces": [],
-        },
-        headers={"Cache-Control": "no-store"},
-    )
+    return {
+        "issuer": settings.oidc_issuer,
+        "client_id": settings.oidc_frontend_client_id,
+        "max_upload_bytes": settings.max_upload_bytes,
+        "base_path": request.scope.get("root_path", ""),
+        "workspaces": [],
+    }
+
+
+@router.get("/ui/config")
+def frontend_config(request: Request) -> JSONResponse:
+    return JSONResponse(browser_settings(request), headers={"Cache-Control": "no-store"})
 
 
 @router.get("/ui/assets/{asset_name}")

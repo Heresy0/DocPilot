@@ -1,5 +1,4 @@
 import asyncio
-import json
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
@@ -53,49 +52,21 @@ def test_manufacturing_publisher_settings_require_explicit_library_uuids(applica
         Settings(environ={**application_environment, key: f"{first},invalid"})
 
 
-def test_unified_erp_publishes_mes_subscriptions_without_enabling_other_workspaces(
-    application_environment, monkeypatch, tmp_path,
-):
-    from fastapi import FastAPI
-    from backend.app import unified
-
-    subscribed, explicit = uuid4(), uuid4()
-    role_key = "MANUFACTURING_SHARED_LIBRARY_PUBLISHER_KB_IDS"
-    process_env = {**application_environment, role_key: str(explicit)}
-    for name in ("erp", "mes", "knowledge"):
-        env = tmp_path / f"{name}.env"
-        values = {
-            "DATABASE_URL": f"postgresql://{name}",
-            "REDIS_URL": f"redis://{name}",
-        }
-        if name == "mes":
-            values.update(
-                MANUFACTURING_SHARED_LIBRARY_SOURCE_DATABASE_URL="postgresql://erp-read",
-                MANUFACTURING_SHARED_LIBRARY_KB_IDS=str(subscribed),
-                MANUFACTURING_SHARED_LIBRARY_SOURCE_STORAGE_DIR=str(tmp_path / "shared-documents"),
-            )
-        env.write_text("".join(f"{key}={value}\n" for key, value in values.items()), encoding="utf-8")
-        process_env[f"UNIFIED_{name.upper()}_ENV_FILE"] = str(env)
-
-    captured = {}
-
-    def capture(settings, *, configure_logging):
-        assert not configure_logging
-        captured[settings.database_url] = settings
-        return FastAPI()
-
-    monkeypatch.setattr(unified, "create_app", capture)
-    monkeypatch.setattr(unified, "configure_application_logging", lambda level: None)
-    app = unified.create_unified_app(environ=process_env)
-
-    async def check():
-        async with app.router.lifespan_context(app):
-            assert captured["postgresql://erp"].manufacturing_publisher_kb_ids == {subscribed, explicit}
-            assert captured["postgresql://mes"].shared_manufacturing_kb_ids == {subscribed}
-            assert not captured["postgresql://mes"].manufacturing_publisher_kb_ids
-            assert not captured["postgresql://knowledge"].manufacturing_publisher_kb_ids
-
-    asyncio.run(check())
+def test_shared_library_roles_are_only_enabled_by_explicit_settings(application_environment, tmp_path):
+    source, target = uuid4(), uuid4()
+    settings = Settings(environ={
+        **application_environment,
+        "MANUFACTURING_SHARED_LIBRARY_PUBLISHER_KB_IDS": str(source),
+        "MANUFACTURING_SHARED_LIBRARY_SOURCE_DATABASE_URL": "postgresql://shared-read",
+        "MANUFACTURING_SHARED_LIBRARY_KB_IDS": str(target),
+        "MANUFACTURING_SHARED_LIBRARY_SOURCE_STORAGE_DIR": str(tmp_path / "shared-documents"),
+    })
+    assert settings.shared_manufacturing_kb_ids == {target}
+    assert settings.manufacturing_publisher_kb_ids == {source}
+    fresh = Settings(environ={**application_environment, "UNIFIED_WORKSPACE_NAVIGATION": "true",
+                              "UNIFIED_ERP_ENV_FILE": str(tmp_path / "missing.env")})
+    assert not fresh.manufacturing_publisher_kb_ids and not fresh.shared_manufacturing_kb_ids
+    assert not hasattr(fresh, "unified_workspace_navigation")
 
 
 def test_workspace_settings_use_only_their_mapping(application_environment, tmp_path):

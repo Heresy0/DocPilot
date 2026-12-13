@@ -8,61 +8,23 @@ from .models import AnswerClaim, EvidenceFirstAnswerDraft
 from .validation import interaction_errors
 
 
-def generation_schema(context=None, *, claim=False):
-    from ...manufacturing.answer_context import current_manufacturing_context
-    manufacturing = current_manufacturing_context() is not None or context is not None and bool(context.business_items)
-    if manufacturing:
-        from ...manufacturing.generation_models import (ManufacturingClaim, ManufacturingGenerationDraft,
-            ExecutionManufacturingClaim, ExecutionManufacturingGenerationDraft)
-        active = current_manufacturing_context()
-        if (active is not None and getattr(active.context.record,'schema_version',None)=='openmes-work-order-v1' or
-                context is not None and any(row.field_name=='work_order_number' for row in context.business_items)):
-            from ...manufacturing.generation_models import BatchManufacturingClaim, BatchManufacturingGenerationDraft
-            return BatchManufacturingClaim if claim else BatchManufacturingGenerationDraft
-        if (active is not None and getattr(active.context.record, 'execution', None) is not None or
-                context is not None and any(row.field_name == 'operation_id' for row in context.business_items)):
-            return ExecutionManufacturingClaim if claim else ExecutionManufacturingGenerationDraft
-        return ManufacturingClaim if claim else ManufacturingGenerationDraft
-    return AnswerClaim if claim else EvidenceFirstAnswerDraft
-
-
-def reference_schema(context, *, claim_type=AnswerClaim, draft_type=EvidenceFirstAnswerDraft, claim=False):
+def reference_schema(context, *, claim=False):
     """Use the same current-reference contract for generation and bounded repair."""
-    refs = tuple(dict.fromkeys(item.citation_id for item in [*context.items, *context.business_items]))
-    model = create_model('Bound' + claim_type.__name__, __base__=claim_type,
+    refs = tuple(dict.fromkeys(item.citation_id for item in context.items))
+    model = create_model("BoundAnswerClaim", __base__=AnswerClaim,
         citations=(list[Literal[refs]], Field(default_factory=list,
             description='支持本条结论的当前授权来源编号；直接选择，不附加前后缀。')))
-    return model if claim else create_model('Bound' + draft_type.__name__, __base__=draft_type,
+    return model if claim else create_model("BoundEvidenceFirstAnswerDraft", __base__=EvidenceFirstAnswerDraft,
         claims=(list[model], Field(default_factory=list)))
 
 
-# 为当前上下文生成模型输出约束，区分文档引用与制造业务来源选择。
 def live_generation_schema(context):
-    if context is not None and context.business_items:
-        from ...manufacturing.generation_selection import answer_schema
-        return answer_schema(context)
     if context is not None and context.items:
         return reference_schema(context)
-    return generation_schema(context)
+    return EvidenceFirstAnswerDraft
 
 
-def with_manufacturing_rules(system, context, *, draft=None):
-    if context.business_items:
-        from ...manufacturing.generation_selection import GroundedDraft
-        if isinstance(draft, GroundedDraft):
-            return system + '\n业务编号和资料编号均为当前授权来源。保持后端已编译事实、角色和文字；本任务只修复覆盖及引用，不切换为source选择。'
-        from ...manufacturing.answer_context import MANUFACTURING_PROMPT
-        return system + MANUFACTURING_PROMPT
-    return system
-
-
-def prepare_draft(result, context=None, *, schema=None):
-    """Prepare current wire/internal drafts; historical decoding is offline-only."""
-    from ...manufacturing.generation_selection import GroundedDraft, LiveAnswerPlan, lower_answer_plan
-    if isinstance(result, LiveAnswerPlan):
-        result = lower_answer_plan(result, context)
-    schema = schema or (GroundedDraft if context is not None and context.business_items
-                        else generation_schema(context))
+def prepare_draft(result, *, schema=EvidenceFirstAnswerDraft):
     # 进入内部草稿前按当前约定重新校验，传输层的枚举和子类不提供可信依据。
     result = schema.model_validate(result.model_dump() if isinstance(result, BaseModel) else result)
     # 清理未使用的诊断引文和冗余补查请求，避免将有效的澄清误判为拒答。
@@ -73,9 +35,6 @@ def prepare_draft(result, context=None, *, schema=None):
             for row in result.coverage]})
     if result.response_type == "clarify" and result.evidence_gap is not None:
         result = result.model_copy(update={"evidence_gap": None})
-    if context is not None and context.business_items:
-        from ...manufacturing.generation_models import compile_applicability_bindings
-        result = compile_applicability_bindings(result, context)
     return result
 
 

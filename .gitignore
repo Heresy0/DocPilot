@@ -4,6 +4,12 @@
 .env
 .env.*
 !.env.example
+!deploy/contracts/.env.local-models.example
+*.key
+*.dump
+*.bak
+*.pem
+*.private.env
 !.env.alerting.example
 
 # Python

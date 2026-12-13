@@ -8,7 +8,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from backend.app.manufacturing.grants import BusinessGrantConfig, apply_grants, preview_grants
+from backend.app.security.business_grants import BusinessGrantConfig, apply_grants, preview_grants
 
 
 def main(argv=None):

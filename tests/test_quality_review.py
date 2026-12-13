@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 
 from test_qa_feedback import data, ask, put
 from backend.app.db.models import AuditEvent, KnowledgeBaseUserGrant
+from backend.app.db.business_models import BusinessScopeGrant, QARunBusinessScope
 from backend.app.db.quality_models import QARun
 from backend.app.db.review_models import QualityCase, QualityCaseRevision, QualityDatasetVersion
 from backend.app.quality.reviews import ReviewStore
@@ -272,3 +273,46 @@ def test_mixed_scope_export_is_all_or_nothing(data):
     response = data.client.post("/api/quality/datasets", json=dict(name="mixed", case_ids=[first["case"]["id"], second["case"]["id"]]))
     assert response.status_code == 404
     assert data.session.scalar(select(func.count()).select_from(QualityDatasetVersion)) == 0
+
+
+def test_historical_business_scope_is_checked_for_detail_review_and_existing_exports(data):
+    case = approve(data, opened(data))
+    run_id, cid = case["case"]["run_id"], case["case"]["id"]
+    dataset = version(data, [cid])["id"]
+    admin = data.current
+    scope = dict(tenant_id=admin.tenant_id, source_system_id="archive", plant_code="P2")
+    data.session.add(QARunBusinessScope(**scope, run_id=UUID(run_id), work_order_id="WO-2"))
+    data.session.add(BusinessScopeGrant(**scope, user_id=admin.user_id, permission="view"))
+    data.session.commit()
+    detail = f"/api/quality/cases/{cid}"
+    download = f"/api/quality/datasets/{dataset}/samples"
+    assert data.client.get(detail).status_code == 404
+    assert data.client.get(f"/api/qa/runs/{run_id}").status_code == 404
+    assert not data.client.get("/api/quality/cases").json()["items"]
+    assert data.client.get(download).status_code == 404
+
+    review_grant = BusinessScopeGrant(**scope, user_id=admin.user_id, permission="review")
+    data.session.add(review_grant)
+    data.session.commit()
+    snapshot = data.client.get(detail).json()
+    assert snapshot["source"]["read_only"]
+    assert snapshot["source"]["response"] == case["source"]["response"]
+    assert snapshot["case"]["export_blocked_reason"] == "business_source_changed"
+    assert data.client.get(download).status_code == 409
+    assert data.client.put(detail, json=review_body(2, sample_status="draft")).status_code == 409
+    assert data.client.put(detail, json=review_body(2)).status_code == 409
+    assert data.session.get(QualityCase, UUID(cid)).revision == 2
+
+    data.session.delete(review_grant)
+    data.session.commit()
+    assert data.client.get(detail).status_code == 404
+    assert data.client.get(download).status_code == 404
+    assert data.client.get("/api/quality/datasets").json()["items"] == []
+
+
+def test_ordinary_review_cannot_attach_retired_business_evidence(data):
+    case = opened(data)
+    forged = review_body(business_evidence=[{"citation_id": "业务1"}])
+    result = data.client.put(f"/api/quality/cases/{case['case']['id']}", json=forged)
+    assert result.status_code == 422
+    assert data.session.get(QualityCase, UUID(case["case"]["id"])).revision == 1

@@ -113,7 +113,7 @@ def verified_principal(settings, session, token):
 def evaluate_local(cases, config, *, include_answer=False, save_traces=None, include_index=False, expected_documents=()):
     from sqlalchemy import select
     from ..config import Settings
-    from ..db.models import DocumentChunk, KnowledgeDocument, EMBEDDING_DIMENSION
+    from ..db.models import DocumentChunk, KnowledgeDocument
     from ..db.session import create_database_engine, create_session_factory
     from ..knowledge.answer_service import AnswerService
     from ..knowledge.context.builder import ContextBuilder

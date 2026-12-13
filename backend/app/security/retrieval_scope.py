@@ -1,9 +1,7 @@
-# 把已授权的知识库和制造文档范围传递给检索层，为 SQL 查询和候选文档检查提供同一套边界。
+"""SQL 检索和候选文档复核共用的租户与知识库范围。"""
 
 from dataclasses import dataclass
 from uuid import UUID
-from sqlalchemy import true
-from ..manufacturing.scope import ManufacturingFence
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,7 +12,6 @@ class RetrievalScope:
     knowledge_base_id: UUID | None = None
     knowledge_base_ids: frozenset[UUID] = frozenset()
     knowledge_base_names: tuple[tuple[UUID, str], ...] = ()
-    manufacturing: ManufacturingFence | None = None
 
     def __post_init__(self):
         ids = frozenset(self.knowledge_base_ids)
@@ -37,13 +34,5 @@ class RetrievalScope:
         except (TypeError, ValueError):
             return False
 
-    def document_filter(self):
-        return self.manufacturing.predicate() if self.manufacturing is not None else true()
-
-    def require_current_manufacturing(self, session):
-        if self.manufacturing is not None:
-            self.manufacturing.require_current(session, self)
-
     def contains_document(self, metadata):
-        return (self.contains(metadata.get("tenant_id"), metadata.get("knowledge_base_id"))
-                and (self.manufacturing is None or self.manufacturing.contains_metadata(metadata)))
+        return self.contains(metadata.get("tenant_id"), metadata.get("knowledge_base_id"))

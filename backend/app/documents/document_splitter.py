@@ -69,10 +69,6 @@ def get_heading_level(paragraph: Paragraph) -> int | None:
     return None
 
 
-def table_rows(table: Table) -> list[str]:
-    return clean_table([[cell.text for cell in row.cells] for row in table.rows])[0]
-
-
 def bind_rule_lists(units: list[ContentUnit]) -> list[ContentUnit]:
     """Bind an explicit rule introduction to its following same-section list.
 

@@ -7,7 +7,6 @@ import pytest
 from sqlalchemy import create_engine, delete
 from sqlalchemy.orm import Session
 
-from backend.app.config import Settings
 from backend.app.db.models import KnowledgeBase, Tenant, User
 from backend.app.knowledge.answer.models import AnswerResult
 from backend.app.knowledge.conversation.memory import MemoryResolution, Proposal
@@ -21,7 +20,7 @@ pytestmark = pytest.mark.skipif(os.getenv('RUN_POSTGRES_MEMORY_TESTS') != '1',
 
 
 def test_postgres_memory_turn_atomicity_and_privacy_cutoff_cas():
-    engine = create_engine(Settings().database_url)
+    engine = create_engine(os.environ["DATABASE_URL"])
     assert engine.dialect.name == 'postgresql'
     tenant_id = None
     try:

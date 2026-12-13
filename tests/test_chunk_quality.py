@@ -12,7 +12,7 @@ from backend.app.documents.chunk_quality import (
     CLEANING_VERSION, annotate_chunks, chunk_body, classify_chunk, summarize_quality,
 )
 from backend.app.documents.document_splitter import (
-    ContentUnit, split_content_units, split_rule_text, table_rows,
+    ContentUnit, collect_units, split_content_units, split_rule_text,
 )
 from backend.app.documents.pdf_splitter import (
     ExtractedPage, collect_pdf_units, normalize_pdf_text, remove_repeated_marginalia, split_pdf,
@@ -203,7 +203,9 @@ def test_docx_table_preserves_semantic_spaces():
     table = word.add_table(rows=2, cols=2)
     table.cell(0, 0).text, table.cell(0, 1).text = "字段", "示例"
     table.cell(1, 0).text, table.cell(1, 1).text = "认证", "Bearer access_token\n第二行"
-    assert table_rows(table)[1] == "认证|Bearer access_token 第二行"
+    unit, = collect_units(word)
+    assert unit.kind == "table"
+    assert unit.content[1] == "认证|Bearer access_token 第二行"
 
 
 def test_observed_hailan_trace_keeps_actual_acceptance_after_cover_demotion():

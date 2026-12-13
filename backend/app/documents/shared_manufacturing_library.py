@@ -13,7 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..db.models import DocumentChunk, DocumentParent, KnowledgeBase, KnowledgeDocument, Tenant
-from .publication import publication, published_predicate
+from .publication import published_predicate
 
 
 class SharedLibraryUnavailable(RuntimeError):
