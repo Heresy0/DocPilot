@@ -64,9 +64,7 @@ function setup() {
   vm.createContext(sandbox);
   const qualitySource = fs.readFileSync(path.join(__dirname, "../backend/app/static/quality.js"), "utf8").replace("export function", "function");
   const verificationSource = fs.readFileSync(path.join(__dirname, "../backend/app/static/verification.js"), "utf8").replace("export function", "function");
-  const openmesSource = fs.readFileSync(path.join(__dirname, "../backend/app/static/openmes.js"), "utf8").replace("export function", "function");
-  const annotationSource = fs.readFileSync(path.join(__dirname, "../backend/app/static/manufacturing-document-review.js"), "utf8").replace("export function", "function");
-  const source = [qualitySource, verificationSource, openmesSource, annotationSource].join("\n") + "\n" + fs.readFileSync(path.join(__dirname, "../backend/app/static/app.js"), "utf8")
+  const source = qualitySource + "\n" + verificationSource + "\n" + fs.readFileSync(path.join(__dirname, "../backend/app/static/app.js"), "utf8")
     .replace(/^import .*;\r?\n/gm, "").replace(/init\(\);\s*$/, "");
   vm.runInContext(source, sandbox);
   vm.runInContext('state.auth = { authenticated: true, epoch: 0, name: "Alice", token: async () => "test" }; state.kb = { id: "kb1", permission: "viewer" };', sandbox);
@@ -74,54 +72,6 @@ function setup() {
   const ask = async question => { $("question").value = question; await $("question-form").listeners.submit({ preventDefault() {} }); };
   return { $, requests, run, ask, sandbox };
 }
-
-test("guidance navigation uses only the existing GET selection APIs before explicit querying", async () => {
-  const h = setup();
-  await h.run('setTab("guidance")');
-  assert.equal(h.run('state.mode'), 'manufacturing');
-  assert.equal(h.$('qa-panel').hidden, false);
-  assert.equal(h.$('manufacturing-panel').hidden, false);
-  assert.equal(h.$('heading').textContent, '作业指导');
-  assert(h.requests.every(r => r.method === 'GET'));
-  assert(h.requests.some(r => r.url === '/api/manufacturing/work-orders'));
-  assert(!h.requests.some(r => r.url.endsWith('/qa')));
-  await h.run('setTab("qa")');
-  assert.equal(h.run('state.mode'), 'knowledge');
-  assert.equal(h.$('manufacturing-panel').hidden, true);
-});
-
-test("late guidance loading cannot pause evaluation refresh after navigating to verification", async () => {
-  const h = setup();
-  let finishOrders;
-  h.sandbox.fetch = async url => {
-    if (url.endsWith('/work-orders')) return new Promise(resolve => { finishOrders = resolve; });
-    return jsonResponse({items: []});
-  };
-  h.run('var pauseCount = 0; var verificationRefreshes = 0; verificationWorkspace.pause = () => { pauseCount += 1; }; verificationWorkspace.refresh = () => { verificationRefreshes += 1; };');
-  const pending = h.run('setTab("guidance")');
-  await new Promise(resolve => setImmediate(resolve));
-  await h.run('setTab("verification")');
-  const pausesWhenLeaving = h.run('pauseCount');
-  finishOrders(jsonResponse({items: [], next_cursor: null}));
-  await pending;
-  assert.equal(h.run('state.tab'), 'verification');
-  assert.equal(h.run('verificationRefreshes'), 1);
-  assert.equal(h.run('pauseCount'), pausesWhenLeaving);
-});
-
-test("an explicit guidance query keeps backend text, citation and feedback handlers in the reading card", async () => {
-  const h = setup();
-  const result = { answer: '<script>never executed</script>\n来源原文', answerable: true, run_id:'run-guide', citations:[{citation_id:1,knowledge_base_id:'kb1',document_id:'d1',chunk_id:'ch1',document_name:'作业指导.pdf',section_path:'4.2'}], business_citations:[{citation_id:'B1',field_name:'actual_started_at'}] };
-  h.run('state.mode = "manufacturing"');
-  h.sandbox.guidanceResult = result;
-  h.run('const guide = message("assistant", "正在查询"); renderAnswer(guide, guidanceResult, "request-1", true);');
-  const guide = h.$('guidance-content').children[0];
-  assert.equal(guide.querySelector('.message-text').textContent, result.answer);
-  assert.equal(guide.querySelector('.citation-list').children.length, 2);
-  assert(guide.querySelector('.answer-feedback'));
-  h.run('clearConversation()');
-  assert(!treeText(h.$('guidance-content')).includes('never executed'));
-});
 
 test("document filters search only the loaded scope and keep totals from that scope", () => {
   const h = setup();
@@ -208,7 +158,7 @@ test("upload confirmation describes automatic publication and manual exceptions"
   assert.match(h.$("notice").textContent, /policy\.txt.*自动发布/);
 });
 
-test("publisher library upload sends only the file and explains the required manufacturing review", async () => {
+test("legacy publisher library indicates that annotation has been retired", async () => {
   const h = setup();
   h.run('state.config = {max_upload_bytes: 1024}; state.kb = {id:"kb1", permission:"editor", publication_mode:"auto", manufacturing_review_enabled:true}');
   h.$("upload-file").files = [new File(["example"], "guide.txt")];
@@ -224,7 +174,7 @@ test("publisher library upload sends only the file and explains the required man
   assert.deepEqual([...upload.keys()], ["file"]);
   const markup = fs.readFileSync(path.join(__dirname, "../backend/app/static/index.html"), "utf8");
   assert.doesNotMatch(markup, /manufacturing_review_required|需要制造复核/);
-  assert.match(h.$("upload-status").textContent, /复核制造标注.*再发布/);
+  assert.match(h.$("upload-status").textContent, /制造标注已停用/);
 });
 
 test("viewers can open published originals without receiving review or deletion controls", () => {
@@ -272,176 +222,10 @@ test("workspace API calls retain their prefix instead of reaching the general da
       h.requests.push({ url, authorization: options.headers.get("Authorization") });
       return { ok: true, status: 200, headers: new Headers(), json: async () => ({ items: [] }) };
     };
-    await h.run('api("/api/manufacturing/conversations")');
-    assert.equal(h.requests[0].url, prefix + "/api/manufacturing/conversations");
+    await h.run('api("/api/conversations")');
+    assert.equal(h.requests[0].url, prefix + "/api/conversations");
     assert.equal(h.requests[0].authorization, "Bearer test");
   }
-});
-
-function openmesSetup() {
-  const h = setup(); h.saved = [];
-  const makeContext = selected => ({ work_order_id: "1", work_order_number: "MES-WO-1", source_system_id: "openmes-hc", source_record_id: "1",
-    status: "IN_PROGRESS", actual_started_at: null, last_verified_at: "2026-11-10T08:00:00Z",
-    source_revision: `revision-${selected.batch_id || "parent"}-${selected.step_id || "parent"}`,
-    payload_sha256: `payload-${selected.batch_id || "parent"}-${selected.step_id || "parent"}`,
-    batch: selected.batch_id ? { batch_id: selected.batch_id, batch_number: 1, status: "IN_PROGRESS", actual_started_at: "2026-11-09T08:10:00Z" } : null,
-    step: selected.step_id ? { step_id: selected.step_id, name: "<img src=x>", status: "PENDING", actual_started_at: null } : null });
-  h.sandbox.fetch = async (url, options = {}) => {
-    const body = options.body ? JSON.parse(options.body) : null;
-    h.requests.push({ url, method: options.method || "GET", body });
-    const parsed = new URL(url, "http://localhost"); let data = makeContext(Object.fromEntries(parsed.searchParams));
-    if (url.endsWith("/batches")) data = { items: [{ batch_id: "10", batch_number: 1, status: "IN_PROGRESS" }] };
-    if (url.endsWith("/steps")) data = { items: ["101", "102"].map(step_id => ({ step_id, step_number: 1, name: "<img src=x>", status: "PENDING" })) };
-    if (parsed.pathname === "/api/manufacturing/conversations") {
-      if (body) { data = { id: `mes-${h.saved.length + 1}`, binding: { ...body }, title: "MES", turns: [] }; h.saved.push(data); }
-      else data = { items: h.saved };
-    } else if (parsed.pathname.includes("/conversations/")) data = h.saved.find(row => row.id === parsed.pathname.split("/").at(-1));
-    if (parsed.pathname === "/api/manufacturing/qa") {
-      data = { answer: "来源中的字段", answerable: true, response_type: "answer", citations: [], work_order_context: makeContext(body), business_citations: [], claim_bindings: [] };
-      h.saved.find(row => row.id === body.conversation_id).turns.push({ question: body.question, result: data });
-    }
-    return { status: 200, ok: true, headers: new Headers(), json: async () => data };
-  };
-  h.run("state.mode = 'manufacturing'; state.manufacturing.orderId = '1'; state.manufacturing.batchStepSupported = true;");
-  return h;
-}
-
-test("OpenMES selects real batch/step IDs with GET-only requests and renders names as text", async () => {
-  const h = openmesSetup();
-  await h.run("loadManufacturingSelection(true, true)");
-  h.$("openmes-batch").value = "10"; await h.$("openmes-batch").listeners.change();
-  assert.equal(h.$("openmes-step").children[1].textContent, "1. <img src=x> · PENDING");
-  h.$("openmes-step").value = "101"; await h.$("openmes-step").listeners.change();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.ok(h.requests.some(x => x.url.includes("batch_id=10&step_id=101")));
-  assert.ok(h.requests.every(x => x.method === "GET"));
-  assert.equal(h.$("openmes-execution").hidden, false);
-});
-
-test("OpenMES late responses after a scope change cannot restore execution data", async () => {
-  const h = openmesSetup(); let release;
-  h.sandbox.fetch = () => new Promise(resolve => { release = resolve; });
-  const pending = h.run("openmesWorkspace.select('1', {}, {})");
-  await new Promise(resolve => setTimeout(resolve, 0));
-  h.run("state.revision += 1; openmesWorkspace.clear();");
-  release({ status: 200, ok: true, headers: new Headers(), json: async () => ({ items: [{ batch_id: "private" }] }) });
-  await pending;
-  assert.equal(h.$("openmes-execution").hidden, true);
-  assert.equal(h.$("openmes-context").children.length, 0);
-});
-
-test("OpenMES authorization failure clears parent and selected execution data", async () => {
-  const h = openmesSetup(); await h.run("loadManufacturingSelection(true, true)");
-  h.sandbox.fetch = async () => ({ status: 404, ok: false, headers: new Headers(), json: async () => ({ detail: { message: "不可访问" } }) });
-  await h.$("openmes-refresh").listeners.click();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(h.$("openmes-execution").hidden, true);
-  assert.equal(h.$("openmes-context").children.length, 0);
-  assert.equal(h.run("state.manufacturing.context"), null);
-  assert.equal(h.run("state.manufacturing.orderId"), null);
-});
-
-test("OpenMES expired authentication during choice loading clears the already rendered source", async () => {
-  const h = openmesSetup(); const fetch = h.sandbox.fetch;
-  h.run("state.auth.clear = function() { this.authenticated = false; this.epoch += 1; };");
-  h.sandbox.fetch = async (url, options) => url.endsWith("/batches")
-    ? { status: 401, ok: false, headers: new Headers(), json: async () => ({ detail: "过期" }) }
-    : fetch(url, options);
-  await h.run("loadManufacturingSelection(true, true)");
-  assert.equal(h.$("openmes-execution").hidden, true);
-  assert.equal(h.$("openmes-context").children.length, 0);
-  assert.equal(h.run("state.manufacturing.context"), null);
-});
-
-test("OpenMES QA keeps the selected batch/step in each turn and switching starts a new conversation", async () => {
-  const h = openmesSetup(); await h.run("loadManufacturingSelection(true, true)");
-  h.$("openmes-batch").value = "10"; await h.$("openmes-batch").listeners.change();
-  h.$("openmes-step").value = "101"; await h.$("openmes-step").listeners.change();
-  await h.ask("当前步骤何时开工？"); await h.ask("这个批次呢？");
-  let calls = h.requests.filter(x => x.url === "/api/manufacturing/qa");
-  assert.equal(calls.length, 2); assert.equal(calls[0].body.conversation_id, calls[1].body.conversation_id);
-  assert.ok(calls.every(x => x.body.batch_id === "10" && x.body.step_id === "101" && !("actual_started_at" in x.body)));
-  h.$("openmes-step").value = "102"; await h.$("openmes-step").listeners.change();
-  assert.equal(h.run("state.conversationId"), null);
-  await h.ask("现在的步骤呢？");
-  calls = h.requests.filter(x => x.url === "/api/manufacturing/qa");
-  assert.notEqual(calls[2].body.conversation_id, calls[0].body.conversation_id); assert.equal(calls[2].body.step_id, "102");
-});
-
-test("OpenMES restored history preserves frozen selection and current citations reread the same source", async () => {
-  const h = openmesSetup(); await h.run("loadManufacturingSelection(true, true)");
-  h.$("openmes-batch").value = "10"; await h.$("openmes-batch").listeners.change();
-  h.$("openmes-step").value = "101"; await h.$("openmes-step").listeners.change(); await h.ask("何时开工？");
-  await h.run("restoreConversation('mes-1')");
-  assert.equal(h.run("state.manufacturing.batchId"), "10"); assert.equal(h.run("state.manufacturing.stepId"), "101");
-  assert.equal(h.$("openmes-step").value, "101"); assert.equal(h.$("openmes-step").disabled, true);
-  await h.run("previewBusinessCitation({citation_id:'业务1',work_order_id:'1',batch_id:'10',step_id:'101',field_name:'step_actual_started_at',source_revision:'revision-10-101',payload_sha256:'payload-10-101'}, null)");
-  assert.ok(h.requests.at(-1).url.includes("batch_id=10&step_id=101"));
-  assert.equal(h.$("citation-content").textContent, "null");
-  assert.equal(h.run("openmesWorkspace.fieldValue({batch_no:null,batch:{lot_number:'LOT'}}, 'batch_no')"), null);
-});
-
-for (const execution of [false, true, "batch"]) test(`manufacturing review preserves ${execution === "batch" ? "batch/step" : execution ? "execution" : "legacy"} source identity`, async () => {
-  const { $, run, sandbox } = setup(); admin(run);
-  const data = qualityData(); data.source.snapshot.context.items = [];
-  const evidence = {citation_id:"业务2",field_name:"product_model",value:"<script>型号</script>",source_system_id:"mock-mes-hc",source_record_id:"source-1",source_revision:"r1",payload_sha256:"a".repeat(64),last_verified_at:"2026-11-01T00:00:00Z"};
-  if (execution === true) Object.assign(evidence, { field_name:"job_card_status", source_entity:"Job Card", source_record_id:"JC-A", operation_id:"ROW-A", job_card_id:"JC-A", actual_start_precision:"datetime" });
-  if (execution === "batch") Object.assign(evidence, { field_name:"step_status", source_entity:"Batch Step", source_record_id:"11", batch_id:"1", step_id:"11", actual_start_precision:"datetime" });
-  data.source.business_evidence_options = [evidence];
-  let submitted;
-  sandbox.fetch = async (url, options = {}) => {
-    if(options.method === "PUT") { submitted=JSON.parse(options.body); return jsonResponse(data); }
-    if(options.method === "POST") return jsonResponse(data);
-    return jsonResponse({items:[],next_cursor:null});
-  };
-  await run('qualityWorkspace.open("run1")');
-  const row=$("quality-detail").querySelector(".quality-evidence");
-  assert.match(row.children[0].children[1].textContent, /<script>型号<\/script>/);
-  assert.equal(row.children.filter(node=>node.tag==="textarea").length,0);
-  row.children[0].children[0].checked=true;
-  await $("quality-detail").querySelector(".quality-form").listeners.submit({preventDefault(){}});
-  assert.deepEqual(submitted.evidence,[]);
-  assert.deepEqual(submitted.business_evidence,[Object.fromEntries(["citation_id","field_name","value","source_system_id","source_record_id","source_revision","payload_sha256",...(execution === "batch" ? ["source_entity","batch_id","step_id","actual_start_precision"] : execution ? ["source_entity","operation_id","job_card_id","actual_start_precision"]:[])].map(key=>[key,evidence[key]]))]);
-});
-
-test("OpenMES mapping review submits the displayed step/source and starts a fresh conversation", async () => {
-  const h = openmesSetup(), original = h.sandbox.fetch; let submitted;
-  h.run("state.kb.permission = 'admin'; state.manufacturing.batchId = '10'; state.manufacturing.stepId = '101'; state.conversationId = 'old';");
-  const mapping = { document_id: "guide-2", document_code: "WI-020", business_revision: "2.0", operation_code: "OP-20", document_version: 1 };
-  h.sandbox.fetch = async (url, options = {}) => {
-    if (url.includes("/guidance-mapping")) {
-      if (options.method === "PUT") { submitted = { url, ...JSON.parse(options.body) }; return jsonResponse({revision:2}); }
-      if (url.includes("/candidates?")) return jsonResponse({items:[mapping],source_revision:"revision-10-101"});
-      return jsonResponse({revision:1,mapping:{state:"draft",data:mapping,review_note:"逐项审核"},history:[]});
-    }
-    return original(url, options);
-  };
-  await h.run("loadManufacturingSelection(false, false)");
-  const target=h.$("openmes-mapping"); assert.equal(target.hidden,false);
-  await target.children[2].listeners.click();
-  const form=target.children[3], enable=form.children.find(row=>row.textContent==="复核并启用");
-  assert.equal(enable.disabled,false); await enable.listeners.click();
-  assert.match(submitted.url,/batches\/10\/steps\/101\/guidance-mapping\?knowledge_base_id=kb1/);
-  assert.equal(submitted.expected_revision,1);assert.equal(submitted.expected_source_revision,"revision-10-101");
-  assert.equal(submitted.state,"reviewed");assert.equal(submitted.document_id,"guide-2");assert.equal(submitted.operation_code,"OP-20");
-  assert.equal(h.run("state.conversationId"),null);
-});
-
-test("OpenMES mapping history never accepts a late response after a scope change", async () => {
-  const h=openmesSetup();h.run("state.kb.permission='admin';state.manufacturing.batchId='10';state.manufacturing.stepId='101';");
-  await h.run("loadManufacturingSelection(false,false)");let release;
-  h.sandbox.fetch=()=>new Promise(resolve=>{release=resolve;});
-  const pending=h.$("openmes-mapping").children[2].listeners.click();await new Promise(resolve=>setTimeout(resolve,0));
-  h.run("state.revision+=1;openmesWorkspace.clear();");release(jsonResponse({revision:1,mapping:{review_note:"PRIVATE-LATE"},history:[]}));await pending;
-  assert.equal(h.$("openmes-mapping").children.length,0);assert.equal(h.$("openmes-mapping").hidden,true);
-});
-
-test("OpenMES mapping permission loss clears the previously loaded review form", async () => {
-  const h=openmesSetup();h.run("state.kb.permission='admin';state.manufacturing.batchId='10';state.manufacturing.stepId='101';");
-  await h.run("loadManufacturingSelection(false,false)");
-  h.sandbox.fetch=async()=>jsonResponse({detail:{message:"无审核权限"}},404);
-  await h.$("openmes-mapping").children[2].listeners.click();
-  assert.equal(h.$("openmes-mapping").children.length,1);assert.match(h.$("openmes-mapping").children[0].textContent,/无法核验/);
 });
 
 test("first question creates a conversation, followup reuses it, new conversation resets it", async () => {
@@ -455,19 +239,6 @@ test("first question creates a conversation, followup reuses it, new conversatio
   assert.equal(run("state.conversationId"), null);
   await ask("新主题");
   assert.equal(requests.filter(r => r.url === "/api/qa").at(-1).body.conversation_id, "c2");
-});
-
-test("manufacturing conditions are user input and changing them starts a new conversation", async () => {
-  const { $, requests, run, ask } = setup();
-  $("work-model").value = "机型A"; $("work-process").value = "OP20";
-  await ask("首件如何确认？");
-  assert.match(requests.filter(r => r.url === "/api/qa").at(-1).body.question, /产品／设备型号：机型A；工序：OP20/);
-  $("work-model").value = "机型B"; $("work-model").listeners.change();
-  assert.equal(run("state.conversationId"), null);
-  assert.equal($("work-model").value, "机型B");
-  await ask("检查哪些项目？");
-  assert.equal(requests.filter(r => r.url === "/api/qa").at(-1).body.conversation_id, "c2");
-  run("resetWorkspace()"); assert.equal($("work-model").value, "");
 });
 
 test("ordinary review ignores historical manufacturing markers and preserves notes and OCR rules", async () => {
@@ -495,148 +266,6 @@ test("ordinary review ignores historical manufacturing markers and preserves not
   assert.equal(nodes.find(n => n.tag === "textarea").focused, true);
   nodes.find(n => n.tag === "input").checked = true; await publish.listeners.click();
   assert.deepEqual(submitted, { expected_version: 2, expected_revision: 4, state: "published", review_note: "", acknowledge_ocr: true });
-});
-
-for (const role of ["reference", "instruction"]) test(`${role} documents can be annotated, reviewed and published in one dialog`, async () => {
-  const { $, run, sandbox } = setup();
-  const doc = {
-    id: "guide", file_name: "现场资料.txt", version: 2, status: "ready", mime_type: "text/plain",
-    content_hash: "d".repeat(64), quality: {}, manufacturing_review_required: role === "instruction",
-  };
-  const content = "适用范围\n首件确认按现场清单完成。";
-  const excerpt = role === "reference" ? "首件确认按现场清单完成。" : content;
-  const chunk = { id: "a".repeat(64), index: 0, content, content_hash: createHash("sha256").update(content).digest("hex"),
-    vector_generation: "b".repeat(32), metadata: { section_path: "首件确认" } };
-  let publication = { state: "draft", revision: 4 }, manufacturing = null;
-  const writes = [];
-  const currentDocument = () => ({ ...doc, quality: { ...doc.quality }, publication: { ...publication } });
-  sandbox.fetch = async (url, options = {}) => {
-    if (url.includes("/review")) return jsonResponse({ document: currentDocument(), items: [chunk], next_after: null });
-    if (url.endsWith("/manufacturing-metadata")) {
-      const previousRevision = manufacturing?.revision || 0;
-      if (options.method !== "PUT") return jsonResponse({ document: currentDocument(), manufacturing, revision: previousRevision });
-      const body = JSON.parse(options.body);
-      writes.push(body);
-      assert.equal(body.expected_document_version, doc.version);
-      assert.equal(body.expected_revision, previousRevision);
-      manufacturing = {
-        revision: previousRevision + 1, state: body.state, data: structuredClone(body.metadata),
-        data_sha256: "f".repeat(64), document_version: doc.version, document_content_hash: doc.content_hash,
-        reviewed_by: body.state === "reviewed" ? "editor-1" : null,
-        reviewed_at: body.state === "reviewed" ? "2026-12-09T09:30:00+08:00" : null,
-        review_note: body.review_note,
-      };
-      publication = { ...publication, revision: publication.revision + 1 };
-      return jsonResponse({ document: currentDocument(), manufacturing, revision: manufacturing.revision });
-    }
-    if (url.endsWith("/publication")) {
-      const body = JSON.parse(options.body);
-      writes.push(body);
-      assert.equal(manufacturing.state, "reviewed");
-      assert.equal(body.expected_revision, publication.revision);
-      publication = { state: body.state, revision: publication.revision + 1 };
-      return jsonResponse(currentDocument());
-    }
-    return jsonResponse({ items: [] });
-  };
-  run('state.kb.permission = "editor"; state.kb.manufacturing_review_enabled = true');
-  await run('reviewDocument({ id: "guide", version: 2 })');
-  await new Promise(resolve => setImmediate(resolve));
-  const root = $("document-review-content"), dialog = $("document-review-dialog");
-  const all = node => [node, ...node.children.flatMap(all)];
-  const button = text => all(root).find(node => node.tag === "button" && node.textContent === text);
-  const field = name => all(root).find(node => node.name === name);
-  const set = (name, value) => {
-    const node = field(name);
-    assert(node, `missing field ${name}`);
-    node.value = value;
-    node.listeners.input?.({ target: node });
-    node.listeners.change?.({ target: node });
-  };
-  assert.equal(button("确认发布").disabled, true);
-  assert.equal(button("复核标注").disabled, true);
-  assert.match(treeText(root), /制造标注说明（选填）/);
-
-  set("document_role", role);
-  set("document_code", "TR-101");
-  set("document_family_id", "TR-101");
-  set("business_revision", "A");
-  set("source_kind", "formal_document");
-  if (role === "instruction") {
-    set("scope_kind", "product_operation");
-    set("product_models", "MODEL-A");
-    set("operation_codes", "OP-20");
-  } else set("scope_kind", "company");
-  if (role === "instruction") set("review_note", "   ");
-  if (role === "reference") {
-    const preview = all(root).find(node => node.tag === "pre" && node.textContent === content);
-    assert(preview);
-    sandbox.window.getSelection = () => ({ anchorNode: preview, focusNode: preview, toString: () => excerpt });
-    button("引用原文").listeners.pointerdown();
-    sandbox.window.getSelection = () => null;
-  }
-  await button("引用原文").click();
-  await button("保存标注草稿").click();
-
-  assert.equal(writes.length, 1);
-  const draft = writes[0];
-  assert.equal(draft.state, "draft");
-  assert.equal(draft.review_note, "");
-  assert.equal(draft.metadata.document_role, role);
-  assert.equal(draft.metadata.scope_kind, role === "instruction" ? "product_operation" : "company");
-  if (role === "instruction") {
-    assert.deepEqual(draft.metadata.product_models, ["MODEL-A"]);
-    assert.deepEqual(draft.metadata.operation_codes, ["OP-20"]);
-  }
-  assert.equal(draft.metadata.source_anchors[0].quote, excerpt);
-  assert.equal(draft.metadata.source_anchors[0].chunk_id, chunk.id);
-  assert.equal(draft.metadata.source_anchors[0].chunk_content_hash, chunk.content_hash);
-  assert.equal(draft.metadata.source_anchors[0].vector_generation, chunk.vector_generation);
-  assert.equal(draft.metadata.source_anchors[0].quote_sha256, createHash("sha256").update(excerpt).digest("hex"));
-  assert.equal(dialog.open, true);
-  assert.equal(button("确认发布").disabled, true);
-
-  set("business_revision", "unsaved");
-  assert.equal(button("复核标注").disabled, true);
-  set("business_revision", "A");
-  assert.equal(button("复核标注").disabled, false);
-  await button("复核标注").click();
-  assert.equal(writes.length, 2);
-  assert.equal(writes[1].state, "reviewed");
-  assert.equal(writes[1].review_note, "");
-  assert.equal(writes[1].expected_revision, 1);
-  assert.deepEqual(writes[1].metadata, draft.metadata);
-  assert.equal(dialog.open, true);
-  assert.equal(button("确认发布").disabled, false);
-
-  await button("确认发布").click();
-  assert.deepEqual(writes[2], { expected_version: 2, expected_revision: 6, state: "published",
-    review_note: "", acknowledge_ocr: false });
-  assert.equal(dialog.open, false);
-});
-
-test("existing change notices cannot be overwritten by the basic document annotation form", async () => {
-  const { $, run, sandbox } = setup();
-  const doc = { id: "notice", file_name: "流程变更通知.txt", version: 2, status: "ready", mime_type: "text/plain",
-    content_hash: "d".repeat(64), quality: {}, manufacturing_review_required: true,
-    publication: { state: "draft", revision: 4 } };
-  const manufacturing = { revision: 2, state: "reviewed", document_version: 2, document_content_hash: doc.content_hash,
-    reviewed_by: "editor-1", reviewed_at: "2026-12-09T09:30:00+08:00", data_sha256: "f".repeat(64),
-    review_note: "已复核原切换规则", data: { document_role: "change_notice", rules: [{ rule_id: "existing-rule" }] } };
-  const requests = [];
-  sandbox.fetch = async (url, options = {}) => {
-    requests.push({ url, method: options.method || "GET" });
-    if (url.endsWith("/manufacturing-metadata")) return jsonResponse({ document: doc, manufacturing, revision: 2 });
-    return jsonResponse({ document: doc, items: [], next_after: null });
-  };
-  run('state.kb.permission = "editor"; state.kb.manufacturing_review_enabled = true');
-  await run('reviewDocument({ id: "notice", version: 2 })');
-  await new Promise(resolve => setImmediate(resolve));
-  const text = treeText($("document-review-content"));
-  assert.match(text, /制造适用性标注/);
-  assert.doesNotMatch(text, /保存标注草稿|复核标注/);
-  assert(requests.some(request => request.url.endsWith("/manufacturing-metadata")));
-  assert(requests.every(request => request.method === "GET"));
 });
 
 test("late document preview after scope switch cannot restore private text", async () => {
@@ -741,7 +370,7 @@ test("cross-KB citations render the server KB name safely", () => {
   assert.equal($("answer-area").children.at(-1).querySelector(".citation").textContent, "[资料1] 技术部<script> · 手册 · 条件 ↗");
 });
 
-test("answer metadata distinguishes document and business references, including empty and mixed answers", () => {
+test("answer metadata counts document references and ignores legacy business fields", () => {
   for (const [documents, business] of [[0, 0], [1, 0], [0, 2], [1, 2]]) {
     const { $, run, sandbox } = setup();
     sandbox.response = { answer: "结论", answerable: true,
@@ -749,10 +378,10 @@ test("answer metadata distinguishes document and business references, including 
       business_citations: Array.from({ length: business }, (_, i) => ({ citation_id: `业务${i + 1}`, field_name: "step_actual_started_at" })) };
     run('renderAnswer(message("assistant", ""), response, "request-1")');
     const rendered = $("answer-area").children.at(-1);
-    assert.equal(rendered.querySelector(".citation-list")?.children.length || 0, documents + business);
-    assert.equal(!!rendered.querySelector(".answer-evidence"), documents + business > 0);
-    assert.equal(rendered.querySelector(".answer-details").querySelector(".answer-meta").textContent, `文档引用 ${documents} 条 · 业务引用 ${business} 条 · 请求编号 request-1`);
-    assert.equal(rendered.querySelector(".answer-meta").textContent, `文档引用 ${documents} 条 · 业务引用 ${business} 条 · 请求编号 request-1`);
+    assert.equal(rendered.querySelector(".citation-list")?.children.length || 0, documents);
+    assert.equal(!!rendered.querySelector(".answer-evidence"), documents > 0);
+    assert.equal(rendered.querySelector(".answer-details").querySelector(".answer-meta").textContent, `文档引用 ${documents} 条 · 请求编号 request-1`);
+    assert.equal(rendered.querySelector(".answer-meta").textContent, `文档引用 ${documents} 条 · 请求编号 request-1`);
   }
 });
 
@@ -1069,187 +698,7 @@ test("late improvement dialog response after logout cannot restore private conte
   assert.equal($("verification-dialog").open,false);assert.equal($("verification-detail").children.length,0);
 });
 
-function manufacturingSetup() {
-  const h = setup(), original = h.sandbox.fetch, records = new Map(), saved = [];
-  for (const id of ["WO-017", "WO-018"]) records.set(id, { work_order_id: id, product_model: "HC-A17", operation_code: "OP-20",
-    actual_started_at: id === "WO-018" ? "2026-09-28" : "2026-10-26T08:10:00+08:00", actual_start_precision: id === "WO-018" ? "date" : "datetime",
-    route_revision: null, source_revision: "r1", source_system_id: "mock-mes-hc", payload_sha256: "fixture-hash-"+id, last_verified_at: "2026-10-31T08:00:00+08:00" });
-  const citation = id => ({ citation_id: "业务2", field_name: "product_model", value: "HC-A17", work_order_id: id,
-    source_system_id: "mock-mes-hc", source_record_id: "record-"+id, source_revision: "r1", payload_sha256: records.get(id).payload_sha256, last_verified_at: records.get(id).last_verified_at });
-  let sequence = 0;
-  const response = body => ({ answer: "本轮工单来源事实 <script>只作文本</script>", answerable: true, citations: [],
-    business_citations: [citation(body.work_order_id)], run_id: "mfg-run", work_order_context: records.get(body.work_order_id),
-    applicability: { state: "applicable", business_revision: "1.0", document_code: "HC-WI-A17-020", documents: [], evidence: [] } });
-  h.sandbox.fetch = async (url, options = {}) => {
-    if (!url.startsWith("/api/manufacturing") && !url.startsWith("/api/qa/runs/mfg-run")) return original(url, options);
-    const body = options.body ? JSON.parse(options.body) : null;
-    h.requests.push({ url, method: options.method || "GET", body });
-    if (url.startsWith("/api/manufacturing/work-orders/")) return jsonResponse(records.get(decodeURIComponent(url.split("/")[4])));
-    if (url.startsWith("/api/manufacturing/work-orders")) return jsonResponse({ items: [...records.values()], next_cursor: null });
-    if (url === "/api/manufacturing/qa") return jsonResponse(response(body));
-    if (url === "/api/manufacturing/conversations" && options.method === "POST") {
-      const item = { id: "mfg-"+(++sequence), title: body.work_order_id, binding: { work_order_id: body.work_order_id, source_revision: "r1" } };
-      saved.push(item); return jsonResponse(item);
-    }
-    if (url.startsWith("/api/manufacturing/conversations/")) return jsonResponse({ id: "history", binding: { work_order_id: "WO-018", source_revision: "r1" },
-      turns: [{ question: "之前的问题", result: response({ work_order_id: "WO-018" }), run_id: "mfg-run" }] });
-    if (url.startsWith("/api/manufacturing/conversations")) return jsonResponse({ items: saved });
-    return jsonResponse({ response: { business_citations: [citation("WO-018")] }, snapshot: {} });
-  };
-  h.run('state.mode = "manufacturing"; $("qa-mode").value = "manufacturing"; updateControls()');
-  return { ...h, records, citation };
-}
 function treeText(node) { return [node.textContent, ...node.children.map(treeText)].join(" "); }
-
-function executionSetup() {
-  const h = manufacturingSetup(), original = h.sandbox.fetch;
-  const operations = [{operation_id:"ROW-A",operation_code:"OP-20",status:"Completed"},{operation_id:"ROW-B",operation_code:"OP-30",status:"Pending"}];
-  function context(orderId, operationId, cardId) {
-    const base = {...h.records.get(orderId),source_revision:`r-${operationId||"wo"}-${cardId||"op"}`,payload_sha256:`hash-${operationId||"wo"}-${cardId||"op"}`};
-    if (operationId) base.execution = {operation_id:operationId,operation_status:"Pending",operation_actual_started_at:null,operation_start_precision:null,
-      job_card_id:cardId||null,job_card_actual_started_at:cardId==="CARD-A"?"2026-10-27T09:30:00+08:00":null,job_card_start_precision:cardId==="CARD-A"?"datetime":null,job_card_status:cardId?"Open":null};
-    return base;
-  }
-  h.sandbox.fetch = async (url, options={}) => {
-    const body = options.body ? JSON.parse(options.body) : null;
-    if (url === "/api/manufacturing/work-orders") { h.requests.push({url,method:"GET",body}); return jsonResponse({items:[...h.records.values()],next_cursor:null,selection_supported:true}); }
-    if (url.endsWith("/operations")) { h.requests.push({url,method:"GET",body}); return jsonResponse({items:operations}); }
-    if (url.includes("/job-cards")) { h.requests.push({url,method:"GET",body}); return jsonResponse({items:[{job_card_id:"CARD-A",status:"Open",actual_started_at:"2026-10-27T09:30:00+08:00"},{job_card_id:"CARD-A2",status:"Open",actual_started_at:null}],next_cursor:null}); }
-    if (url.includes("/context")) { h.requests.push({url,method:"GET",body}); const query=new URLSearchParams(url.split("?")[1]||""); return jsonResponse(context(decodeURIComponent(url.split("/")[4]),query.get("operation_id"),query.get("job_card_id"))); }
-    if (url === "/api/manufacturing/qa") { h.requests.push({url,method:"POST",body}); return jsonResponse({answer:"当前选择的来源事实",answerable:true,citations:[],business_citations:[],run_id:"execution-run",work_order_context:context(body.work_order_id,body.operation_id,body.job_card_id)}); }
-    if (url === "/api/manufacturing/conversations" && options.method === "POST") { const response=await original(url,options); const data=await response.json(); return jsonResponse({...data,binding:{...data.binding,operation_id:body.operation_id,job_card_id:body.job_card_id}}); }
-    if (url.startsWith("/api/manufacturing/conversations/selected-history")) { h.requests.push({url,method:"GET",body}); return jsonResponse({id:"selected-history",binding:{work_order_id:"WO-018",source_revision:"r-ROW-A-CARD-A",operation_id:"ROW-A",job_card_id:"CARD-A"},turns:[{question:"之前的问题",result:{answer:"历史答案",answerable:true,citations:[],work_order_context:context("WO-018","ROW-A","CARD-A")}}]}); }
-    return original(url,options);
-  };
-  return {...h,context};
-}
-
-test("ERP selection: explicit operation/card flow preserves all three start scopes and sends only selectors", async () => {
-  const {$,run,ask,requests}=executionSetup(); await run("refreshManufacturingOrders()"); await run('selectManufacturingOrder("WO-018")');
-  await run('selectManufacturingOperation("ROW-A")'); await run('selectManufacturingJobCard("CARD-A")');
-  const text=treeText($("manufacturing-context"));
-  assert.match(text,/工单实际开工（选版依据）/); assert.match(text,/2026-09-28/); assert.match(text,/工序实际开工：未知/); assert.match(text,/2026-10-27/);
-  await ask("所选作业卡实际开工时间是什么？");
-  const body=requests.find(row=>row.url==="/api/manufacturing/qa").body;
-  assert.equal(body.operation_id,"ROW-A"); assert.equal(body.job_card_id,"CARD-A"); assert(!("actual_started_at" in body));
-  assert.equal(requests.find(row=>row.method==="POST"&&row.url==="/api/manufacturing/conversations").body.job_card_id,"CARD-A");
-});
-
-test("ERP selection: card or operation changes clear conversation binding and child selection", async () => {
-  const {run,ask,requests}=executionSetup(); await run("refreshManufacturingOrders()"); await run('selectManufacturingOrder("WO-018")');
-  await run('selectManufacturingOperation("ROW-A")'); await run('selectManufacturingJobCard("CARD-A")'); await ask("型号？");
-  await run('selectManufacturingJobCard("CARD-A2")'); assert.equal(run("state.conversationId"),null); await ask("型号？");
-  assert.equal(requests.filter(row=>row.method==="POST"&&row.url==="/api/manufacturing/conversations").length,2);
-  await run('selectManufacturingOperation("ROW-B")'); assert.equal(run("state.manufacturing.jobCardId"),null); assert.equal(run("state.conversationId"),null);
-  assert.equal(run("state.manufacturing.context.execution.operation_id"),"ROW-B");
-});
-
-test("ERP selection: late card context cannot replace a newer card selection", async () => {
-  const {run,sandbox}=executionSetup(); await run("refreshManufacturingOrders()"); await run('selectManufacturingOrder("WO-018")'); await run('selectManufacturingOperation("ROW-A")');
-  const original=sandbox.fetch; let finish,begin; const started=new Promise(resolve=>{begin=resolve;});
-  sandbox.fetch=async(url,options)=>{if(url.includes("job_card_id=CARD-A")&&!url.includes("CARD-A2")){begin();return new Promise(resolve=>{finish=()=>original(url,options).then(resolve);});}return original(url,options);};
-  const pending=run('selectManufacturingJobCard("CARD-A")'); await started; await run('selectManufacturingJobCard("CARD-A2")'); finish(); await pending;
-  assert.equal(run("state.manufacturing.context.execution.job_card_id"),"CARD-A2");
-});
-
-test("ERP selection: history and new-conversation refresh retain the explicit selection", async () => {
-  const {run,ask,requests}=executionSetup(); await run("refreshManufacturingOrders()"); await run('restoreConversation("selected-history")');
-  assert.equal(run("state.manufacturing.operationId"),"ROW-A"); assert.equal(run("state.manufacturing.jobCardId"),"CARD-A");
-  await ask("型号？"); assert.equal(requests.find(row=>row.url==="/api/manufacturing/qa").body.job_card_id,"CARD-A");
-  await run("loadManufacturingSelection(true,true)"); assert.equal(run("state.manufacturing.context.execution.job_card_id"),"CARD-A"); assert.equal(run("state.conversationId"),null);
-});
-
-test("ERP selection: current business citation rechecks the same card and nested source field", async () => {
-  const {$,run,context}=executionSetup(); await run("refreshManufacturingOrders()"); await run('selectManufacturingOrder("WO-018")');
-  const source=context("WO-018","ROW-A","CARD-A");
-  const citation={citation_id:"业务22",field_name:"job_card_actual_started_at",work_order_id:"WO-018",operation_id:"ROW-A",job_card_id:"CARD-A",source_revision:source.source_revision,payload_sha256:source.payload_sha256,source_system_id:"erpnext-hc",source_record_id:"CARD-A"};
-  await run(`previewBusinessCitation(${JSON.stringify(citation)})`);
-  assert.match($("citation-content").textContent,/2026-10-27/);
-});
-
-test("M3 U01: work-order list and read-only source card preserve precision, revision and unknown route", async () => {
-  const { $, run } = manufacturingSetup();
-  await run("refreshManufacturingOrders()");
-  assert.equal($("manufacturing-order").children.length, 3);
-  await run('selectManufacturingOrder("WO-018")');
-  const text = treeText($("manufacturing-context"));
-  assert.match(text, /2026-09-28/); assert.match(text, /date/); assert.match(text, /路线修订：未知/); assert.match(text, /r1/);
-  assert.equal($("user-work-conditions").hidden, true); assert.equal($("manufacturing-context").children.some(n => n.tag === "input"), false);
-});
-
-test("M3 U02/U03: same order reuses binding, changed order creates a new conversation without client facts", async () => {
-  const { $, run, ask, requests } = manufacturingSetup();
-  await run('selectManufacturingOrder("WO-018")'); $("work-model").value = "UNTRUSTED-OVERRIDE";
-  await ask("型号是什么？"); await ask("那工序呢？");
-  let calls = requests.filter(row => row.url === "/api/manufacturing/qa");
-  assert.equal(calls[0].body.conversation_id, calls[1].body.conversation_id);
-  assert.equal(calls[0].body.work_order_id, "WO-018"); assert.equal(calls[0].body.expected_source_revision, "r1");
-  assert(!JSON.stringify(calls[0].body).includes("UNTRUSTED"));
-  await run('selectManufacturingOrder("WO-017")'); await ask("首件要求？");
-  calls = requests.filter(row => row.url === "/api/manufacturing/qa");
-  assert.notEqual(calls[0].body.conversation_id, calls[2].body.conversation_id); assert.equal(calls[2].body.work_order_id, "WO-017");
-});
-
-test("M3 U04: source change clears pending answer, source card and conversation binding", async () => {
-  const { $, run, ask, sandbox } = manufacturingSetup(); await run('selectManufacturingOrder("WO-018")');
-  const original = sandbox.fetch;
-  sandbox.fetch = async (url, options) => url === "/api/manufacturing/qa" ? jsonResponse({ detail: { error_code: "mes_context_changed", message: "工单已变化，请重新查询。" } }, 409) : original(url, options);
-  await ask("型号是什么？");
-  assert.equal(run("state.conversationId"), null); assert.equal(run("state.manufacturing.context"), null);
-  assert(!treeText($("manufacturing-context")).includes("2026-09-28")); assert.match(treeText($("answer-area")), /重新查询/);
-});
-
-test("M3 U05: changing to ordinary mode clears the manufacturing binding and never calls MES for ordinary QA", async () => {
-  const { $, run, ask, requests } = manufacturingSetup(); await run('selectManufacturingOrder("WO-018")'); await ask("型号？");
-  const before = requests.filter(row => row.url.startsWith("/api/manufacturing/work-orders")).length;
-  await $("qa-mode").listeners.change({ target: { value: "knowledge" } });
-  assert.equal(run("state.conversationId"), null); assert.equal(run("state.manufacturing.context"), null);
-  await ask("普通制度问题");
-  assert.equal(requests.filter(row => row.url.startsWith("/api/manufacturing/work-orders")).length, before);
-  assert.equal(requests.at(-1).url.includes("/api/manufacturing"), false);
-});
-
-test("M3 U06: late manufacturing answer after order switch cannot refill old facts or unlock a newer request", async () => {
-  const { $, run, ask, sandbox } = manufacturingSetup(); await run('selectManufacturingOrder("WO-018")');
-  const original = sandbox.fetch; let finish, begin;
-  const started = new Promise(resolve => { begin = resolve; });
-  sandbox.fetch = async (url, options) => { if (url === "/api/manufacturing/qa") { begin(); return new Promise(resolve => { finish = resolve; }); } return original(url, options); };
-  const pending = ask("旧工单问题"); await started; await run('selectManufacturingOrder("WO-017")');
-  finish(jsonResponse({ answer: "OLD-PRIVATE-ANSWER", work_order_context: { work_order_id: "WO-018" } })); await pending;
-  assert.equal(run("state.manufacturing.context.work_order_id"), "WO-017"); assert(!treeText($("answer-area")).includes("OLD-PRIVATE"));
-});
-
-test("M3 U06: late source context after logout cannot restore the old card", async () => {
-  const { $, run, sandbox } = manufacturingSetup(); let finish, begin;
-  const started = new Promise(resolve => { begin = resolve; });
-  sandbox.fetch = async () => { begin(); return new Promise(resolve => { finish = resolve; }); };
-  const pending = run('selectManufacturingOrder("WO-018")'); await started;
-  run('state.auth.authenticated = false; resetWorkspace()'); finish(jsonResponse({ work_order_id: "PRIVATE-OLD-ORDER" })); await pending;
-  assert.equal(run("state.manufacturing.context"), null); assert(!treeText($("manufacturing-context")).includes("PRIVATE-OLD"));
-});
-
-test("M3 U07: business reference is reauthorized and shows field, source revision and time without a PDF page", async () => {
-  const { $, run, citation } = manufacturingSetup();
-  run('globalThis.testCitation = '+JSON.stringify(citation("WO-018")));
-  await run('previewBusinessCitation(testCitation, "mfg-run")');
-  assert.match($("citation-title").textContent, /product_model/); assert.match($("citation-meta").textContent, /r1/);
-  assert.match($("citation-meta").textContent, /2026-10-31/); assert.equal($("citation-content").textContent, '"HC-A17"');
-  assert(!$("citation-meta").textContent.includes("物理页"));
-});
-
-test("M3 U08: denied history clears previous order and late business preview after scope change stays closed", async () => {
-  const { $, run, sandbox, citation } = manufacturingSetup(); await run('selectManufacturingOrder("WO-018")');
-  sandbox.fetch = async () => jsonResponse({ detail: { message: "当前不可访问" } }, 404);
-  await run('restoreConversation("denied")'); assert.equal(run("state.manufacturing.context"), null);
-  assert(!treeText($("manufacturing-context")).includes("2026-09-28"));
-  run('globalThis.testCitation = '+JSON.stringify(citation("WO-018"))); let finish, begin;
-  const started = new Promise(resolve => { begin = resolve; });
-  sandbox.fetch = async () => { begin(); return new Promise(resolve => { finish = resolve; }); };
-  const pending = run('previewBusinessCitation(testCitation, "mfg-run")'); await started;
-  run('state.revision += 1; clearConversation()'); finish(jsonResponse({ response: { business_citations: [{ ...citation("WO-018"), value: "LATE-PRIVATE-VALUE" }] } })); await pending;
-  assert.equal($("citation-dialog").open, false); assert.equal($("citation-content").textContent, "");
-});
-
 
 test("zero-call evaluation sends hard zero budgets and resets consent on mode changes", async () => {
   const { $, run, sandbox } = setup(); admin(run); let submitted;
@@ -1294,9 +743,9 @@ test("failed document reads stop loading and expose local recovery without erasi
   assert.equal(h.$('document-status').hidden, true);
 });
 
-test("failed QA keeps the original editable question and does not duplicate conditions on manual resubmission", async () => {
+test("failed QA keeps the original editable question and resends the same question on manual retry", async () => {
   const h = setup(); let attempts = 0; const submitted = [];
-  h.run('state.conversationId = "c1";'); h.$('work-model').value = 'HC-A17';
+  h.run('state.conversationId = "c1";');
   h.sandbox.fetch = async (url, options = {}) => {
     if (url === '/api/qa') {
       attempts++; submitted.push(JSON.parse(options.body).question);
@@ -1381,23 +830,12 @@ test("answer completion cancels the wait notice before a slow conversation list 
   release(); await pending;
 });
 
-test("guidance identity uses the canonical context operation and keeps missing source fields unknown", () => {
-  const h = setup();
-  h.run('renderGuidanceHero({work_order_id:"order1",product_model:"HC-A17",operation_code:"OP-30",execution:{operation_id:"op1"}},true)');
-  assert.equal(h.$('guidance-hero-model').textContent, 'HC-A17');
-  assert.equal(h.$('guidance-hero-level').textContent, '历史快照 · 工序级');
-  assert.equal(h.$('guidance-hero-order').textContent, 'order1 · OP-30');
-  h.run('renderGuidanceHero({work_order_id:"order1",product_model:"HC-A17",operation_code:null,execution:{operation_id:"op1"}})');
-  assert.equal(h.$('guidance-hero-order').textContent, 'order1 · 工序未提供');
-  h.run('renderGuidanceHero({work_order_id:"order1",product_model:"<script>unsafe</script>",execution:{operation_code:"OP-30",job_card_id:"card1"}})');
-  assert.equal(h.$('guidance-hero-model').textContent, '<script>unsafe</script>');
-  assert.equal(h.$('guidance-hero-level').textContent, '作业卡级');
-});
 
-test("source invalidation clears the additional guidance identity together with the bound business fields", () => {
-  const h = setup();
-  h.run('state.mode="manufacturing"; renderGuidanceHero({work_order_id:"PRIVATE-ORDER",product_model:"PRIVATE-MODEL"}); invalidateManufacturingView("权限已变化")');
-  assert.equal(h.$('guidance-hero-model').textContent, '请选择作业对象');
-  assert.equal(h.$('guidance-hero-level').textContent, '尚未选择');
-  assert(!h.$('guidance-hero-order').textContent.includes('PRIVATE'));
+test("retired workflows are absent from the generic workbench", () => {
+  const markup = fs.readFileSync(path.join(__dirname, "../backend/app/static/index.html"), "utf8");
+  for (const tab of ["qa", "documents", "quality"]) {
+    assert.match(markup, new RegExp('<button class="nav-item[^"]*" data-tab="' + tab + '"'));
+  }
+  assert.match(markup, /id="quality-nav"/);
+  assert.doesNotMatch(markup, /data-tab="guidance"|id="manufacturing-panel"|id="openmes-execution"/);
 });

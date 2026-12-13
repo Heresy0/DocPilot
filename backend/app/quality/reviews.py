@@ -149,12 +149,11 @@ class ReviewStore:
         if payload.sample_status == "approved" and run.snapshot_status != "captured":
             raise ReviewConflict("快照不完整或未采集，不能批准回归样本。")
         evidence = self.resolve_evidence(run, payload.evidence, require_current=payload.sample_status == "approved")
-        from .manufacturing import is_manufacturing, resolve_business_evidence, current_binding, approval_evidence
+        from .manufacturing import is_manufacturing, resolve_business_evidence
         business = resolve_business_evidence(self, run, payload.business_evidence)
         values = payload.model_dump(exclude={"expected_revision", "evidence", "business_evidence"})
         if is_manufacturing(self, run) and payload.sample_status == "approved":
-            approval_evidence(run, payload, evidence, business)
-            values.update(current_binding(self, run, verify_record=True))
+            raise ReviewConflict("制造业来源已下线，历史记录仅供查阅，无法批准为新样本。")
         values["business_evidence"] = business
         values.update(evidence=evidence, feedback_snapshot=feedback_snapshot(feedback), corpus_sha256=self.corpus_binding(run))
         case.revision += 1
@@ -177,12 +176,9 @@ class ReviewStore:
         revision = self.revision(case)
         if revision is None or revision.payload_json.get("corpus_sha256") != self.corpus_binding(run):
             return False, "corpus_changed"
-        from .manufacturing import is_manufacturing, current_binding
+        from .manufacturing import is_manufacturing
         if is_manufacturing(self, run):
-            try:
-                current_binding(self, run, previous=revision.payload_json)
-            except ReviewConflict:
-                return False, "business_source_changed"
+            return False, "business_source_changed"
         return True, None
 
     def case_data(self, case, run, feedback):

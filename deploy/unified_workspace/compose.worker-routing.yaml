@@ -1,4 +1,4 @@
-# Load last, after the base template and any shared-manufacturing overlay.
+# Load last, after the base template.
 x-routed-worker: &routed-worker
   image: ${UNIFIED_ROUTED_WORKER_IMAGE:-enterprise-knowledge-worker:routed-local}
   env_file: !override
@@ -18,42 +18,6 @@ x-route-manifests:
     target: /app/config/worker-routes/knowledge-worker-db.url
     read_only: true
     bind: {create_host_path: false}
-  erp_db: &erp_db
-    type: bind
-    source: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/erp-worker-db.url
-    target: /app/config/worker-routes/erp-worker-db.url
-    read_only: true
-    bind: {create_host_path: false}
-  mes_db: &mes_db
-    type: bind
-    source: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/mes-worker-db.url
-    target: /app/config/worker-routes/mes-worker-db.url
-    read_only: true
-    bind: {create_host_path: false}
-  erp_sources: &erp_sources
-    type: bind
-    source: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/erp-sources.json
-    target: /app/config/worker-routes/erp-sources.json
-    read_only: true
-    bind: {create_host_path: false}
-  erp_registry: &erp_registry
-    type: bind
-    source: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/erp-evaluation-registry.json
-    target: /app/config/worker-routes/erp-evaluation-registry.json
-    read_only: true
-    bind: {create_host_path: false}
-  mes_sources: &mes_sources
-    type: bind
-    source: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/mes-sources.json
-    target: /app/config/worker-routes/mes-sources.json
-    read_only: true
-    bind: {create_host_path: false}
-  mes_registry: &mes_registry
-    type: bind
-    source: ${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/mes-evaluation-registry.json
-    target: /app/config/worker-routes/mes-evaluation-registry.json
-    read_only: true
-    bind: {create_host_path: false}
 
 services:
   index_worker:
@@ -67,23 +31,11 @@ services:
       VECTOR_SYNC_DELETE_ENABLED: "true"
     volumes: !override
       - knowledge_documents:/app/worker-documents/knowledge
-      - erp_documents:/app/worker-documents/erp
-      - mes_documents:/app/worker-documents/mes
       - *routes
       - *knowledge_db
-      - *erp_db
-      - *mes_db
-      - *erp_sources
-      - *erp_registry
-      - *mes_sources
-      - *mes_registry
     secrets: !override
       - knowledge_api_token
       - knowledge_worker_token
-      - erp_api_token
-      - erp_worker_token
-      - mes_api_token
-      - mes_worker_token
 
   quality_worker:
     <<: *routed-worker
@@ -94,20 +46,10 @@ services:
       MILVUS_WORKER_TOKEN_FILE: ""
     volumes: !override
       - knowledge_documents:/app/worker-documents/knowledge:ro
-      - erp_documents:/app/worker-documents/erp:ro
-      - mes_documents:/app/worker-documents/mes:ro
       - *routes
       - *knowledge_db
-      - *erp_db
-      - *mes_db
-      - *erp_sources
-      - *erp_registry
-      - *mes_sources
-      - *mes_registry
     secrets: !override
       - knowledge_api_token
-      - erp_api_token
-      - mes_api_token
 
   vector_sync_worker:
     profiles: !override [workers]
@@ -120,17 +62,5 @@ services:
     volumes: !override
       - *routes
       - *knowledge_db
-      - *erp_db
-      - *mes_db
     secrets: !override
       - knowledge_worker_token
-      - erp_worker_token
-      - mes_worker_token
-
-  erp_shared_index_worker: !reset null
-
-secrets:
-  erp_worker_token:
-    file: "${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/erp-worker.token"
-  mes_worker_token:
-    file: "${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/mes-worker.token"

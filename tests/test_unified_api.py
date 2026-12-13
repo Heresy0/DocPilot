@@ -61,7 +61,7 @@ def test_unified_api_routes_to_each_workspaces_database_and_keeps_paths(tmp_path
             assert client.get(f'{path}/').status_code == 200
             config = client.get(f'{path}/ui/config').json()
             assert config['base_path'] == path
-            assert [item['path'] for item in config['workspaces']] == ['/', '/erp/', '/mes/']
+            assert config['workspaces'] == []
             bases = client.get(f'{path}/api/knowledge-bases', headers=same_account)
             assert bases.status_code == 200
             assert [item['name'] for item in bases.json()['items']] == [name]

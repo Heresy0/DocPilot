@@ -1,33 +1,13 @@
 """A typed vector outage stops primary retrieval, but not safe optional fallback."""
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import select
 
-from test_document_upload_api import api_context
-from test_manufacturing_m3_api import harness, ask
 from test_evidence_coordinator import setup as agent_setup, collect
 from test_evidence_feedback import setup as feedback_setup, execute as feedback, outcome
-from backend.app.db.quality_models import QARun
 from backend.app.knowledge.retrieval.milvus_store import VectorStoreUnavailable
 from backend.app.manufacturing.scope import ManufacturingScopeChanged
 from backend.app.security.authorization import AuthorizationDenied
 
 PRIVATE = "synthetic-vector-private-response"
-
-
-def test_http_primary_vector_outage_is_safe_503_without_model_or_success(harness, monkeypatch, caplog):
-    h = harness
-    def unavailable(*a, **kw):
-        raise VectorStoreUnavailable(PRIVATE)
-    monkeypatch.setattr(h.answer._retrieval_service._vector_store, "search", unavailable)
-    with TestClient(h.c.app) as client:
-        response = ask(client, h, question="首件要求是什么？")
-    assert response.status_code == 503, response.text
-    assert response.json()["detail"]["error_code"] == "manufacturing_retrieval_unavailable"
-    assert response.headers["x-request-id"] == response.json()["detail"]["request_id"]
-    assert PRIVATE not in response.text + caplog.text and not h.generation.calls
-    with h.c.session_factory() as session:
-        assert session.scalars(select(QARun)).all() == []
 
 
 @pytest.mark.parametrize("change", [None, "revoke", "source"])

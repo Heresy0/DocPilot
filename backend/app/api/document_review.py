@@ -26,7 +26,7 @@ from ..security.authorization import AuthorizationDenied, AuthorizationService
 from ..security.dependencies import get_current_principal
 from ..security.principal import Principal
 from ..security.retrieval_scope import RetrievalScope
-from ..manufacturing.metadata import (MetadataInput, ManufacturingReview, current_review, validate_anchors)
+from ..manufacturing.metadata import current_review, validate_anchors
 from .shared_manufacturing_library import refresh_shared_library
 
 router = APIRouter(prefix="/api/knowledge-bases", tags=["document-review"])
@@ -64,12 +64,6 @@ def manufacturing_review_enabled(request: Request, knowledge_base_id: UUID) -> b
         knowledge_base_id in getattr(settings, "manufacturing_publisher_kb_ids", ())
         and shared_library_for(request, knowledge_base_id) is None
     )
-
-
-def require_manufacturing_review_enabled(request: Request, knowledge_base_id: UUID) -> None:
-    require_writable_documents(request, knowledge_base_id)
-    if not manufacturing_review_enabled(request, knowledge_base_id):
-        raise HTTPException(403, "仅制造共享库发布端可维护制造标注。")
 
 
 def authorized_document(session, principal, kb, identifier, *, permission="editor", lock=False, request=None):
@@ -172,59 +166,6 @@ def update_publication(knowledge_base_id: UUID, document_id: UUID, payload: Publ
         details={"document_version": doc.version, "reason": payload.state})
     session.commit()
     return summary(doc)
-
-
-@router.get("/{knowledge_base_id}/documents/{document_id}/manufacturing-metadata")
-def inspect_manufacturing_metadata(knowledge_base_id: UUID, document_id: UUID, request: Request, response: Response,
-        principal: Principal = Depends(get_current_principal), session: Session = Depends(get_database_session)):
-    response.headers["Cache-Control"] = "no-store"
-    require_manufacturing_review_enabled(request, knowledge_base_id)
-    doc = authorized_document(session, principal, knowledge_base_id, document_id, request=request)
-    raw = (doc.metadata_json or {}).get("manufacturing")
-    return dict(document=summary(doc), manufacturing=raw,
-                revision=raw.get("revision", 0) if isinstance(raw, dict) else 0)
-
-
-@router.put("/{knowledge_base_id}/documents/{document_id}/manufacturing-metadata")
-def update_manufacturing_metadata(knowledge_base_id: UUID, document_id: UUID, payload: MetadataInput,
-        request: Request, response: Response, principal: Principal = Depends(get_current_principal),
-        session: Session = Depends(get_database_session)):
-    response.headers["Cache-Control"] = "no-store"
-    require_manufacturing_review_enabled(request, knowledge_base_id)
-    session.scalar(select(Tenant).where(Tenant.id == principal.tenant_id).with_for_update())
-    doc = authorized_document(session, principal, knowledge_base_id, document_id, lock=True)
-    raw = (doc.metadata_json or {}).get("manufacturing")
-    revision = raw.get("revision", 0) if isinstance(raw, dict) else 0
-    if doc.version != payload.expected_document_version or revision != payload.expected_revision:
-        raise HTTPException(409, "文档或制造标注已变化，请重新加载。")
-    if payload.state == "reviewed":
-        try:
-            previous = ManufacturingReview.model_validate(raw)
-        except ValueError:
-            raise HTTPException(409, "请先保存制造标注草稿，再复核。") from None
-        if (previous.state != "draft" or previous.data != payload.metadata
-                or previous.document_version != doc.version or previous.document_content_hash != doc.content_hash):
-            raise HTTPException(409, "请先保存当前版本的标注草稿，再逐项复核。")
-        if doc.status != "ready" or not (doc.metadata_json or {}).get("chunk_count"):
-            raise HTTPException(409, "仅可复核索引完成且有正文的文档。")
-    try:
-        validate_anchors(session, doc, payload.metadata)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from None
-    review = ManufacturingReview(revision=revision + 1, state=payload.state, data=payload.metadata,
-        data_sha256=payload.metadata.payload_digest, document_version=doc.version,
-        document_content_hash=doc.content_hash, review_note=payload.review_note,
-        reviewed_by=principal.user_id if payload.state == "reviewed" else None,
-        reviewed_at=datetime.now(timezone.utc) if payload.state == "reviewed" else None)
-    doc.metadata_json = {**dict(doc.metadata_json or {}), "manufacturing": review.model_dump(mode="json")}
-    require_review(doc)
-    AuditService(session).add(tenant_id=principal.tenant_id, actor_user_id=principal.user_id,
-        knowledge_base_id=knowledge_base_id, action="document.manufacturing_metadata_changed", resource_type="document",
-        resource_id=doc.id, outcome="success", request_id=getattr(request.state, "request_id", None),
-        details={"document_version": doc.version, "manufacturing_revision": review.revision,
-                 "review_state": review.state, "manufacturing_digest": review.data_sha256})
-    session.commit()
-    return dict(document=summary(doc), manufacturing=review.model_dump(mode="json"), revision=review.revision)
 
 
 @router.get("/{knowledge_base_id}/documents/{document_id}/source")

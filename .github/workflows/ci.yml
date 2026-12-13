@@ -157,14 +157,6 @@ jobs:
       - name: Build alert webhook Docker image
         run: docker build --tag enterprise-alert-webhook-go:${{ github.sha }} .
 
-      - name: Run ERPNext adapter Go tests
-        working-directory: services/erpnext_adapter_go
-        run: go test -race ./...
-
-      - name: Build ERPNext adapter Docker image
-        working-directory: services/erpnext_adapter_go
-        run: docker build --tag enterprise-erpnext-adapter-go:${{ github.sha }} .
-
       - name: Test vector sync Go worker
         working-directory: services/vector_sync_worker_go
         run: |

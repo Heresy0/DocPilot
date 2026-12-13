@@ -12,36 +12,6 @@
       "milvus_worker_token_file": "/run/secrets/knowledge_worker_token",
       "document_storage_dir": "/app/worker-documents/knowledge",
       "source_document_storage_dir": "/app/data/documents"
-    },
-    {
-      "name": "erp",
-      "database_url_file": "erp-worker-db.url",
-      "scopes": [
-        {"tenant_id": "22222222-2222-4222-8222-222222222221", "knowledge_base_id": "22222222-2222-4222-8222-222222222222"}
-      ],
-      "milvus_uri": "http://milvus:19530",
-      "milvus_collection": "erp_example",
-      "milvus_token_file": "/run/secrets/erp_api_token",
-      "milvus_worker_token_file": "/run/secrets/erp_worker_token",
-      "document_storage_dir": "/app/worker-documents/erp",
-      "source_document_storage_dir": "/app/data/documents",
-      "manufacturing_sources_file": "/app/config/worker-routes/erp-sources.json",
-      "manufacturing_evaluation_registry": "/app/config/worker-routes/erp-evaluation-registry.json"
-    },
-    {
-      "name": "mes",
-      "database_url_file": "mes-worker-db.url",
-      "scopes": [
-        {"tenant_id": "33333333-3333-4333-8333-333333333331", "knowledge_base_id": "33333333-3333-4333-8333-333333333332"}
-      ],
-      "milvus_uri": "http://milvus:19530",
-      "milvus_collection": "mes_example",
-      "milvus_token_file": "/run/secrets/mes_api_token",
-      "milvus_worker_token_file": "/run/secrets/mes_worker_token",
-      "document_storage_dir": "/app/worker-documents/mes",
-      "source_document_storage_dir": "/app/data/documents",
-      "manufacturing_sources_file": "/app/config/worker-routes/mes-sources.json",
-      "manufacturing_evaluation_registry": "/app/config/worker-routes/mes-evaluation-registry.json"
     }
   ]
 }

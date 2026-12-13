@@ -143,24 +143,11 @@ def test_workspace_factory_uses_injected_settings_and_can_leave_logging_to_paren
     asyncio.run(check())
 
 
-def test_evaluation_source_reloads_credentials_from_its_workspace(application_environment, monkeypatch, tmp_path):
-    from backend.app.manufacturing.evaluation_sources import EvaluationSources
-
-    tenant = uuid4()
-    source = {"tenant_id": str(tenant), "source_system_id": "erp", "base_url": "http://localhost:8080",
-              "allowed_plants": ["plant-a"], "token_env": "TEST_SOURCE_TOKEN"}
-    sources_path = tmp_path / "sources.json"
-    sources_path.write_text(json.dumps({"schema_version": "mes-sources-v1", "sources": [source]}), encoding="utf-8")
-    registry_path = tmp_path / "registry.json"
-    registry_path.write_text(json.dumps({"schema_version": "manufacturing-evaluation-registry-v1", "active": [{
-        "tenant_id": str(tenant), "source_system_id": "erp", "fixture_version": "release-a", "fixture_sha256": "a" * 64,
-    }]}), encoding="utf-8")
-    monkeypatch.setenv("TEST_SOURCE_TOKEN", "another-workspace-token-" * 2)
-    settings = Settings(environ={**application_environment, "MANUFACTURING_SOURCES_FILE": str(sources_path),
-                                 "MANUFACTURING_EVALUATION_REGISTRY": str(registry_path), "TEST_SOURCE_TOKEN": "erp-token-" * 4})
-
-    config, _ = EvaluationSources(settings).registered(tenant)
-    assert config.token.get_secret_value() == "erp-token-" * 4
+def test_retired_connectors_do_not_read_credentials(application_environment):
+    settings = Settings(environ={**application_environment, "MANUFACTURING_SOURCES_FILE": "unused",
+                                 "MANUFACTURING_EVALUATION_REGISTRY": "unused"})
+    assert not hasattr(settings, "manufacturing_sources_file")
+    assert not hasattr(settings, "manufacturing_evaluation_registry")
 
 
 def test_qa_snapshots_can_be_disabled_and_reject_invalid_configuration(application_environment, monkeypatch):

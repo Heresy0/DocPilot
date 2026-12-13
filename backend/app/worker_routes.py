@@ -147,8 +147,6 @@ def _route_settings(base, values, config_dir, access, resource, database_url):
     if not source.is_absolute():
         raise _InvalidRoute("source_document_storage_dir 必须是 API 的绝对原件路径")
     settings.source_document_storage_dir = source
-    for key in ("manufacturing_sources_file", "manufacturing_evaluation_registry"):
-        setattr(settings, key, _path(values, key, config_dir) if key in values else None)
     return settings
 
 
@@ -166,7 +164,7 @@ def load_worker_routes(settings, *, milvus_access="read", require_database_url_f
 
     permitted_keys = {
         "name", "scopes", "quality_scopes", "milvus_uri", "milvus_collection", "milvus_token_file", "milvus_worker_token_file",
-        "document_storage_dir", "source_document_storage_dir", "manufacturing_sources_file", "manufacturing_evaluation_registry",
+        "document_storage_dir", "source_document_storage_dir",
         "database_url_file", "index_enabled",
     }
     routes, names, owned_resources, owned_queues = [], set(), set(), {}

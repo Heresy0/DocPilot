@@ -44,13 +44,9 @@ def test_config_only_exposes_public_browser_settings(client):
     assert "must-not-be-exposed" not in response.text
 
 
-def test_workspace_navigation_is_deployment_selected(client):
+def test_legacy_navigation_does_not_advertise_retired_workspaces(client):
     client.app.state.settings.unified_workspace_navigation = True
-    assert client.get('/ui/config').json()['workspaces'] == [
-        {'label': '通用知识', 'path': '/'},
-        {'label': 'ERP工作区', 'path': '/erp/'},
-        {'label': 'MES工作区', 'path': '/mes/'},
-    ]
+    assert client.get('/ui/config').json()['workspaces'] == []
 
 
 @pytest.mark.parametrize('prefix', ['/erp', '/mes'])
@@ -63,7 +59,7 @@ def test_workspace_config_keeps_the_server_root_path(client, prefix):
 
 
 @pytest.mark.parametrize("asset", [
-    "app.js", "auth.js", "quality.js", "verification.js", "manufacturing-document-review.js",
+    "app.js", "auth.js", "quality.js", "verification.js",
     "styles.css", "noto-sans-sc-variable.woff2", "FONT-OFL.txt",
 ])
 def test_browser_assets_are_served(client, asset):
@@ -82,3 +78,7 @@ def test_invalid_issuer_does_not_enter_security_header(client):
     client.app.state.settings.oidc_issuer = "http://bad';script-src/realm"
     assert client.get("/").status_code == 503
     assert client.get("/ui/config").status_code == 503
+
+@pytest.mark.parametrize("asset", ["openmes.js", "manufacturing-document-review.js"])
+def test_retired_assets_are_not_served(client, asset):
+    assert client.get(f"/ui/assets/{asset}").status_code == 404

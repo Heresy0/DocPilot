@@ -4,7 +4,6 @@ from backend.app.evaluation.metrics import evidence_metrics as original_metrics
 from backend.app.evaluation.retrieval_metrics import evidence_metrics, summarize_stages
 from backend.app.evaluation.reporting import compare_baseline
 from scripts.evaluate_answers import summarize_trace_timings
-from scripts import run_manufacturing_http_acceptance as http_runner
 
 
 def evidence(text):
@@ -49,20 +48,6 @@ def test_legacy_metrics_and_negative_case_semantics_are_preserved():
     assert summary['vector']['at_k']['8']['evidence_recall'] is None
 
 
-def test_http_timer_stops_before_snapshot_collection(monkeypatch):
-    clock = [10.0]
-    monkeypatch.setattr(http_runner, 'perf_counter', lambda: clock[0])
-    response = object()
-    class Client:
-        def post(self, url, *, json, timeout):
-            assert url == 'http://127.0.0.1:8001/api/qa' and timeout == 180
-            clock[0] += .25
-            return response
-    actual, latency = http_runner.timed_qa_request(Client(), 'http://127.0.0.1:8001', {'question': '问题'})
-    clock[0] += 50
-    assert actual is response and latency == 250
-
-
 def test_old_observation_latency_is_not_relabelled_http_p95():
     records = [dict(latency_ms=1000, latency_scope='http_qa_response', response=dict(timings=dict(total_ms=100))),
                dict(latency_ms=200, response=dict(timings=dict(total_ms=50))),
@@ -77,21 +62,6 @@ def test_old_observation_latency_is_not_relabelled_http_p95():
     assert summary['backend_stages']['total_ms']['count'] == 2
     assert summary['backend_stages']['total_ms']['p95_ms'] == 97.5
     assert records == before
-
-
-def test_auth_refresh_is_outside_qa_timer(monkeypatch):
-    clock = [0.0]
-    monkeypatch.setattr(http_runner, 'perf_counter', lambda: clock[0])
-    class Client(http_runner.LocalKeycloakSession):
-        def __init__(self):
-            pass
-        def refresh_if_needed(self):
-            clock[0] += 10
-        def post(self, *args, **kwargs):
-            clock[0] += .5
-            return object()
-    _, latency = http_runner.timed_qa_request(Client(), 'http://127.0.0.1:8001', {})
-    assert latency == 500
 
 
 def test_fixed_k_baselines_require_same_metric_implementation():

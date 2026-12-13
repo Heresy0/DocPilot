@@ -10,46 +10,35 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.db.verification_models import QualityEvaluationJob
-from backend.app.integrations.mes import MESError
 from backend.app.quality.evaluation_worker import QualityEvaluationWorker, QualityRouteError
 from backend.app.quality.verification import runtime_config
 from backend.app.worker_routes import WorkerRoute
 from scripts import run_quality_worker
 from test_document_upload_api import api_context
-from test_erpnext_quality import approve as approve_erp, erp_quality
-from test_manufacturing_m4 import dataset, m4
-from test_openmes_quality import approve as approve_mes, openmes_quality
 from test_qa_feedback import data
 from test_quality_review import opened, review_body, version
 from test_quality_verification import cohort, enqueue
 
 
-def route(name, owned, *, extra=(), collection=None, source=None, base=None):
+def route(name, owned, *, extra=(), collection=None, base=None):
     settings = SimpleNamespace(**(vars(base) if base is not None else {}))
     settings.milvus_uri = "http://test-milvus:19530"
     settings.milvus_collection = collection or name
     settings.milvus_token = "test-only-secret"
-    if source is not None:
-        settings.manufacturing_evaluation_sources = SimpleNamespace(registered=Mock(return_value=(None, source)))
     owned = frozenset(owned)
     return WorkerRoute(name, settings, owned.union(extra), owned)
 
 
-def test_shared_document_uses_writer_and_manufacturing_uses_frozen_binding():
+def test_shared_document_uses_writer_and_retired_sources_are_rejected():
     tenant, shared, mes_only = uuid4(), uuid4(), uuid4()
-    erp_source, mes_source = {"source_system_id": "erp"}, {"source_system_id": "mes"}
-    erp = route("erp", [(tenant, shared)], collection="shared", source=erp_source)
-    mes = route("mes", [(tenant, mes_only)], extra=[(tenant, shared)], collection="shared", source=mes_source)
+    mes_source = {"source_system_id": "mes"}
+    erp = route("erp", [(tenant, shared)], collection="shared")
+    mes = route("mes", [(tenant, mes_only)], extra=[(tenant, shared)], collection="shared")
     erp_answer, mes_answer = object(), object()
     worker = QualityEvaluationWorker(None, None, None, routes=((mes, mes_answer), (erp, erp_answer)))
 
     assert worker.resolve_route(tenant, [str(shared)], {}) == (erp, erp_answer)
     sample = {"input_kind": "manufacturing", "business_context_binding": {"source": mes_source}}
-    assert worker.resolve_route(tenant, [str(shared)], sample) == (mes, mes_answer)
-    assert worker.resolve_route(tenant, [str(shared), str(mes_only)], sample) == (mes, mes_answer)
-    erp.settings.manufacturing_evaluation_sources.registered.assert_called_once_with(tenant)
-
-    mes.settings.manufacturing_evaluation_sources.registered.side_effect = MESError
     with pytest.raises(QualityRouteError):
         worker.resolve_route(tenant, [str(shared)], sample)
     with pytest.raises(QualityRouteError):
@@ -123,43 +112,6 @@ def test_later_cross_collection_sample_fails_whole_job_before_model(cohort):
         assert job.summary_json["usage"]["calls"] == 0
     first_answer.answer.assert_not_called()
     second_answer.answer.assert_not_called()
-
-
-@pytest.mark.parametrize(("fixture", "approve", "second", "scorer"), [
-    ("erp_quality", approve_erp, "2-", "manufacturing-execution-v2"),
-    ("openmes_quality", approve_mes, "2", "manufacturing-openmes-v1"),
-])
-def test_zero_model_job_uses_exact_manufacturing_route_on_shared_collection(request, fixture, approve, second, scorer):
-    h = request.getfixturevalue(fixture)
-    with TestClient(h.c.app) as client:
-        datasets = []
-        for selector in (None, second):
-            case, _, saved = approve(client, h) if selector is None else approve(client, h, selector)
-            assert saved.status_code == 200, saved.text
-            datasets.append(dataset(client, case))
-        exported = client.get(f"/api/quality/datasets/{datasets[0]}/samples")
-        assert exported.status_code == 200, exported.text
-        scopes = [(h.c.tenant_id, UUID(value)) for value in json.loads(exported.text)["source_groups"]]
-        owner = route("owner", scopes, collection="shared", source={"source_system_id": "different"}, base=h.settings)
-        selected = route("manufacturing", [(h.c.tenant_id, uuid4())], extra=scopes, collection="shared", base=h.settings)
-        response = client.post("/api/quality/evaluations", json=dict(
-            fixed_dataset_id=datasets[0], feedback_dataset_id=datasets[1], allow_model_calls=False,
-            max_cases=2, max_model_calls=0, max_tokens=0, max_seconds=120,
-        ))
-        assert response.status_code == 201, response.text
-        worker = QualityEvaluationWorker(h.c.session_factory, owner.settings, None, allow_model_calls=False,
-                                         routes=((owner, Mock()), (selected, h.answer)))
-
-        assert worker.run_once()
-
-        job = client.get(f"/api/quality/evaluations/{response.json()['id']}").json()
-        assert job["status"] == "succeeded", job.get("error_type")
-        assert job["summary"]["budget"]["calls"] == 0 and not h.generation.calls
-        assert len(job["records"]) == 2
-        for record in job["records"]:
-            assert record["proxy_pass"] and record["worker_route"]["name"] == "manufacturing"
-            assert record["metrics"]["manufacturing_scorer"] == scorer
-            assert record["manufacturing_observation"]["validation"]["mes_reads"] == 3
 
 
 def test_mixed_runtime_records_both_resources_and_cannot_match_a_single_worker():
