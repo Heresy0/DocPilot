@@ -66,7 +66,7 @@ def _clause_sentences(text, topic):
         if minimum <= len(sentence) <= 350 and has_clause(sentence):
             # Keep a decision and the immediately following renewal procedure together.
             if (topic == "renewal" and adjacent and matches[-1][1] == end
-                    and re.match(r"^(?:续约|续签|续订|续期|续展|renewal\b)", sentence, re.I)
+                    and re.match(r"^(?:续约|续签|续订|续期|续展|续租|renewal\b)", sentence, re.I)
                     and start + len(sentence) - matches[-1][0] <= 350):
                 matches[-1] = (matches[-1][0], start + len(sentence))
             else:

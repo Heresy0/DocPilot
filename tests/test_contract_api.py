@@ -866,3 +866,35 @@ def test_analysis_rechecks_revocation_inside_generation(workspace):
         "question": "付款期限", "generate": True,
     })
     assert response.status_code == 404 and "19 days" not in response.text
+
+
+def test_lease_renewal_preserves_application_and_automatic_extension_wording(workspace, tmp_path):
+    quotes = [
+        "服务期限届满，如双方均未书面提出异议，本协议自动延长一年。",
+        "租期届满拟续租的，承租方应提前两个月提出书面申请。",
+        "甲方负责收取后续租金，交货期限自动延长一年。",
+    ]
+    versions = {}
+    for index, quote in enumerate(quotes):
+        record = create_record(workspace, f"LEASE-{index}")
+        path = tmp_path / f"lease-{index}.pdf"
+        pdf(path, [["场地租赁合同"], ["合同约定", quote]])
+        version = upload(workspace, record, path.read_bytes(), {"party_a": "云桦科技有限公司"}, filename=path.name)
+        assert run_job(workspace, version) == "succeeded"
+        versions[record] = version["id"]
+    response = workspace.client.post("/api/contracts/compare", headers=auth("viewer"), json={
+        "question": "哪些租赁合同约定了续租？", "contract_ids": list(versions),
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["scope"]["topic"] == "renewal"
+    rows = {row["contract_id"]: row for row in response.json()["rows"]}
+    for index, (record, version_id) in enumerate(versions.items()):
+        row = rows[record]
+        assert row["version_id"] == version_id
+        if index == 2:
+            assert row["status"] == "insufficient_evidence" and row["summary"] is None
+            continue
+        quote = unicodedata.normalize("NFKC", quotes[index])
+        assert row["status"] == "evidence" and row["summary"]["text"] == quote
+        assert any(citation["page"] == 2 and quote in citation["text"] and
+                   citation["chunk_id"] == row["summary"]["chunk_id"] for citation in row["evidence"])

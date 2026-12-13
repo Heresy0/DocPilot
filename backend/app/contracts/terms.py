@@ -181,9 +181,9 @@ def parse_terms(text):
         kwargs.update(penalty=Decimal(percent), penalty_op=_OPS[suffix or op or "="],
                       daily=bool(re.search(r"每天|每日|按日", text)))
     if not re.search("是否|会不会|能否|有无|可否|怎么|如何|多久", text):
-        if re.search(r"(?:明确|规定|约定|筛选|哪些合同|只看|选择|含有|包含|且|查询|找出|列出|不会).{0,5}(?:不|不再|不得)自动续|不自动续(?:约|签|期)的合同", text):
+        if re.search(r"(?:明确|规定|约定|筛选|哪些合同|只看|选择|含有|包含|且|查询|找出|列出|不会).{0,5}(?:不|不再|不得)自动续|不自动续(?:约|签|期|租(?!金|费|价|款))的合同", text):
             kwargs["renewal_mode"] = "nonautomatic"
-        elif re.search(r"(?:明确|规定|约定|筛选|哪些合同|只看|选择|含有|包含|且|查询|找出|列出)(?:了|有|会|可)?自动续(?:约|签|期)|自动续(?:约|签|期)(?:条款)?的合同", text):
+        elif re.search(r"(?:明确|规定|约定|筛选|哪些合同|只看|选择|含有|包含|且|查询|找出|列出)(?:了|有|会|可)?自动续(?:约|签|期|租(?!金|费|价|款))|自动续(?:约|签|期|租(?!金|费|价|款))(?:条款)?的合同", text):
             kwargs["renewal_mode"] = "automatic"
     if kwargs and re.search("或者|或是|或(?=付款|违约|自动|不自动)", text):
         raise ValueError("请将二选一的条款条件拆分查询。")

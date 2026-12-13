@@ -40,7 +40,7 @@ _NON_COMMITMENT = re.compile(
     r"(?:不(?:代表|表示|意味着|构成)|(?:不能|不得)(?:据此|因此)?(?:视为|推定|认定))"
     r"[^。！？；;,，\n]{0,48}(?:付款|支付|结算|付清)"
 )
-_RENEWAL_TERM = r"(?:续约|续签|续订|续展|续期)"
+_RENEWAL_TERM = r"(?:续约|续签|续订|续展|续期|续租(?!金|费|价|款))"
 _RENEWAL_EN = r"\b(?:renew(?:s|ed|al|als|ing|able)?|non[- ]renewal)\b"
 _RENEWAL_TOPIC = re.compile(fr"{_RENEWAL_TERM}|{_RENEWAL_EN}", re.IGNORECASE)
 _ANCILLARY_TERM = r"(?:保险(?:单|期)?|保单|质保(?:期)?|保修(?:期)?|证书|执照|许可证)(?:的?有效期)?"
@@ -55,7 +55,16 @@ _ANCILLARY_RENEWAL = re.compile(
 _CONTRACT_TERM = (
     r"(?:(?:合同|协议)(?:的)?(?:期限|有效期|服务期|履行期)|(?:合同|协议)[，,\s]*(?:期满|(?:期限|期)?届满|到期)(?:后)?)"
 )
+# A bare "延长" can modify delivery, warranty or payment dates. For an implicit
+# term, require the contract/lease itself as subject and a complete time phrase.
+_EXTENSION_SUBJECT = r"(?:(?:本|该|原|此)(?:合同|协议)|(?:^|[,，:：\s])(?:合同|协议|租期|租赁期限))"
+_EXTENSION_DECISION = r"(?:(?:将|可|应)\s*)?(?:不再|不得|不)?自动(?:延长|顺延|展期)"
+_EXTENSION_END = r"(?:\s*[零〇一二两三四五六七八九十百千半\d]+\s*个?(?:月|年|天|日))?(?=\s*(?:$|[。；;,.，、！？?!]|并|且))"
+_EXTENSION_QUESTION = re.compile(
+    rf"{_EXTENSION_SUBJECT}\s*(?:是否|会不会|能否|会)?\s*(?:会|可)?{_EXTENSION_DECISION}(?:多久|多长时间|吗)?{_EXTENSION_END}"
+)
 _CONTRACT_EXTENSION = re.compile(
+    rf"{_EXTENSION_SUBJECT}\s*{_EXTENSION_DECISION}{_EXTENSION_END}|"
     r"(?:^|[，,:：])\s*(?:(?:本|该)?(?:合同|协议)(?:的)?)?有效期(?:限)?(?:届满|期满|到期)(?:后)?"
     r"\s*(?:自动|不自动|不再自动)(?:延长|顺延|展期)(?=\s*[零〇一二两三四五六七八九十百千半\d])|"
     fr"{_CONTRACT_TERM}[，,\s]*(?:(?:可|可以|能|能否|是否|会|不|不得|自动|仍|将|须|应|再|获准|"
@@ -69,6 +78,7 @@ _CONTRACT_EXTENSION = re.compile(
     re.IGNORECASE,
 )
 _RENEWAL_ABSENCE = re.compile(
+    rf"未(?:明确|约定|规定|同意|确认)(?:是否)?(?:本|该|原|此)?(?:合同|协议|租期|租赁期限)(?:是否)?{_EXTENSION_DECISION}|"
     fr"(?:无|没有|未(?:明确|另行|具体)?(?:约定|明确|规定|注明|列明|列出|说明|包含)|不(?:包含|涉及|设))"
     fr"\s*(?:(?:任何|单独|相关|具体|明确)的?|是否|可以|自动|可)*\s*{_RENEWAL_TERM}|"
     fr"{_RENEWAL_TERM}(?:事项|事宜|规则|方式|条件|期限|条款|安排)?(?:未|尚未)(?:约定|明确|规定|列明|说明)|"
@@ -191,7 +201,8 @@ def is_payment_question(question: str) -> bool:
 
 def is_renewal_question(question: str) -> bool:
     normalized = _ANCILLARY_RENEWAL.sub(" ", unicodedata.normalize("NFKC", question))
-    return bool(_RENEWAL_TOPIC.search(normalized) or _CONTRACT_EXTENSION.search(normalized))
+    return bool(_RENEWAL_TOPIC.search(normalized) or _CONTRACT_EXTENSION.search(normalized)
+                or _EXTENSION_QUESTION.search(normalized))
 
 
 def is_termination_question(question: str) -> bool:

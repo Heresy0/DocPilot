@@ -10,7 +10,7 @@ from decimal import Decimal
 from .search import _CLAUSE_MATCHERS, is_nonoperative, _quote_body
 
 
-EXTRACTION_VERSION = "contract-structured-v3"
+EXTRACTION_VERSION = "contract-structured-v4"
 # Carry forward IDs for unchanged sources and values so earlier reviews still apply.
 _CANDIDATE_NAMESPACE = "contract-structured-v2"
 
@@ -285,14 +285,14 @@ _KINDS = {"采购": "procurement", "购销": "sales", "销售": "sales", "服务
           "许可": "license", "授权": "license", "保密": "confidentiality"}
 _NUMBER = r"[零〇一二两三四五六七八九十百千]{1,8}|\d{1,5}"
 _NOTICE = re.compile(rf"提前\s*({_NUMBER})\s*个?(工作日|自然日|日|天|月|年)")
-_RENEW = re.compile(r"(?:续约|续期|续签|续展|续订|顺延|展期|延长)")
+_RENEW = re.compile(r"(?:续约|续期|续签|续展|续订|续租|顺延|展期|延长)")
 _AUTO = re.compile(r"自动\s*" + _RENEW.pattern + r"|\b(?:automatically renew|automatic renewal|renew automatically)", re.I)
 _NEGATIVE = re.compile(r"(?:不(?:予|再|会|得|可)?|禁止|不能|无需|不得)(?:自动)?"+_RENEW.pattern+
                        r"|\b(?:not|never) (?:automatically )?renew|no automatic renewal", re.I)
 _RATE = re.compile(rf"(?:(?<![-\d.])(\d{{1,3}}(?:\.\d{{1,5}})?)\s*[%％]|(百分|千分|万分)之({_NUMBER})|([一二三四五六七八九])成)")
 _BASE = re.compile(r"(?:含税)?(?:合同总金额|合同(?:价款|总价|金额|额)|总价(?:款)?|该批货款|未付(?:金额|款项)|逾期(?:金额|款项)|应付未付款|总额)")
 _STAGE = re.compile(r"(?:第[一二三四五六七八九十0-9]+期|首期款?|预付款?|进度款|尾款|余款|质保金|每批|每月)")
-_DURATION = re.compile(rf"(?:续约|续签|延长|展期|顺延|续期|续展|续订)(?:期限)?(?:为|期为|期)?\s*({_NUMBER})\s*个?(月|年|天|日)")
+_DURATION = re.compile(rf"(?:续约|续签|延长|展期|顺延|续期|续展|续订|续租)(?:期限)?(?:为|期为|期)?\s*({_NUMBER})\s*个?(月|年|天|日)")
 
 
 def category_of(title):

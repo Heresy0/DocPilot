@@ -1,4 +1,6 @@
+import hashlib
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -7,6 +9,7 @@ import pytest
 from backend.app.contracts.evidence import GroundedPaymentSummary, RankedPaymentSummary, clause_excerpt, payment_excerpt
 from backend.app.contracts.models import ContractChunk
 from backend.app.contracts.search import _has_renewal_clause, find_evidence, is_payment_question, is_renewal_question
+from backend.app.contracts.structured import extract_structured
 from backend.app.knowledge.retrieval.reranker import RerankResult
 
 
@@ -120,3 +123,58 @@ def test_renewal_summary_models_can_select_only_verbatim_renewal_sentences():
         assert model.select("不续约的通知要求是什么？", rows, topic="renewal") == {
             contract: {"chunk_id": "source", "text": notice},
         }
+
+
+@pytest.mark.parametrize("quote", [
+    "租赁期限届满，出租人同意续租一年。",
+    "承租人拟续租的，须提前六十日书面提出申请。",
+    "期满后如任一方未提出终止，本合同自动延长六个月。",
+    "如无异议，协议自动顺延一年。",
+    "租期自动延长三个月。",
+    "双方确认，本协议不自动延长。",
+])
+def test_contract_term_or_lease_extensions_are_grounded(quote):
+    assert _has_renewal_clause(quote)
+    assert clause_excerpt([{"chunk_id": "lease", "text": quote}], topic="renewal") == {
+        "chunk_id": "lease", "text": quote,
+    }
+
+
+@pytest.mark.parametrize("quote", [
+    "本合同自动延长交付期限三个月。",
+    "设备保修期自动延长一年。",
+    "本协议约定交货期在法定节假日自动顺延十日。",
+    "本合同的保密期限自动延长一年。",
+    "续租费用应于开票后十日内支付。",
+    "乙方可申请续租金补贴。",
+    "未经双方同意的草案仅供讨论，本合同自动延长一年。",
+    "本协议是否自动延长一年，双方尚未达成一致。",
+    "双方未约定本合同自动延长一年。",
+    "本合同无续租条款。",
+    "租赁物的质保期届满后自动顺延一年。",
+    "本合同自动延长五天交货期限。",
+    "本协议自动延长三个月的免费维修服务。",
+])
+def test_extensions_of_other_obligations_or_nonbinding_text_are_not_renewal(quote):
+    assert not _has_renewal_clause(quote)
+    assert clause_excerpt([{"chunk_id": "other", "text": quote}], topic="renewal") is None
+
+
+def test_lease_and_extension_topic_questions():
+    assert is_renewal_question("租赁合同续租要提前多久通知？")
+    assert is_renewal_question("本协议是否会自动延长？")
+    assert not is_renewal_question("续租费用支付给谁？")
+    assert not is_renewal_question("本合同是否自动延长质保期？")
+
+
+def test_frozen_short_clause_topics_and_sources():
+    data = (Path(__file__).parent / "fixtures" / "contract_clause_checks.json").read_bytes()
+    assert hashlib.sha256(data).hexdigest() == "a1aa63bbeb58eec0e585aca638014c07ae645198a0709fc2c82b218ebd766339"
+    for number, (topic, text) in enumerate(json.loads(data), 1):
+        chunk = ContractChunk(id=str(number), text=text, page=2, source_kind="pdf_text")
+        clauses = extract_structured([chunk])["clauses"]
+        assert {entry["topic"] for entry in clauses} == ({topic} if topic else set()), number
+        for entry in clauses:
+            source = entry["source"]
+            assert source["text"] and source["text"] in text, number
+            assert source["chunk_id"] == str(number) and source["page"] == 2, number

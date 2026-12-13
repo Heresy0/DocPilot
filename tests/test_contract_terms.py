@@ -72,3 +72,18 @@ def test_parser_preserves_pdf_table_row_anchor_and_clause_boundaries(tmp_path, m
 def test_payment_daily_rate_does_not_silently_filter_by_penalty():
     from backend.app.contracts.query_plan import parse_comparison
     assert parse_comparison("比较付款条件，每日1%的预付款是否合适").terms.penalty is None
+
+
+def test_lease_application_and_automatic_extension_are_distinct():
+    source = "租期届满拟续租的，承租方应提前两个月提出书面申请。"
+    auto = "服务期限届满，如双方均未书面提出异议，本协议自动延长一年。"
+    lease, term = extract_structured([ContractChunk(id="l", text=source + auto, page=3)])["clauses"]
+    assert lease["topic"] == "renewal" and lease.get("renewal_mode") is None
+    assert lease["notice_period"] == 2 and lease["notice_unit"] == "month"
+    assert lease["source"]["text"] == source
+    assert term["topic"] == "renewal" and term["renewal_mode"] == "automatic"
+    assert term["period"] == 1 and term["period_unit"] == "year"
+    assert term["source"]["text"] == auto
+    assert parse_comparison("哪些合同明确不自动续租？").terms.renewal_mode == "nonautomatic"
+    assert parse_comparison("筛选包含自动续租条款的合同").terms.renewal_mode == "automatic"
+    assert parse_comparison("租赁合同是否自动续租？").terms.renewal_mode is None
