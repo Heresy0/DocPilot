@@ -1,0 +1,11 @@
+ARG CONTRACT_RUNTIME_IMAGE=enterprise-contract-platform:local
+FROM ${CONTRACT_RUNTIME_IMAGE}
+
+USER root
+COPY deploy/contracts/requirements-rerank.txt /tmp/requirements-rerank.txt
+RUN python -m pip install -r /tmp/requirements-rerank.txt && rm /tmp/requirements-rerank.txt
+COPY deploy/contracts/local_reranker.py /app/local_reranker.py
+
+USER app
+EXPOSE 8080
+CMD ["python", "/app/local_reranker.py"]

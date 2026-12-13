@@ -1,0 +1,9 @@
+apiVersion: 1
+datasources:
+  - name: Contracts
+    uid: contract-prom
+    type: prometheus
+    access: proxy
+    isDefault: true
+    url: http://contract-prometheus:9090
+    editable: false

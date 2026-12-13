@@ -1,0 +1,58 @@
+# Requires compose.services.yaml. Only Grafana publishes a loopback port.
+services:
+  contract-queue-metrics:
+    image: ${CONTRACT_IMAGE:-enterprise-contract-platform:local}
+    command: [python, -m, backend.app.contracts, queue-metrics]
+    environment:
+      CONTRACT_AMQP_URL: ${CONTRACT_AMQP_URL:?Set CONTRACT_AMQP_URL}
+      CONTRACT_QUEUE_NAME: ${CONTRACT_QUEUE_NAME:-contract.documents}
+      CONTRACT_INDEX_QUEUE: ${CONTRACT_INDEX_QUEUE:-contract.index}
+    depends_on:
+      rabbitmq: {condition: service_healthy}
+    restart: unless-stopped
+
+  contract-prometheus:
+    image: prom/prometheus:v3.14.0
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=14d, --storage.tsdb.retention.size=512MB]
+    volumes:
+      - ./monitor/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitor/alerts.yml:/etc/prometheus/contract-alerts.yml:ro
+      - contract-metrics:/prometheus
+    restart: unless-stopped
+
+  contract-alertmanager:
+    image: prom/alertmanager:v0.34.1
+    command: [--config.file=/etc/alertmanager/alertmanager.yml, --storage.path=/alertmanager, '--cluster.listen-address=']
+    volumes:
+      - ./monitor/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - contract-alerts:/alertmanager
+    restart: unless-stopped
+
+  contract-grafana:
+    image: grafana/grafana:13.2.3
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/dashboard_password
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+    ports:
+      - 127.0.0.1:${CONTRACT_DASHBOARD_PORT:-8312}:3000
+    volumes:
+      - ./monitor/datasources.yml:/etc/grafana/provisioning/datasources/contracts.yml:ro
+      - ./monitor/dashboards.yml:/etc/grafana/provisioning/dashboards/contracts.yml:ro
+      - ./monitor/contract-operations.json:/etc/contract-dashboards/operations.json:ro
+      - contract-dashboard:/var/lib/grafana
+    secrets: [dashboard_password]
+    restart: unless-stopped
+
+volumes:
+  contract-metrics:
+  contract-alerts:
+  contract-dashboard:
+
+secrets:
+  dashboard_password:
+    file: ${CONTRACT_DASHBOARD_PASSWORD_FILE:?Set CONTRACT_DASHBOARD_PASSWORD_FILE}

@@ -1,0 +1,111 @@
+# Local V1 release overlay. Ollama runs on the Docker Desktop host.
+x-contract-no-proxy: &contract-no-proxy localhost,127.0.0.1,postgres,rabbitmq,redis,keycloak,host.docker.internal,contract-milvus,contract-reranker
+
+services:
+  api:
+    networks: [default, contract-models]
+    environment:
+      NO_PROXY: *contract-no-proxy
+      no_proxy: *contract-no-proxy
+  document-worker:
+    networks: [default, contract-models]
+    environment:
+      NO_PROXY: *contract-no-proxy
+      no_proxy: *contract-no-proxy
+
+  contract-reranker:
+    image: ${CONTRACT_RERANK_IMAGE:?Set CONTRACT_RERANK_IMAGE}
+    environment:
+      CONTRACT_RERANK_API_KEY: ${CONTRACT_RERANK_API_KEY:?Set CONTRACT_RERANK_API_KEY}
+      CONTRACT_RERANK_MODEL: ${CONTRACT_RERANK_MODEL:-mmarco-minilm-v2}
+      TOKENIZERS_PARALLELISM: 'false'
+    volumes:
+      - type: bind
+        source: ${CONTRACT_RERANK_ASSET_DIR:?Set CONTRACT_RERANK_ASSET_DIR}
+        target: /models
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [contract-models]
+    read_only: true
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health/ready', timeout=3).close()"]
+      start_period: 15s
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    restart: unless-stopped
+
+  contract-etcd:
+    image: quay.io/coreos/etcd:v3.5.25
+    command: [etcd, --advertise-client-urls=http://contract-etcd:2379, --listen-client-urls=http://0.0.0.0:2379, --data-dir=/etcd]
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: '1000'
+    volumes: [local-vector-etcd:/etcd]
+    networks: [contract-models]
+    healthcheck:
+      test: [CMD, etcdctl, endpoint, health]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  contract-minio:
+    image: milvusdb/minio:RELEASE.2024-12-18T13-15-44Z
+    command: [minio, server, /minio_data]
+    environment:
+      MINIO_ROOT_USER: ${CONTRACT_VECTOR_OBJECT_USER:?Set CONTRACT_VECTOR_OBJECT_USER}
+      MINIO_ROOT_PASSWORD: ${CONTRACT_VECTOR_OBJECT_PASSWORD:?Set CONTRACT_VECTOR_OBJECT_PASSWORD}
+    volumes: [local-vector-objects:/minio_data]
+    networks: [contract-models]
+    healthcheck:
+      test: [CMD, mc, ready, local]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  contract-milvus-init:
+    image: &milvus-image registry.hub.docker.com/milvusdb/milvus:v3.0.2@sha256:5f13bf88e110a517911c3e6dd8172454e90042c21e606a868084615a4302c8a0
+    user: '0:0'
+    network_mode: none
+    entrypoint: [/bin/sh, -c]
+    command: ['chown "$$(id -u milvus):$$(id -g milvus)" /var/lib/milvus']
+    volumes: [local-vector-data:/var/lib/milvus]
+
+  contract-milvus:
+    image: *milvus-image
+    command: [milvus, run, standalone]
+    security_opt: [seccomp:unconfined]
+    environment:
+      ETCD_ENDPOINTS: contract-etcd:2379
+      MINIO_ADDRESS: contract-minio:9000
+      MINIO_ACCESS_KEY_ID: ${CONTRACT_VECTOR_OBJECT_USER:?Set CONTRACT_VECTOR_OBJECT_USER}
+      MINIO_SECRET_ACCESS_KEY: ${CONTRACT_VECTOR_OBJECT_PASSWORD:?Set CONTRACT_VECTOR_OBJECT_PASSWORD}
+      MINIO_REGION: us-east-1
+      MQ_TYPE: woodpecker
+    volumes: [local-vector-data:/var/lib/milvus]
+    networks: [contract-models]
+    depends_on:
+      contract-milvus-init: {condition: service_completed_successfully}
+      contract-etcd: {condition: service_healthy}
+      contract-minio: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, curl, -f, http://localhost:9091/healthz]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 25
+    restart: unless-stopped
+
+networks:
+  contract-models:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${CONTRACT_MODEL_NETWORK_SUBNET:?Set an available CONTRACT_MODEL_NETWORK_SUBNET}
+
+volumes:
+  local-vector-etcd:
+  local-vector-objects:
+  local-vector-data:

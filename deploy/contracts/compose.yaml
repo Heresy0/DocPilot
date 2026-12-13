@@ -1,0 +1,158 @@
+name: enterprise-contracts
+
+x-contract-app: &contract-app
+  image: ${CONTRACT_IMAGE:-enterprise-contract-platform:local}
+  build:
+    context: ../..
+    dockerfile: deploy/contracts/Dockerfile
+
+x-contract-db: &contract-db
+  CONTRACT_DATABASE_URL: ${CONTRACT_DATABASE_URL:?Set CONTRACT_DATABASE_URL in deploy/contracts/.env}
+
+x-contract-broker: &contract-broker
+  CONTRACT_AMQP_URL: ${CONTRACT_AMQP_URL:?Set CONTRACT_AMQP_URL in deploy/contracts/.env}
+  CONTRACT_QUEUE_NAME: ${CONTRACT_QUEUE_NAME:-contract.documents}
+
+x-contract-vectors: &contract-vectors
+  CONTRACT_VECTOR_MODE: ${CONTRACT_VECTOR_MODE:-lexical}
+  CONTRACT_MILVUS_URI: ${CONTRACT_MILVUS_URI:-}
+  CONTRACT_MILVUS_COLLECTION: ${CONTRACT_MILVUS_COLLECTION:-}
+  CONTRACT_MILVUS_TOKEN_FILE: ${CONTRACT_MILVUS_TOKEN_FILE:-}
+  CONTRACT_EMBEDDING_BASE_URL: ${CONTRACT_EMBEDDING_BASE_URL:-}
+  CONTRACT_EMBEDDING_API_KEY: ${CONTRACT_EMBEDDING_API_KEY:-}
+  CONTRACT_EMBEDDING_MODEL: ${CONTRACT_EMBEDDING_MODEL:-}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${CONTRACT_POSTGRES_DB:-contracts}
+      POSTGRES_USER: ${CONTRACT_POSTGRES_USER:-contracts}
+      POSTGRES_PASSWORD: ${CONTRACT_POSTGRES_PASSWORD:?Set CONTRACT_POSTGRES_PASSWORD in deploy/contracts/.env}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4.4.1-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_VHOST: ${CONTRACT_RABBITMQ_VHOST:-contracts}
+      RABBITMQ_DEFAULT_USER: ${CONTRACT_RABBITMQ_USER:-contracts}
+      RABBITMQ_DEFAULT_PASS: ${CONTRACT_RABBITMQ_PASSWORD:?Set CONTRACT_RABBITMQ_PASSWORD in deploy/contracts/.env}
+    volumes:
+      - broker:/var/lib/rabbitmq
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, check_running]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *contract-app
+    command: [python, -m, backend.app.contracts, migrate]
+    environment:
+      <<: *contract-db
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: 'no'
+
+  api:
+    <<: *contract-app
+    environment:
+      <<: [*contract-db, *contract-vectors]
+      CONTRACT_STORAGE_ROOT: /app/data/contracts
+      CONTRACT_OIDC_ISSUER: ${CONTRACT_OIDC_ISSUER:?Set CONTRACT_OIDC_ISSUER in deploy/contracts/.env}
+      CONTRACT_OIDC_JWKS_URL: ${CONTRACT_OIDC_JWKS_URL:?Set CONTRACT_OIDC_JWKS_URL in deploy/contracts/.env}
+      CONTRACT_OIDC_AUDIENCE: ${CONTRACT_OIDC_AUDIENCE:-contract-workspace}
+      CONTRACT_OIDC_FRONTEND_CLIENT_ID: ${CONTRACT_OIDC_FRONTEND_CLIENT_ID:-contract-workspace}
+      CONTRACT_LOCAL_ANALYSIS_URL: ${CONTRACT_LOCAL_ANALYSIS_URL:-}
+      CONTRACT_LOCAL_ANALYSIS_MODEL: ${CONTRACT_LOCAL_ANALYSIS_MODEL:-deepseek-r1:latest}
+      CONTRACT_REDIS_URL: ${CONTRACT_REDIS_URL:-}
+      CONTRACT_CACHE_REDIS_URL: ${CONTRACT_CACHE_REDIS_URL:-}
+      CONTRACT_CACHE_KEY_FILE: ${CONTRACT_CACHE_KEY_FILE:-}
+      CONTRACT_MAX_UPLOAD_BYTES: ${CONTRACT_MAX_UPLOAD_BYTES:-20971520}
+      CONTRACT_SUMMARY_BASE_URL: ${CONTRACT_SUMMARY_BASE_URL:-}
+      CONTRACT_SUMMARY_API_KEY: ${CONTRACT_SUMMARY_API_KEY:-}
+      CONTRACT_SUMMARY_MODEL: ${CONTRACT_SUMMARY_MODEL:-}
+      CONTRACT_SUMMARY_STRATEGY: ${CONTRACT_SUMMARY_STRATEGY:-chat}
+      CONTRACT_RERANK_URL: ${CONTRACT_RERANK_URL:-}
+      CONTRACT_RERANK_API_KEY: ${CONTRACT_RERANK_API_KEY:-}
+      CONTRACT_RERANK_MODEL: ${CONTRACT_RERANK_MODEL:-}
+    volumes:
+      - originals:/app/data/contracts
+    ports:
+      - 127.0.0.1:${CONTRACT_PORT:-8012}:8000
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 20
+    restart: unless-stopped
+
+  outbox-relay:
+    <<: *contract-app
+    command: [python, -m, backend.app.contracts, relay]
+    environment:
+      <<: [*contract-db, *contract-broker]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      rabbitmq: {condition: service_healthy}
+    restart: unless-stopped
+
+  document-worker:
+    <<: *contract-app
+    command: [python, -m, backend.app.contracts, worker]
+    environment:
+      <<: [*contract-db, *contract-broker, *contract-vectors]
+      CONTRACT_STORAGE_ROOT: /app/data/contracts
+      CONTRACT_OCR_ENABLED: ${CONTRACT_OCR_ENABLED:-false}
+      CONTRACT_MILVUS_WRITE_TOKEN_FILE: ${CONTRACT_MILVUS_WRITE_TOKEN_FILE:-}
+    volumes:
+      - originals:/app/data/contracts
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      rabbitmq: {condition: service_healthy}
+    restart: unless-stopped
+
+  keycloak:
+    profiles: [local-oidc]
+    image: quay.io/keycloak/keycloak:26.7.4
+    command: [start-dev, --import-realm]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${CONTRACT_KEYCLOAK_ADMIN:-contracts-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${CONTRACT_KEYCLOAK_ADMIN_PASSWORD:-}
+      KC_HOSTNAME: ${CONTRACT_KEYCLOAK_PUBLIC_ORIGIN:-http://127.0.0.1:8182}
+      CONTRACT_BROWSER_ORIGIN: ${CONTRACT_BROWSER_ORIGIN:-http://127.0.0.1:8012}
+    volumes:
+      - keycloak:/opt/keycloak/data
+      - ./contracts-realm.json:/opt/keycloak/data/import/contracts-realm.json:ro
+    ports:
+      - 127.0.0.1:${CONTRACT_KEYCLOAK_PORT:-8182}:8080
+    restart: unless-stopped
+
+  redis:
+    profiles: [local-redis]
+    image: redis:8.2.10-alpine
+    command: [redis-server, --save, '', --appendonly, 'no']
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  database:
+  broker:
+  originals:
+  keycloak:

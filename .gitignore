@@ -1,0 +1,34 @@
+# 密钥和本地配置
+.secrets/
+*.key
+*.dump
+*.bak
+*.pem
+*.private.env
+/ssh-config.local
+.env
+.env.*
+!.env.example
+!.env.local-models.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 运行时数据库
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+
+
+.vscode/
+.idea/
+*.log
+/tmp/
+/data/
+/output/
