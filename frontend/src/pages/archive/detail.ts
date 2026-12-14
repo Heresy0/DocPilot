@@ -1,10 +1,13 @@
-import { button, Modal, money, status, tabs, tiny, tool, when } from '../../components/controls.ts';
-import { find, html, render } from '../../components/html.ts';
+import { button, Modal, money, Region, select, status, tabs, tiny, tool, when } from '../../components/controls.ts';
+import { find, html, on, render } from '../../components/html.ts';
 import { icon } from '../../components/icons.ts';
 import { sourceButton } from '../../components/source.ts';
 import type { Workspace } from '../../layouts/workspace.ts';
 import { fieldLabels, kinds, roles, stages, states, type Detail, type Fields, type Version } from '../../types/contracts.ts';
 import { reference } from '../../types/evidence.ts';
+import { ocrReview, retryTask } from './actions.ts';
+import { amendments } from './amendments.ts';
+import { structured } from './structured.ts';
 import { comparable, compareVersions } from './diff.ts';
 import { recordForm, versionForm } from './forms.ts';
 
@@ -29,6 +32,8 @@ export function openDetail(app: Workspace, owner: AbortSignal, id: string, chang
   let timer: number | undefined;
   let dirty = false;
   let scroll = 0;
+  let structuredId = '';
+  let tabView: AbortController | undefined;
   const path = '/api/contracts/' + id;
   function reload() {
     dirty = true;
@@ -78,6 +83,14 @@ export function openDetail(app: Workspace, owner: AbortSignal, id: string, chang
         <div class="inline-actions">
           ${(v.state === 'ready' || writable) && sourceButton(app, signal, hit)}
           ${full && v.state === 'ready' && button('分析 V' + v.number, () => ask(v), 'text-button')}
+          ${full && v.state === 'ready' && button(writable ? '复核提取结果' : '查看提取结果', () => {
+            structuredId = v.id;
+            switchTab('结构化字段');
+          }, 'text-button')}
+          ${full && writable && v.state === 'awaiting_review' && button('复核扫描件', () =>
+            ocrReview(app, signal, detail, v, reload), 'button primary')}
+          ${full && writable && task?.status === 'failed' && button('重试任务', () =>
+            retryTask(app, signal, task.id, v.filename, reload), 'text-button')}
           ${full && writable && button('核验字段', () => versionForm(app, signal, detail, reload, v), 'text-button')}
         </div>
       </article>`;
@@ -92,7 +105,11 @@ export function openDetail(app: Workspace, owner: AbortSignal, id: string, chang
           最新上传 V${latest.number} · ${states[latest.task?.status || latest.state]}
           ${button('查看版本记录', () => switchTab('版本记录'), 'text-button')}</p>`}
         <div class="subheading"><h3>所属合同库</h3></div>
-        <div class="belongs">${icon('book',17)}${library?.name}<small>${library && roles[library.permission]}权限</small></div>`;
+        <div class="belongs">${icon('book',17)}${library?.name}<small>${library && roles[library.permission]}权限</small></div>
+        <div class="inline-actions history-links">
+          ${button('本合同任务', () => { app.changeLibrary(detail.library_id); app.go('tasks',{contract:id}); }, 'text-button')}
+          ${writable && button('本合同操作审计', () => { app.changeLibrary(detail.library_id); app.go('admin',{contract:id}); }, 'text-button')}
+        </div>`;
     }
     function switchTab(next: string) {
       tab = next;
@@ -101,16 +118,36 @@ export function openDetail(app: Workspace, owner: AbortSignal, id: string, chang
       modal.root.querySelector<HTMLElement>('.tab[aria-pressed=true]')?.focus();
     }
     function draw() {
+      tabView?.abort();
+      tabView = new AbortController();
+      const active = AbortSignal.any([signal, tabView.signal]);
       modal.show(html`<div class="detail-title"><span class="document-symbol">${icon('file',21)}</span>
           <div><h2>${detail.title}</h2><p>${detail.number}　·　${kinds[detail.kind]}</p></div>
           ${writable && tool('pen','编辑档案', () => recordForm(app, signal, reload, detail))}
           ${tool('refresh','刷新详情', () => load())}
         </div>
-        ${tabs(['概览', '版本记录'], tab, switchTab)}
+        ${tabs(['概览', '版本记录', '结构化字段', '补充协议'], tab, switchTab)}
         <div class="dialog-content"></div>
         <footer class="actions">${writable && button(html`${icon('upload',16)}上传版本`, uploadVersion)}
           ${current && button(html`${icon('magic',17)}分析当前合同`, () => ask(), 'button primary')}</footer>`);
       const body = find(modal.root, '.dialog-content');
+      if (tab === '补充协议') {
+        amendments(app, new Region(body,active),detail);
+        return;
+      }
+      if (tab === '结构化字段') {
+        const ready = detail.versions.filter(v => v.state === 'ready');
+        if (!ready.length) return render(body, html`<p class="muted">版本发布后可查看提取结果。</p>`);
+        const version = ready.find(v => v.id === structuredId) || current || ready[0];
+        render(body, html`<label>提取版本${select('version','提取版本', ready.map(v =>
+          [v.id, 'V' + v.number + ' · ' + v.filename]), version.id, on('change', e => {
+            structuredId = (e.currentTarget as HTMLSelectElement).value;
+            scroll = 0;
+            draw();
+          }))}</label><div class="extraction"></div>`);
+        structured(app, new Region(find(body,'.extraction'),active), detail,version,reload);
+        return;
+      }
       render(body, tab === '概览' ? overview() : html`<div class="subheading"><h3>全部版本</h3>${diffButton()}</div>
         ${detail.versions.map(v => versionCard(v, true))}
         ${!detail.versions.length && html`<p class="muted">尚未上传合同原件。</p>`}`);

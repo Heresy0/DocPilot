@@ -1,5 +1,6 @@
 // No network: every browser request, including login, is intercepted here.
 // Real Keycloak + file ingestion are covered in the separate isolated smoke.
+import { operations } from './operations.mjs';
 import { chromium } from 'playwright-core';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -97,10 +98,18 @@ async function layout(page, name) {
     await page.setViewportSize({width,height:width < 760 ? 800 : 900});
     const issues = await page.evaluate(async () => {
       await document.fonts.ready;
+      const reading = document.querySelector('#main.result');
+      if (reading && reading.scrollWidth > reading.clientWidth + 2) return ['reading pane overflow before frame'];
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       return [...document.querySelectorAll('html,body,#main,.welcome,.composer,.conversation,.result-scroll,.content,.table-wrap,.toolbar,.dialog-content,dialog[open],.actions,.section-title,.job-line,.evidence-content')]
         .filter(el => el.clientWidth > 0 && el.scrollWidth - el.clientWidth > 2)
-        .map(el => [el.className || el.id || el.tagName, el.scrollWidth-el.clientWidth]);
+        .map(el => [el.className || el.id || el.tagName, el.scrollWidth-el.clientWidth,
+          [...el.children].map(c => [c.className || c.tagName,c.clientWidth,c.scrollWidth])]);
     });
+    if (name === 'archive') {
+      assert(await page.locator('tbody tr').first().locator('td').evaluateAll(nodes =>
+        nodes.length === 7 && nodes.every(cell => cell.getBoundingClientRect().height > 0)), 'hidden fields at ' + width);
+    }
     assert.deepEqual(issues, [], name+' '+width+' horizontal overflow '+JSON.stringify(issues));
   }
   await page.setViewportSize({width:1440,height:900});
@@ -214,6 +223,7 @@ async function core() {
 try {
   await authentication();
   await core();
+  await operations(workspace,layout);
   assert.deepEqual(errors, []);
   console.log('Browser checks passed');
 } finally { await browser.close(); }

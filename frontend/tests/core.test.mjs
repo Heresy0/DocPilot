@@ -61,3 +61,15 @@ test('PDF and Word anchors and reviewed duration units remain distinct', () => {
   assert.equal(locationLabel({source_anchor:{kind:'paragraph',paragraph:4,section:['甲','乙']}}),'甲 › 乙 · 第 4 段');
   assert.deepEqual(termFields({period:30,period_unit:'business_day'}),[['期限','30个工作日']]);
 });
+
+import {correction} from '../src/utils/corrections.ts';
+test('bounded periods and rates, only fields for the requested topic', () => {
+  assert.throws(() => correction('payment',values({period:'1'})),/同时/);
+  assert.throws(() => correction('renewal',values({notice_unit:'year'})),/同时/);
+  assert.throws(() => correction('breach',values({ratio_percent:'100.000001'})),/比例/);
+  const data = correction('payment',values({period:'0',period_unit:'calendar_day',notice_unit:'month',ratio_percent:'0.001'}));
+  assert.equal(data.period,0);
+  assert.equal(data.period_unit,'calendar_day');
+  assert.equal('notice_unit' in data,false);
+  assert.equal(data.ratio_percent,'0.001');
+});

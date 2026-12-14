@@ -11,7 +11,7 @@ const titles = {
 } as const;
 export type PageName = keyof typeof titles;
 export type Destination = { scope?: Scope; trace?: Trace; contract?: string };
-export type Routes = Partial<Record<PageName, (app: Workspace, page: Region, dest: Destination) => void>>;
+export type Routes = Record<PageName, (app: Workspace, page: Region, dest: Destination) => void>;
 
 export function checkedLibraries(data: Library[]) {
   if (!Array.isArray(data) || !data.every(lib => lib && typeof lib.id === 'string' && lib.id &&
@@ -147,9 +147,7 @@ export class Workspace {
     main.replaceChildren();
     main.focus({ preventScroll: true });
     const view = new Region(main, AbortSignal.any([this.signal, this.current.signal]));
-    const route = this.routes[page];
-    if (route) route(this, view, destination);
-    else view.show(empty(titles[page][1], this.name));
+    this.routes[page](this, view, destination);
   }
   changeLibrary(id: string) {
     if (id && !this.libraries.some(lib => lib.id === id)) return;

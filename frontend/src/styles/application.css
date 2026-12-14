@@ -113,3 +113,48 @@ blockquote { border-left: 3px solid #b7b2de; margin: 12px 0; padding: 4px 14px; 
   .composer-tools .filters-button { flex: none; }
   .follow-wrap { max-height: 43dvh; overflow-y: auto; }
 }
+
+/* Review */
+.extraction h3 { margin-top: 22px; }
+.extraction .clause .fields-data { margin-block: 10px; }
+.extraction, .snippets, .base, .candidates, .scan { margin-top: 14px; }
+.scan textarea { font-size: 14px; line-height: 1.9; }
+@media (max-width:550px) {
+  .dialog-content .inline-actions > input { flex: 1; }
+  .drawer .tab { font-size: 13px; }
+}
+
+/* Operations */
+.admin-row, .job-title, .attempt, .row-button, .history-doc { overflow-wrap: anywhere; }
+.admin-row { flex-wrap: wrap; }
+.admin-row > span { min-width: min(100%,195px); }
+.history-doc, .history-links { margin-top: 10px; }
+.job-title { min-width: 0; }
+.job-title span { min-width: 0; }
+.job-line { grid-template-columns: minmax(155px,1.7fr) minmax(172px,1.1fr) minmax(105px,.65fr) minmax(95px,.76fr) minmax(70px,.55fr); }
+.job-line .progress { font-size: 12px; }
+.job-head { grid-template-columns: minmax(155px,1.7fr) minmax(172px,1.1fr) minmax(105px,.65fr) minmax(95px,.76fr) minmax(70px,.55fr); }
+@media (max-width:1100px) {
+  .job-line .progress span + span::before { width: 8px; margin-inline: 2px; }
+}
+@media (max-width: 840px) {
+  .job-head { display: none; }
+  .job-line { grid-template-columns: minmax(0,1fr) auto; gap: 10px 2px; padding-inline: 12px; }
+  .job-line > div:nth-child(3) { grid-column: 2; grid-row: 1; text-align: right; }
+  .job-line .progress { grid-column: 1; grid-row: 2; }
+  .job-line time { grid-column: 1; grid-row: 3; }
+  .job-action { grid-column: 2; grid-row: 2/4; }
+  .section-title { flex-wrap: wrap; }
+  .section-title > .inline-actions { max-width: 100%; }
+  .section-title select { max-width: calc(100vw - 94px); }
+}
+@media (max-width: 390px) {
+  .job-line .progress { font-size: 11px; }
+  .job-line .progress span { gap: 2px; }
+  .job-line .status { font-size: 11px; padding: 3px 5px; }
+}
+
+/* Hide the dock in CSS before matchMedia can move it into a dialog. */
+@media (max-width: 1180px) {
+  .result > .evidence { display: none; }
+}

@@ -7,11 +7,14 @@ import { find, html, render, type Content } from './components/html.ts';
 import { icon } from './components/icons.ts';
 import { Workspace, type Routes } from './layouts/workspace.ts';
 
+import { tasks } from './pages/tasks.ts';
+import { admin } from './pages/admin.ts';
+import { historyPage } from './pages/history.ts';
 import { analysis } from './pages/analysis/index.ts';
 import { archive } from './pages/archive/list.ts';
 
 const root = find(document, '#root');
-const routes: Routes = { home: analysis, archive };
+const routes: Routes = { home: analysis, archive, tasks, admin, history: historyPage };
 
 function gate(body: Content, error = '') {
   document.title = 'DocPilot · 企业登录';
