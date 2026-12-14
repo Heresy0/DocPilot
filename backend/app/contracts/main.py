@@ -1,9 +1,8 @@
 from contextlib import asynccontextmanager
-from pathlib import Path
 from time import monotonic
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
     CollectorRegistry,
@@ -15,7 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import Headers
 
-from ..api.frontend import _issuer_origin, browser_settings
+from ..api.frontend import browser_settings
 from ..db.session import create_database_engine, create_session_factory
 from ..governance.redis_client import create_redis_client
 from ..governance.tenant_rate_limiter import TenantRateLimiter
@@ -31,8 +30,6 @@ from .synthesis import configured_synthesis
 from .telemetry import MeasuredReranker, Telemetry
 from .vectors import ContractVectors
 
-STATIC = Path(__file__).parent / "static"
-AUTH_SCRIPT = Path(__file__).parents[1] / "static" / "auth.js"
 
 
 class UploadLimit:
@@ -168,28 +165,11 @@ def create_app(settings=None, *, session_factory=None, token_verifier=None, vect
             response.headers.setdefault("Cache-Control", "private, no-store")
         return response
 
-    @application.get("/", include_in_schema=False)
-    def page(request: Request):
-        issuer = _issuer_origin(request.app.state.settings.oidc_issuer)
-        return FileResponse(STATIC / "index.html", headers={
-            "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
-            f"connect-src 'self' {issuer}; img-src 'self' data:; frame-src blob:; "
-            "base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-        })
-
     @application.get("/ui/config", include_in_schema=False)
     def ui_config(request: Request):
         config = browser_settings(request)
         config["analysis_provider"] = getattr(request.app.state.synthesis, "provider", None)
         return JSONResponse(config, headers={"Cache-Control": "no-store"})
-
-    @application.get("/ui/assets/{name}", include_in_schema=False)
-    def asset(name: str):
-        if name not in {"auth.js", "workspace.js", "workspace.css", "operations.js"}:
-            raise HTTPException(404, "资源不存在。")
-        return FileResponse(AUTH_SCRIPT if name == "auth.js" else STATIC / name,
-                            headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
     @application.get("/health/ready", include_in_schema=False)
     def health(request: Request):

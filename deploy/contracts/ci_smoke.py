@@ -8,6 +8,7 @@ import secrets
 import subprocess
 import tempfile
 import time
+from urllib.parse import urlsplit
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -36,6 +37,37 @@ def _request(session, method, url, expected=200, **parameters):
     if response.status_code != expected:
         raise RuntimeError(f"{method} {response.request.path_url}: expected HTTP {expected}, got {response.status_code}")
     return response
+
+
+def _verify_gateway(api):
+    """Check the browser boundary before creating any authenticated session."""
+    origin = api.removesuffix("/api")
+    with requests.Session() as session:
+        session.trust_env = False
+        home = _request(session, "GET", origin + "/")
+        assert "text/html" in home.headers["Content-Type"] and "DocPilot" in home.text
+        assert "no-store" in home.headers["Cache-Control"]
+        assert home.headers["Referrer-Policy"] == "no-referrer"
+        assert home.headers["X-Content-Type-Options"] == "nosniff"
+        config = _request(session, "GET", origin + "/ui/config")
+        assert "no-store" in config.headers["Cache-Control"]
+        settings = config.json()
+        assert set(settings) == {"issuer", "client_id", "max_upload_bytes", "base_path", "workspaces", "analysis_provider"}
+        issuer = urlsplit(settings["issuer"])
+        csp = {part.strip() for part in home.headers["Content-Security-Policy"].split(";")}
+        assert {"default-src 'self'", "frame-ancestors 'none'", "object-src 'none'", "frame-src blob:",
+                f"connect-src 'self' {issuer.scheme}://{issuer.netloc}"} <= csp
+        assets = re.findall(r'(?:src|href)="\./assets/([\w.-]+)"', home.text)
+        assert {"js", "css", "svg"} <= {name.rsplit(".", 1)[-1] for name in assets}
+        for name in assets:
+            response = _request(session, "GET", origin + "/assets/" + name)
+            assert "immutable" in response.headers["Cache-Control"] and response.content
+        assert _request(session, "GET", origin + "/health/ready").json()["status"] == "ready"
+        assert "no-store" in _request(session, "GET", api + "/contracts", expected=401).headers["Cache-Control"]
+        for path in ("/metrics", "/health/dependencies", "/openapi.json", "/ui/assets/workspace.js",
+                     "/assets/not-a-real-file.js", "/unknown"):
+            response = _request(session, "GET", origin + path, expected=404)
+            assert "DocPilot" not in response.text
 
 
 def _token(session, keycloak, realm, **data):
@@ -134,7 +166,8 @@ def _authenticated_fixture(session, api, keycloak, compose, admin_username, admi
 
 def main():
     keycloak = _origin("keycloak", "8080")
-    api = f"{_origin('api', '8000')}/api"
+    api = f"{_origin('frontend', '8080')}/api"
+    _verify_gateway(api)
     with requests.Session() as session, _authenticated_fixture(
         session, api, keycloak, COMPOSE, "contracts-admin", os.environ["CONTRACT_KEYCLOAK_ADMIN_PASSWORD"],
     ), tempfile.TemporaryDirectory(prefix="contract-ci-") as directory:

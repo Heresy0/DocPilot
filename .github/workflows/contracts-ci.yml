@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'backend/app/**'
+      - 'frontend/**'
+      - 'FRONTEND_PLAN.md'
       - 'deploy/contracts/**'
       - 'tests/**'
       - '.dockerignore'
@@ -64,7 +66,7 @@ jobs:
           CONTRACT_TEST_AMQP_URL: amqp://contracts_test:ephemeral_ci_rabbitmq@127.0.0.1:${{ job.services.rabbitmq.ports[5672] }}/contracts_test
         run: python -m pytest -q tests
 
-  mobile-layout:
+  frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -73,15 +75,20 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - name: Check contract login and refresh
-        run: node --test tests/frontend/auth.test.mjs
-      - name: Check archive filters and mobile layouts
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build independent workspace and check types
+        working-directory: frontend
         run: |
-          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.62.1
-          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Check PKCE, request permissions, evidence and operations
+        working-directory: frontend
+        run: |
+          npm test
           export CHROME_BIN="$(command -v google-chrome)"
-          node tests/contract_layout.cjs
+          npm run test:browser
 
   deploy-smoke:
     runs-on: ubuntu-latest

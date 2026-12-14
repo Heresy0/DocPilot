@@ -3,6 +3,4 @@
 *.docx binary
 *.sh text eol=lf
 deploy/contracts/** text eol=lf
-backend/app/contracts/static/** text eol=lf
-backend/app/static/** text eol=lf
 tests/fixtures/contract_*.json text eol=lf

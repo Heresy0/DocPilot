@@ -1,0 +1,14 @@
+**
+!package.json
+!package-lock.json
+!index.html
+!tsconfig.json
+!vite.config.ts
+!src/
+!src/**
+!public/
+!public/**
+!Caddyfile
+!start.sh
+**/.env*
+**/.secrets/

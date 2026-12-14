@@ -83,8 +83,6 @@ services:
       CONTRACT_RERANK_MODEL: ${CONTRACT_RERANK_MODEL:-}
     volumes:
       - originals:/app/data/contracts
-    ports:
-      - 127.0.0.1:${CONTRACT_PORT:-8012}:8000
     depends_on:
       migrate: {condition: service_completed_successfully}
     healthcheck:
@@ -93,6 +91,24 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 20
+    restart: unless-stopped
+
+  frontend:
+    image: ${CONTRACT_FRONTEND_IMAGE:-docpilot-frontend:local}
+    build:
+      context: ../../frontend
+    environment:
+      CONTRACT_OIDC_ISSUER: ${CONTRACT_OIDC_ISSUER:?Set CONTRACT_OIDC_ISSUER in deploy/contracts/.env}
+    ports:
+      - 127.0.0.1:${CONTRACT_PORT:-8012}:8080
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1:8080/ && wget -q -O /dev/null http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 12
     restart: unless-stopped
 
   outbox-relay:

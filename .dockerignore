@@ -4,12 +4,6 @@
 !backend/
 !backend/app/
 !backend/app/**/*.py
-!backend/app/static/
-!backend/app/static/auth.js
-!backend/app/contracts/static/
-!backend/app/contracts/static/*.html
-!backend/app/contracts/static/*.css
-!backend/app/contracts/static/*.js
 **/__pycache__/
 **/.secrets/
 **/.env*

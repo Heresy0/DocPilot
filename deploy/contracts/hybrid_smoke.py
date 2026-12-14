@@ -13,7 +13,7 @@ import requests
 
 from scripts.contract_demo import generate
 
-from .ci_smoke import _authenticated_fixture, _origin, _request, _upload_cases, _verify
+from .ci_smoke import _authenticated_fixture, _origin, _request, _upload_cases, _verify, _verify_gateway
 from .renewal_http_cases import verify_cases, write_corpus
 
 
@@ -212,10 +212,11 @@ def run(project, env_file, skip_build, *, embedding_url, embedding_model, collec
     auth = configured["services"]["keycloak"]["environment"]
     assert auth["KC_BOOTSTRAP_ADMIN_PASSWORD"], "Set the isolated Keycloak test administrator password"
     if not skip_build:
-        _call(compose, lexical, "build", "api")
+        _call(compose, lexical, "build", "api", "frontend")
     _call(compose, lexical, "up", "--no-build", "--wait", "--wait-timeout", "180")
     _snapshot(compose, lexical, {})
-    api = f"{_origin('api', '8000', compose)}/api"
+    api = f"{_origin('frontend', '8080', compose)}/api"
+    _verify_gateway(api)
     keycloak = _origin("keycloak", "8080", compose)
 
     with requests.Session() as session, tempfile.TemporaryDirectory(prefix="contract-hybrid-") as directory:

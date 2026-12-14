@@ -22,7 +22,8 @@ def test_demo_secrets_and_isolation(tmp_path):
         "api", "document-worker", "index-worker", "outbox-relay", "contract-artifacts",
         "contract-queue-metrics", "migrate", "keycloak", "contract-grafana")}
     services["api"]["environment"] = {"CONTRACT_VECTOR_MODE": "lexical"}
-    for i, key in enumerate(("api", "keycloak", "contract-grafana")):
+    services["frontend"] = {"image": manifest["frontend_image"]}
+    for i, key in enumerate(("frontend", "keycloak", "contract-grafana")):
         services[key]["ports"] = [{"host_ip": "127.0.0.1", "published": PORTS[i]}]
     config = {"name": manifest["project"], "services": services, "volumes": {}, "networks": {}}
     validate(config, manifest, target)
@@ -30,7 +31,11 @@ def test_demo_secrets_and_isolation(tmp_path):
     with pytest.raises(ValueError):
         validate(config, manifest, target)
     config["volumes"].clear()
-    services["api"]["ports"][0]["host_ip"] = "0.0.0.0"
+    services["api"]["ports"] = services["frontend"]["ports"]
+    with pytest.raises(ValueError):
+        validate(config, manifest, target)
+    del services["api"]["ports"]
+    services["frontend"]["ports"][0]["host_ip"] = "0.0.0.0"
     with pytest.raises(ValueError):
         validate(config, manifest, target)
 
@@ -40,3 +45,22 @@ def test_invalid_ports_or_image_do_not_generate_secrets(tmp_path):
         with pytest.raises(ValueError):
             prepare(tmp_path / "bad", ports, image)
         assert not (tmp_path / "bad").exists()
+
+
+@pytest.mark.parametrize(("api", "ui"), [
+    ("platform:lab", None), (None, "frontend:lab"), ("shared:lab", "shared:lab"),
+    ("platform:lab", "bad:one\nBAD=two"),
+])
+def test_offline_requires_distinct_application_and_frontend_tags(tmp_path, api, ui):
+    with pytest.raises(ValueError):
+        prepare(tmp_path / "bad", PORTS, api, ui)
+    assert not (tmp_path / "bad").exists()
+
+
+def test_offline_tags_belong_to_the_correct_services(tmp_path):
+    target = tmp_path / "offline"
+    manifest = prepare(target, PORTS, "platform:lab", "frontend:lab")
+    assert manifest["offline"]
+    values = (target / "lab.env").read_text("utf8").splitlines()
+    assert "CONTRACT_IMAGE=platform:lab" in values
+    assert "CONTRACT_FRONTEND_IMAGE=frontend:lab" in values

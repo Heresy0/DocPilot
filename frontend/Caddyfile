@@ -1,0 +1,47 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:8080 {
+	root * /srv
+	header {
+		Referrer-Policy no-referrer
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+	}
+
+	@upstream path /api /api/* /ui/config /health/ready
+	handle @upstream {
+		reverse_proxy api:8000 {
+			header_down Cache-Control "private, no-store"
+		}
+	}
+
+	@home path / /index.html
+	handle @home {
+		header Cache-Control "no-store"
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' {$OIDC_ORIGIN}; img-src 'self' data:; frame-src blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+		file_server
+	}
+
+	@asset {
+		path /assets/*
+		file
+	}
+	handle @asset {
+		header Cache-Control "public, max-age=31536000, immutable"
+		encode gzip
+		file_server
+	}
+
+	handle /FONT-OFL.txt {
+		file_server
+	}
+
+	handle {
+		header Cache-Control "no-store"
+		respond 404
+	}
+}

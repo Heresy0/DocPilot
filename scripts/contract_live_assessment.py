@@ -87,6 +87,10 @@ def setup(args):
     }
     services = {name: {"mem_limit": f"{mb}m", "memswap_limit": f"{mb}m", "cpus": 1.75, "restart": "no"}
                 for name, mb in limits.items()}
+    # This private assessment reads internal metrics and never launches the UI.
+    # Keep the temporary loopback probe scoped to this one-off project.
+    services["frontend"] = {"profiles": ["unused-ui"]}
+    services["api"]["ports"] = [f"127.0.0.1:{args.port}:8000"]
     services["keycloak"]["environment"] = {"JAVA_OPTS_KC_HEAP": "-Xms64m -Xmx224m",
                                            "JAVA_OPTS_APPEND": "-XX:ActiveProcessorCount=2"}
     services["contract-milvus"]["environment"] = {"GOMAXPROCS": "2", "OMP_NUM_THREADS": "2"}

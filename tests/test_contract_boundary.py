@@ -1,4 +1,5 @@
 """Protect the standalone contract build and its authorization boundary."""
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -16,6 +17,11 @@ def test_standalone_application():
     assert not (root / "knowledge").exists()
     assert not (root / "main.py").exists()
     assert not (root / "static" / "index.html").exists()
+    assert not (root / "static" / "auth.js").exists()
+    assert not (root / "contracts/static/index.html").exists()
+    resources = {route.path for route in app.routes if hasattr(route, "path")}
+    assert "/" not in resources and "/ui/assets/{name}" not in resources
+    assert {"/ui/config", "/health/ready", "/health/dependencies", "/metrics"} <= resources
     assert not (root / "api" / "qa.py").exists()
     paths = set(app.openapi()["paths"])
     assert all("manufacturing" not in path for path in paths)
@@ -25,6 +31,15 @@ def test_standalone_application():
                              max_upload_bytes=1000, unified_workspace_navigation=True)
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=config)), scope={})
     assert browser_settings(request)["workspaces"] == []
+
+
+def test_frontend_inventory_covers_published_contract_operations():
+    plan = (Path(__file__).resolve().parents[1] / "FRONTEND_PLAN.md").read_text("utf-8")
+    documented = re.findall(r"^\| [ADQRT]\d{2} \| `([A-Z]+) (/api/[\w/{}-]+)` \|", plan, re.MULTILINE)
+    published = {(method.upper(), path) for path, operations in app.openapi()["paths"].items()
+                 for method in operations if method in {"get", "post", "patch", "put", "delete"}}
+    assert documented and len(documented) == len(published)
+    assert set(documented) == published
 
 
 def test_vector_search_requires_authorized_library_and_generation(monkeypatch):

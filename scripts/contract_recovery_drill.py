@@ -131,7 +131,7 @@ class Drill:
                     "Unexpected existing Docker objects")
             require(all(not v.get("external") and v["name"].startswith(self.project + "_")
                         for v in config[kind + "s"].values()), "Only dedicated volumes and networks are allowed")
-        require(all(not config["services"][s].get("ports") for s in config["services"] if s != "api"),
+        require(all(not config["services"][s].get("ports") for s in config["services"] if s != "frontend"),
                 "No test service should publish a port")
         self.digest = self.call("docker", "image", "inspect", "--format", "{{.Id}}", self.report["image"])
         self.report["digest"] = self.digest

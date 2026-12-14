@@ -19,11 +19,14 @@ FILES = ("compose.yaml", "compose.options.yaml", "compose.services.yaml", "compo
 PORTS = (18012, 18182, 18312)
 
 
-def prepare(target, ports, image=None):
+def prepare(target, ports, image=None, frontend_image=None):
     if len(ports) != 3 or len(set(ports)) != 3 or any(not 1024 <= port <= 65535 for port in ports):
         raise ValueError("请指定三个不同的非特权端口")
-    if image and not re.fullmatch(r"[a-z0-9][a-z0-9._/-]*:[a-zA-Z0-9_.-]+", image):
-        raise ValueError("请使用已存在的本机镜像标签")
+    for tag in (image, frontend_image):
+        if tag and not re.fullmatch(r"[a-z0-9][a-z0-9._/-]*:[a-zA-Z0-9_.-]+", tag):
+            raise ValueError("请使用已存在的本机镜像标签")
+    if bool(image) != bool(frontend_image) or (image and image == frontend_image):
+        raise ValueError("离线运行需指定不同的应用镜像和前端镜像")
     if any(c in str(target) for c in '$"\r\n'):
         raise ValueError("请选择不含特殊字符的目录")
     target.mkdir(parents=True, exist_ok=False, mode=0o700)
@@ -44,7 +47,8 @@ def prepare(target, ports, image=None):
         if count != 1:
             raise ValueError(f"模板字段异常 {key}")
     tag = image or f"enterprise-contract-platform:{project}"
-    template += f"\nCONTRACT_IMAGE={tag}\nCONTRACT_DASHBOARD_PORT={ports[2]}\n"
+    ui_tag = frontend_image or f"docpilot-frontend:{project}"
+    template += f"\nCONTRACT_IMAGE={tag}\nCONTRACT_FRONTEND_IMAGE={ui_tag}\nCONTRACT_DASHBOARD_PORT={ports[2]}\n"
     overlay = {"services": {
         "keycloak": {"volumes": [{"type": "bind", "source": (target / "realm.json").as_posix(),
                                   "target": "/opt/keycloak/data/import/contracts-realm.json", "read_only": True}],
@@ -54,7 +58,8 @@ def prepare(target, ports, image=None):
         "contract-originals": {"mem_limit": "256m"},
         "contract-prometheus": {"mem_limit": "256m"},
     }}
-    manifest = {"project": project, "ports": list(ports), "subject": account["id"], "image": tag, "offline": bool(image)}
+    manifest = {"project": project, "ports": list(ports), "subject": account["id"],
+                "image": tag, "frontend_image": ui_tag, "offline": bool(image)}
     for name, content in {"realm.json": json.dumps(realm, ensure_ascii=False),
                           "overlay.json": json.dumps(overlay), "run.json": json.dumps(manifest),
                           "lab.env": template, "login.txt": account["username"] + "\n" + account["credentials"][0]["value"] + "\n"}.items():
@@ -78,7 +83,7 @@ def validate(config, manifest, directory):
     services = config["services"]
     exposed = [(k, p.get("host_ip"), int(p["published"])) for k, s in services.items() for p in s.get("ports", [])]
     expected = [(name, "127.0.0.1", value) for name, value in
-                zip(("api", "keycloak", "contract-grafana"), manifest["ports"], strict=True)]
+                zip(("frontend", "keycloak", "contract-grafana"), manifest["ports"], strict=True)]
     if sorted(exposed) != sorted(expected):
         raise ValueError("仅允许三个回环端口")
     for section in ("volumes", "networks"):
@@ -89,6 +94,8 @@ def validate(config, manifest, directory):
                  "contract-queue-metrics", "migrate"):
         if services[name]["image"] != manifest["image"]:
             raise ValueError("镜像设置不一致")
+    if services["frontend"]["image"] != manifest["frontend_image"]:
+        raise ValueError("前端镜像设置不一致")
     for item in services.values():
         for volume in item.get("volumes", []):
             if volume["type"] != "bind":
@@ -117,7 +124,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--name", default="demo", help="同一台机器上每个部署使用不同名称")
     parser.add_argument("--ports", type=int, nargs=3, default=PORTS, metavar=("APP", "LOGIN", "GRAFANA"))
-    parser.add_argument("--offline-image", help="本地已有应用镜像，同时禁止拉取其他镜像")
+    parser.add_argument("--offline-image", help="本地已有后端镜像，同时禁止拉取其他镜像")
+    parser.add_argument("--offline-frontend-image", help="离线运行使用的本地前端镜像")
     parser.add_argument("--action", choices=("create", "prepare", "start", "stop", "status"), default="create")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,30}", args.name):
@@ -126,9 +134,11 @@ def main():
     if args.action in {"create", "prepare"}:
         if directory.exists():
             parser.error("该演示目录已存在，恢复已准备的部署请加 --action start")
-        manifest = prepare(directory, args.ports, args.offline_image)
+        manifest = prepare(directory, args.ports, args.offline_image, args.offline_frontend_image)
     else:
         manifest = json.loads((directory / "run.json").read_text("utf8"))
+    if "frontend_image" not in manifest:
+        parser.error("旧演示环境仍使用单镜像，请用创建它的旧版脚本操作，或换名创建独立的双镜像演示。")
     cmd = compose(directory, manifest)
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("CONTRACT_", "COMPOSE_"))}
 
@@ -153,12 +163,13 @@ def main():
             with socket.socket() as probe:
                 probe.bind(("127.0.0.1", port))
     if not manifest["offline"] and args.action == "create":
-        run("build", "api")
+        run("build", "api", "frontend")
     if not manifest["offline"] and args.action == "start":
-        found = subprocess.run(["docker", "image", "inspect", manifest["image"]], env=env,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if found.returncode:
-            run("build", "api")
+        for service, key in (("api", "image"), ("frontend", "frontend_image")):
+            found = subprocess.run(["docker", "image", "inspect", manifest[key]], env=env,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if found.returncode:
+                run("build", service)
     run("up", "--no-build", "--pull", "never" if manifest["offline"] else "missing", "-d", "--wait", "--wait-timeout", "240")
     await_ready(f"http://127.0.0.1:{oidc}/realms/contracts/.well-known/openid-configuration")
     await_ready(f"http://127.0.0.1:{api}/health/ready")
