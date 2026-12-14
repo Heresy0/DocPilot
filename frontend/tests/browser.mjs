@@ -8,7 +8,7 @@ const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const origin = 'http://127.0.0.1:28112';
 const issuer = 'http://127.0.0.1:28182/realms/browser';
 const config = { issuer, client_id:'browser', base_path:'', max_upload_bytes:20971520, analysis_provider:'qwen' };
-const library = {id:'10000000-0000-4000-a000-000000000001',name:'验收合同库',permission:'admin'};
+import { library, results, rows, versions, source, hit } from './fixtures.mjs';
 const browser = await chromium.launch({
   headless:true, executablePath:process.env.CHROME_BIN,
   args:['--disable-background-networking'],
@@ -91,8 +91,129 @@ async function authentication() {
   assert(reader.ended());
   await page.close();
 }
+const widths = [320,360,375,390,399,414,430,510,640,768,905,1024,1280,1350,1540];
+async function layout(page, name) {
+  for (const width of widths) {
+    await page.setViewportSize({width,height:width < 760 ? 800 : 900});
+    const issues = await page.evaluate(async () => {
+      await document.fonts.ready;
+      return [...document.querySelectorAll('html,body,#main,.welcome,.composer,.conversation,.result-scroll,.content,.table-wrap,.toolbar,.dialog-content,dialog[open],.actions,.section-title,.job-line,.evidence-content')]
+        .filter(el => el.clientWidth > 0 && el.scrollWidth - el.clientWidth > 2)
+        .map(el => [el.className || el.id || el.tagName, el.scrollWidth-el.clientWidth]);
+    });
+    assert.deepEqual(issues, [], name+' '+width+' horizontal overflow '+JSON.stringify(issues));
+  }
+  await page.setViewportSize({width:1440,height:900});
+}
+async function core() {
+  const calls = [];
+  const {page,click,login} = await workspace({api:async (path,req,reply) => {
+    const params = new URL(req.url()).searchParams;
+    if (path === '/api/contracts') {
+      const offset = Number(params.get('offset') || 0);
+      await reply({total:rows.length,items:rows.slice(offset,offset+20)});
+    } else if (path === '/api/contracts/analyze') {
+      const body = req.postDataJSON();
+      calls.push(body);
+      if (body.question === '拒绝') await reply({detail:'请核对主题'},422);
+      else await reply(results(calls.length,body));
+    } else if (path === '/api/contracts/compare') {
+      const result = results(1,req.postDataJSON());
+      delete result.analysis;
+      await reply(result);
+    } else if (path === '/api/contracts/full-text') {
+      const result = results(1,req.postDataJSON());
+      delete result.analysis;
+      result.scope = {mode:'full_text'};
+      await reply(result);
+    } else if (path === '/api/contracts/doc-0') await reply({...rows[0],versions});
+    else if (path.endsWith('/context/chunk-1')) await reply({items:[{text:'完整章节',matched:true}],count:1,next_offset:null});
+    else if (path.endsWith('/version-diff')) await reply({
+      old_version_id:'v1', new_version_id:'v2',counts:{added:0,removed:0,modified:1},changes:[{kind:'modified',old:[{...source,text:'旧条款'}],new:[source]}],
+    });
+    else return false;
+    return true;
+  }});
+  await login();
+  const question = page.locator('#question');
+  await question.waitFor();
+  await layout(page,'home');
+  await question.fill('比较付款期限');
+  async function grant(plan,summary) {
+    await click('模型授权');
+    const dialog = page.getByRole('dialog');
+    for (const [name, checked] of Object.entries({plan,summary})) {
+      const box = dialog.locator('input[name='+name+']');
+      assert.equal(await box.isChecked(),false);
+      if (checked) await box.check();
+    }
+    await click('确认本次选择');
+  }
+  await grant(true,true);
+  await question.fill('比较付款期限和付款条款');
+  await grant(true,false);
+  await question.press('Enter');
+  await page.getByText('付款条款原句。',{exact:false}).first().waitFor();
+  assert.equal(calls[0].qwen_plan_consent,true);
+  assert.equal(calls[0].generate,false);
+  await layout(page,'result');
+  await click('收起原文证据');
+  await page.locator('.analysis-line .citation').click();
+  await page.locator('.evidence summary').last().click();
+  await page.getByText('完整章节').waitFor();
+  await click('下一页');
+  await page.getByRole('button',{name:'上一页',exact:true,disabled:false}).waitFor();
+  assert.equal(calls[1].page_plan_id,'trace-1');
+  assert(!('qwen_plan_consent' in calls[1]));
+  await question.fill('续约条件呢');
+  await grant(false,true);
+  await click('提交追问');
+  await page.getByText('本页再次核对。',{exact:false}).first().waitFor();
+  assert.deepEqual(calls[2],{question:'续约条件呢',previous_trace_id:'trace-2',offset:0,generate:true,qwen_consent:true});
+  await click('上一轮');
+  await page.setViewportSize({width:390,height:780});
+  await page.locator('.analysis-line .citation').click();
+  await page.getByRole('dialog').getByText('原文证据',{exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({width:1440,height:900});
+  await click('新建分析');
+  await question.fill('拒绝');
+  await grant(true,true);
+  await click('提交查询');
+  await page.getByText('请核对主题').waitFor();
+  await grant(false,false);
+  await question.fill('30 个工作日');
+  await page.locator('.mode-button').click();
+  await page.getByText('精确原文',{exact:false}).click();
+  await click('提交查询');
+  await page.locator('.literal-hit mark').first().waitFor();
+  assert.equal(await page.locator('.literal-hit mark').first().textContent(),'30 个工作日');
+  await click('合同档案');
+  await page.locator('.archive-link').first().waitFor();
+  await layout(page,'archive');
+  await page.locator('[data-pick]').first().check();
+  await click('下一页');
+  await page.locator('[data-pick="doc-20"]').check();
+  await click('上一页');
+  await page.locator('[data-pick="doc-0"]').waitFor();
+  assert(await page.locator('[data-pick="doc-0"]').isChecked());
+  await page.locator('.archive-link').first().click();
+  await click('版本记录');
+  await layout(page,'versions');
+  await click('比较版本');
+  await page.getByText('旧条款').waitFor();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await click('比较所选');
+  await page.getByText('已选 2 份合同').waitFor();
+  await question.fill('比较付款期限');
+  await click('提交查询');
+  await page.locator('.matrix').waitFor();
+  await page.close();
+}
 try {
   await authentication();
+  await core();
   assert.deepEqual(errors, []);
   console.log('Browser checks passed');
 } finally { await browser.close(); }

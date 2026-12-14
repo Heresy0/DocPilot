@@ -7,8 +7,11 @@ import { find, html, render, type Content } from './components/html.ts';
 import { icon } from './components/icons.ts';
 import { Workspace, type Routes } from './layouts/workspace.ts';
 
+import { analysis } from './pages/analysis/index.ts';
+import { archive } from './pages/archive/list.ts';
+
 const root = find(document, '#root');
-const routes: Routes = {};
+const routes: Routes = { home: analysis, archive };
 
 function gate(body: Content, error = '') {
   document.title = 'DocPilot · 企业登录';
