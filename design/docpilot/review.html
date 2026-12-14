@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>DocPilot · 设计评审</title>
+  <link rel="icon" href="./assets/ribbon.svg">
+  <style>
+    @font-face { font-family: "Noto Sans SC"; src: url("./assets/noto-sans-sc-variable.woff2"); font-weight: 100 900; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f6f8; color: #253044; font: 14px/1.6 "Noto Sans SC",sans-serif; }
+    a { text-decoration: none; color: #5753c8; }
+    a:hover { text-decoration: underline; }
+    header { background: white; border-bottom: 1px solid #e1e5ec; }
+    header>div, main { width: min(1600px,95%); margin: auto; }
+    header>div, .links, .tools, nav, h1, figure, .switch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; }
+    header>div, .tools { justify-content: space-between; padding: 17px 0; }
+    h1 { font-weight: 575; gap: 9px; font-size: 19px; margin: 0; letter-spacing: -.025em; }
+    h1 span { margin-left: 7px; font-size: 13px; color: #697589; font-weight: 425; }
+    .links, figcaption { font-size: 13px; }
+    .tools { padding: 18px 0; }
+    button { background: none; font: inherit; cursor: pointer; padding: 7px 11px; color: #475467; border: 0; border-radius: 7px; }
+    button:hover { background: #e7eaf0; }
+    nav { gap: 3px; }
+    nav [aria-pressed=true] { color: #5753c8; background: #e8e6fb; font-weight: 525; }
+    .switch { background: #e9ecf2; padding: 3px; border-radius: 8px; gap: 0; font-size: 13px; }
+    .switch button { padding: 5px 12px; }
+    .switch [aria-pressed=true] { background: white; color: #5753c8; }
+    figure { margin: 0; gap: 14px; flex-direction: column; }
+    figure img { display: block; width: 100%; height: auto; max-height: calc(100dvh - 220px); object-fit: contain; border-radius: 7px; }
+    figure a { display: block; max-width: 100%; background: white; border-radius: 8px; box-shadow: 0 0 0 1px #e1e5ec,0 4px 16px #25304407; }
+    #frames { display: flex; gap: 24px; justify-content: center; }
+    #frames a { max-width: min(100%, calc((100dvh - 220px) * var(--aspect))); }
+    .wide { --aspect: 1.6; }
+    .phone { --aspect: .46209; }
+    figcaption { color: #697589; }
+    aside { padding: 16px 0 24px; color: #697589; font-size: 13px; text-align: center; }
+    @media (max-height:600px), (max-width:900px) {
+      #frames { flex-direction: column; }
+      #frames a, figure img { max-height: none; max-width: 100%; }
+      .tools { justify-content: center; }
+      nav { justify-content: center; }
+      button { font-size: 13px; padding-inline: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <header><div>
+    <h1><img src="./assets/ribbon.svg" alt="" width="31" height="31">DocPilot<span>设计评审 · 合成数据</span></h1>
+    <div class="links"><a id="phone" href="./mobile.html">手机交互预览 ↗</a><a id="open" href="./index.html">打开当前原型 ↗</a></div>
+  </div></header>
+  <main>
+    <div class="tools">
+      <nav aria-label="选择页面">
+        <button data-page="home">智能分析</button><button data-page="consent">模型授权</button><button data-page="result">分析结果</button>
+        <button data-page="evidence">原文证据</button><button data-page="archive">合同档案</button>
+        <button data-page="detail">合同详情</button><button data-page="versions">版本差异</button><button data-page="tasks">任务中心</button>
+      </nav>
+      <div class="switch" role="group" aria-label="屏幕尺寸">
+        <button data-device="both">并排</button><button data-device="desktop">桌面</button><button data-device="mobile">手机</button>
+      </div>
+    </div>
+    <div id="frames" aria-live="polite"></div>
+    <aside>Chrome 实际截图 · 点击图片查看原尺寸 · 左右方向键切换页面</aside>
+  </main>
+  <script>
+    const pages = [...document.querySelectorAll('[data-page]')];
+    const devices = [...document.querySelectorAll('[data-device]')];
+    let device = innerWidth>900?'both':'mobile';
+    function show() {
+      const page = pages.find(b=>b.dataset.page===location.hash.slice(1)) || pages[0];
+      const id = page.dataset.page;
+      document.querySelector('#open').href='./index.html#'+id;
+      document.querySelector('#phone').href='./mobile.html#'+id;
+      for (const b of pages) b.setAttribute('aria-pressed',String(b===page));
+      for (const b of devices) b.setAttribute('aria-pressed',String(b.dataset.device===device));
+      const frames = document.querySelector('#frames');
+      frames.replaceChildren();
+      for (const kind of ['desktop','mobile']) {
+        if (device!=='both' && device!==kind) continue;
+        const desktop=kind==='desktop';
+        const figure=document.createElement('figure');
+        const link=document.createElement('a');
+        const img=document.createElement('img');
+        const caption=document.createElement('figcaption');
+        const slug=desktop && id==='evidence'?'result':id;
+        figure.className=desktop?'wide':'phone';
+        img.src=link.href='./shots/'+kind+'-'+slug+'.png';
+        caption.textContent=(desktop?'桌面 · 1440 × 900':'手机 · 390 × 844')+'　'+page.textContent;
+        img.alt=caption.textContent;
+        link.append(img);
+        figure.append(link,caption);
+        frames.append(figure);
+      }
+    }
+    pages.forEach(b=>b.onclick=()=>location.hash=b.dataset.page);
+    devices.forEach(b=>b.onclick=()=>{device=b.dataset.device; show();});
+    window.addEventListener('hashchange',show);
+    window.addEventListener('keydown',e=>{
+      if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
+      const at=pages.findIndex(b=>b.getAttribute('aria-pressed')==='true');
+      pages[(at+(e.key==='ArrowLeft'?-1:1)+pages.length)%pages.length].click();
+    });
+    show();
+  </script>
+</body>
+</html>
