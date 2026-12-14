@@ -1,4 +1,4 @@
-import { query } from '../api/client.ts';
+import { message, query } from '../api/client.ts';
 import { button, empty, failure, Modal, pager, Region, select, status, tiny, tool, when } from '../components/controls.ts';
 import { find, html, on, render } from '../components/html.ts';
 import { icon } from '../components/icons.ts';
@@ -62,7 +62,7 @@ export function tasks(app: Workspace, page: Region, dest: Destination) {
         const open = job.id === expanded;
         const toggle = () => { expanded = open ? '' : job.id; draw(); };
         const jobStatus = job.status === 'awaiting_review' ? '待复核' : states[job.status];
-        return html`<div class="job ${open ? 'expanded' : ''}">
+        return html`<div class="job ${open ? 'expanded' : ''}" data-job="${job.id}">
           <div class="job-line">
             ${button(html`${icon(open ? 'down' : 'chevron',15)}
               <span>${tiny(job.title, job.number + '　·　V' + job.version)}</span>`,
@@ -85,11 +85,47 @@ export function tasks(app: Workspace, page: Region, dest: Destination) {
           </div>`}</div>`;
       }
       let check: AbortController | undefined;
+      const paused = () => document.hidden || !!document.querySelector('dialog[open]');
+      const active = () => data.items.some(j => j.status === 'running' || j.status === 'queued');
+      let remaining = 40;
+      let timer: number;
+      signal.addEventListener('abort', () => window.clearTimeout(timer), { once:true });
+      function schedule() {
+        if (signal.aborted || !active()) return;
+        if (remaining > 0) timer = window.setTimeout(update, 3000);
+        else find(list.root,'.list-check').textContent = '自动刷新已暂停，可点击刷新任务获取最新进度。';
+      }
+      async function update() {
+        if (signal.aborted) return;
+        if (paused()) return schedule();
+        remaining--;
+        try {
+          const latest = await app.api.get<typeof data>(path, signal);
+          if (signal.aborted) return;
+          if (paused()) return schedule();
+          if (!latest.items.length) return refresh();
+          if (JSON.stringify(latest) !== JSON.stringify(data)) {
+            const focused = document.activeElement?.closest<HTMLElement>('[data-job]');
+            const focusId = focused?.dataset.job;
+            const action = document.activeElement?.closest('.job-action');
+            data = latest;
+            draw();
+            if (focusId) {
+              const row = Array.from(list.root.querySelectorAll<HTMLElement>('[data-job]'))
+                .find(r => r.dataset.job === focusId);
+              row?.querySelector<HTMLButtonElement>(action ? '.job-action button' : '.job-title')?.focus({preventScroll:true});
+            }
+          }
+          schedule();
+        } catch (error) {
+          if (!signal.aborted) find(list.root,'.list-check').textContent = message(error) + ' 请刷新任务。';
+        }
+      }
       function draw() {
         check?.abort();
         list.show(html`<div class="jobs list">
           <div class="job-head"><span>合同与版本</span><span>处理进度</span><span>状态</span><span>创建时间</span><span>操作</span></div>
-          ${data.items.map(jobLine)}</div>
+          ${data.items.map(jobLine)}</div><div class="list-check hint" role="status"></div>
           ${pager(`第 ${offset+1}–${offset+data.items.length} 项，共 ${data.total} 项`,
             offset ? () => {expanded='';renderList(offset-limit);} : undefined, data.next_offset != null ?
               () => {expanded='';renderList(data.next_offset!);} : undefined)}`);
@@ -98,23 +134,20 @@ export function tasks(app: Workspace, page: Region, dest: Destination) {
         const target = find(list.root,'.job-check');
         check = new AbortController();
         const life = AbortSignal.any([check.signal,signal]);
-        let attempts = 0;
-        let timer: number;
-        life.addEventListener('abort', () => window.clearTimeout(timer), {once:true});
-        const poll = async () => {
-          if (life.aborted) return;
-          if (document.hidden || document.querySelector('dialog[open]')) { timer = window.setTimeout(poll,3000); return; }
+        const verify = async () => {
+          if (life.aborted || paused()) return;
           try {
             const current = await app.api.get<TaskState>('/api/contract-tasks/'+job.id,life);
-            if (current.status !== job.status || current.attempts !== job.attempts || current.stage !== job.stage) return refresh();
-            if (['running','queued'].includes(current.status) && ++attempts < 20) timer = window.setTimeout(poll,3000);
+            if (!life.aborted && !paused() && (current.status !== job.status || current.attempts !== job.attempts ||
+                current.stage !== job.stage)) refresh();
           } catch (error) {
             if (!life.aborted) render(target,failure(error,refresh));
           }
         };
-        void poll();
+        void verify();
       }
       draw();
+      schedule();
     });
   }
   renderList();

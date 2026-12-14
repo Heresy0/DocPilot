@@ -15,6 +15,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     cors: false,
+    fs: { strict: true, allow: [import.meta.dirname] },
     proxy: { '^/api/': target.origin, '^/ui/config(?:\\?|$)': target.origin },
   },
   build: { target: 'es2022', sourcemap: false },

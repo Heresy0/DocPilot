@@ -452,9 +452,9 @@ dialog::backdrop { background: #18223943; }
   .archive-table .end-cell { position: absolute; top: 7px; right: 6px; padding: 0; }
   .end-cell .icon-button { width: 38px; height: 38px; }
   .matrix td:first-child { padding: 0 0 10px; flex-wrap: wrap; gap: 3px 10px; }
-  .matrix td:not(:first-child) { display: grid; grid-template-columns: 68px minmax(0,1fr); gap: 0 12px; text-align: right; }
+  .matrix td:not(:first-child) { display: grid; grid-template-columns: 60px minmax(0,1fr); gap: 0 12px; align-items: start; text-align: left; }
   .matrix td small { grid-column: 2; margin-top: 1px; }
-  .matrix .fact { justify-content: flex-end; }
+  .matrix .fact { justify-content: flex-start; }
   .citation { width: 26px; height: 26px; }
   .matrix tr { padding: 13px 14px 10px; }
   .job-head { display: none; }

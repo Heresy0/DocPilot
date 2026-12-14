@@ -3,7 +3,7 @@ import { html } from '../../components/html.ts';
 import { icon } from '../../components/icons.ts';
 import { clauseFields } from '../../components/source.ts';
 import type { Workspace } from '../../layouts/workspace.ts';
-import type { Analysis, Finding, ResultPage, Row, Step } from '../../types/analysis.ts';
+import type { Analysis, Finding, ResultPage, Row, Step, VersionChange } from '../../types/analysis.ts';
 import { kinds, states, topics, type Kind } from '../../types/contracts.ts';
 import { renewals, termFields, units, type Evidence, type Source } from '../../types/evidence.ts';
 import { openDetail } from '../archive/detail.ts';
@@ -17,8 +17,10 @@ const steps: Record<string,string> = {
 };
 const planLabels: Record<string,string> = {
   qwen:'主题由 Qwen 识别，合同范围和条件由系统核对。', rules_fallback:'云端主题识别未成功，已按本地规则解析。',
-  previous_page:'已沿用首次识别的主题。', rules:'按本地规则解析。',
+  previous_page:'已沿用首次识别的主题。', rules:'按本地规则解析。', rules_scope:'已按本地规则核对范围和条件。',
 };
+const methods = {hybrid:'混合检索',lexical:'词法检索',none:'无可检索版本'};
+const output = {structured:'档案字段',extractive:'原文摘录',model_assisted:'模型辅助选句'};
 const synthesis: Record<string,string> = {
   verified:'已核对引用原文和期限差值，请确认条款适用条件。', rejected:'模型响应超时或未通过校验，已保留原文证据。',
   consent_required:'本次未授权发送至百炼，已保留原文证据。', unconfigured:'模型未配置，已保留原文证据。',
@@ -77,12 +79,34 @@ function cell(row: Row, topic: string, reader: Reader) {
       html`<span class="gap">${states[item?.status || ''] || '证据不足'}</span>`}
     ${Boolean(evidence.length || extract.length) && html`<details class="row-sources">
       <summary>条款与依据</summary>
+      ${item?.retrieval_mode && html`<small>${methods[item.retrieval_mode]}</small>`}
       ${summary && html`<p>${summary}</p>`}
       ${extract.map(c => html`<div><small>提取候选 · 待核对</small>${clauseFields(c)}${cite(c.source)}</div>`)}
       ${evidence.map(s => html`<blockquote>${s.text} ${cite(s)}</blockquote>`)}</details>`}
     ${item?.amendments?.map(link => html`<details><summary>补充协议</summary><p>${link.scope_note}</p>
       ${reader.source(link.base,topic,'主合同 V' + link.base.version)}
       ${reader.source(link.amendment,topic,'补充协议 V' + link.amendment.version)}</details>`)}`;
+}
+
+function changes(diff: VersionChange, reader: Reader) {
+  const names = {added:'新增',modified:'修改',removed:'删除'};
+  if (!diff.term_changes?.length) return null;
+  return html`<details class="change-summary">
+    <summary>自动提取的条款变化 · ${diff.term_changes.length} 项</summary>
+    <small>多条无法唯一配对时会分列新增和删除，请核对双方原文。</small>
+    ${diff.term_changes.map(change => html`<div>
+      <strong>${topics[change.topic] || change.topic} · ${names[change.kind]}</strong>
+      ${(['old','new'] as const).map(side => {
+        const clause = change[side];
+        if (!clause) return null;
+        const version = side === 'old' ? diff.from : diff.to;
+        const version_id = side === 'old' ? diff.old_version_id : diff.new_version_id;
+        const hit = {...clause.source,contract_id:diff.contract_id,version_id,version,title:diff.title};
+        return html`<p>${reader.source(hit,change.topic,'V' + version + ' 原文')}
+          ${termFields(clause).map(([key,value]) => key + ' ' + value).join(' · ')}</p>`;
+      })}
+    </div>`)}
+  </details>`;
 }
 
 function summary(a: Analysis, result: ResultPage, reader: Reader, detail: (id: string) => void) {
@@ -95,7 +119,8 @@ function summary(a: Analysis, result: ResultPage, reader: Reader, detail: (id: s
     ${a.summary.map(s => html`<p class="analysis-line">${s.text} ${refs(s.citations)}</p>`)}
     ${a.amendments.map(s => html`<p class="analysis-line">补充协议 · ${s.scope} ${refs(s.citations)}</p>`)}
     ${a.changes.map(s => html`<p class="analysis-line">${button(s.title, () => detail(s.contract_id),'contract-link')}
-      V${s.from} → V${s.to} · 新增 ${s.counts.added} · 修改 ${s.counts.modified} · 删除 ${s.counts.removed}</p>`)}
+      V${s.from} → V${s.to} · 正文片段新增 ${s.counts.added} · 修改 ${s.counts.modified} · 删除 ${s.counts.removed}</p>
+      ${changes(s, reader)}`)}
     ${a.comparisons.map(s => html`<p class="analysis-line">${s.text} ${refs(s.citations)}</p>`)}
     ${a.lines.map(s => html`<p class="analysis-line">${s.sentence} ${reader.byId(s.citation)}</p>`)}
     ${a.model !== 'off' && html`<p class="hint">${synthesis[a.model] || a.model}</p>`}
@@ -144,7 +169,8 @@ export function report(app: Workspace, owner: AbortSignal, result: ResultPage, r
         <small>甲方 ${r.party_a || '未填写'} · 乙方 ${r.party_b || '未填写'}</small>
         <small>${tiny(money(r.amount,r.currency),'到期 ' + (r.expires_on || '未填写'))}</small></span></div>`);
   return html`<h2>${title}</h2><div class="report-meta"><span>${data.count} ${literal ? '个命中片段' : '份合同'}</span><i></i>
-    <span>${scopeDetails(result)}</span></div>
+    <span>${scopeDetails(result)}</span>
+    ${!a && !literal && data.analysis_mode && html`<i></i><span>${output[data.analysis_mode]}</span>`}</div>
     ${data.rows.length > 0 && (data.truncated || offset > 0 || data.next_offset != null) &&
       html`<small>本页显示第 ${offset+1}–${offset+data.rows.length} ${literal ? '个片段' : '份合同'}
         ${data.truncated && offset+data.rows.length < data.count && data.next_offset == null && ' · 可缩小范围查看其余结果'}</small>`}

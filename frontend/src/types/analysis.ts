@@ -22,6 +22,7 @@ export interface Amendment {
 export interface Finding {
   topic?: string;
   status?: string;
+  retrieval_mode?: 'lexical' | 'hybrid' | 'none';
   summary?: { text: string; chunk_id?: string } | null;
   clauses?: Clause[];
   evidence?: Source[];
@@ -44,13 +45,23 @@ export interface Citation extends Evidence {
 }
 export interface Step { tool: string; elapsed_ms: number; source?: string }
 interface Statement { text: string; citations: number[] }
+export interface VersionChange {
+  contract_id:string;
+  title:string;
+  from:number;
+  to:number;
+  old_version_id:string;
+  new_version_id:string;
+  counts:Record<'added'|'modified'|'removed',number>;
+  term_changes?: {topic:string; kind:'added'|'modified'|'removed'; old:Clause|null; new:Clause|null}[];
+}
 export interface Analysis {
   steps: Step[];
   citations: Citation[];
   parents: Record<string, { kind:string; count:number; nearby: Source[] }>;
   summary: Statement[];
   missing: {contract_id:string; topic:string; reason:string}[];
-  changes: {contract_id:string; title:string; from:number; to:number; counts:Record<'added'|'modified'|'removed',number>}[];
+  changes: VersionChange[];
   amendments: {scope:string; citations:number[]}[];
   totals: { groups:{currency:string;amount:string;count:number}[]; without_amount_or_currency:number } | null;
   model: string;
@@ -76,6 +87,7 @@ export interface Results {
   trace_id: string;
   scope: {party?: string; topic?: string; topics?: string[]; mode?:string; filters?: Conditions};
   filters?: Conditions;
+  analysis_mode?: 'model_assisted' | 'extractive' | 'structured';
   analysis?: Analysis;
 }
 export interface ResultPage {

@@ -8,6 +8,8 @@ from uuid import UUID
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
+from pypdf.generic import IndirectObject
 from sqlalchemy import MetaData, create_engine, event, inspect, select
 
 from backend.app.contracts.__main__ import upgrade
@@ -21,6 +23,17 @@ from backend.app.contracts.worker import DocumentWorker, parse_contract_pdf
 from backend.app.db.bootstrap import bootstrap_initial_tenant
 from backend.app.db.session import create_session_factory
 from scripts.contract_demo import generate
+
+
+def test_demo_pdfs_have_renderable_indirect_page_streams(tmp_path):
+    generate(tmp_path)
+    files = list(tmp_path.glob("*.pdf"))
+    assert files
+    for path in files:
+        reader = PdfReader(path, strict=True)
+        for page in reader.pages:
+            assert isinstance(page.raw_get("/Contents"), IndirectObject)
+            assert page.extract_text().strip()
 
 
 def test_migration_is_independent_and_repeatable():

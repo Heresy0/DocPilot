@@ -60,16 +60,20 @@ export function analysis(app: Workspace, page: Region, destination: Destination)
     const signal = reset();
     page.show(html`<div class="welcome">${loading(search.mode === 'analysis' ? '正在分析合同…' : '正在检索合同…')}
       <div class="below-composer">${button('停止等待', () => home(search.scope, search.question),'text-button')}</div></div>`);
+    let rendering = false;
     try {
       const body = requestBody(search,app.config.analysis_provider,grants,offset);
       const data = checkResults(await app.api.write<Results>(routes[search.mode], signal, body),search.mode,offset);
       if (signal.aborted) return;
       if (!search.planId && data.analysis?.steps.some(step => step.tool === 'plan' && step.source === 'qwen'))
         search = {...search,planId:data.trace_id};
+      rendering = true;
       show({data,search,offset,back});
       app.refreshRecent();
     } catch (error) {
-      if (signal.aborted) return;
+      // Rendering replaces the waiting view, so its signal may already be
+      // aborted. Only discard a canceled request or a page we have left.
+      if (page.signal.aborted || (!rendering && signal.aborted)) return;
       if (error instanceof RequestError && error.status === 409) {
         if (search.scope.previous) home(search.scope,search.question,message(error) + ' 请退出追问后重新选择合同。');
         else home(search.scope,search.question,message(error));

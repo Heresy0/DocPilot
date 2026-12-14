@@ -1,5 +1,5 @@
 /* Login, feedback and authenticated workspace */
-.gate { display: grid; min-height: 100dvh; place-items: center; padding: 24px; background: #fcfcfe; }
+#main.gate { display: grid; height: 100vh; height: 100dvh; place-items: center; padding: 24px 24px max(24px, 12dvh); background: #fcfcfe; }
 .gate > div { display: grid; justify-items: center; text-align: center; gap: 16px; max-width: 440px; }
 .gate .brand { display: flex; align-items: center; font-size: 32px; }
 .gate .mark { width: 48px; height: 48px; }
@@ -100,11 +100,13 @@ blockquote { border-left: 3px solid #b7b2de; margin: 12px 0; padding: 4px 14px; 
 .mobile-evidence .modal-body { overflow: auto; }
 .mobile-evidence .evidence-content { flex: 1; }
 .report-actions { justify-content: flex-end; }
+.change-summary { margin: 8px 0 16px; }
+.change-summary > div { padding: 10px 0; border-bottom: 1px solid var(--soft-line); }
+.change-summary p { margin-top: 6px; }
 .result-scroll .loading { padding-top: 14vh; }
 @media (max-width: 760px) {
   .matrix td:not(:first-child) > div, .matrix .fact, .matrix details { min-width: 0; }
-  .matrix .fact { justify-content: flex-end; }
-  .matrix blockquote { text-align: left; }
+  .matrix .row-sources[open] { padding-top: 2px; }
   .report-meta { font-size: 12px; }
 }
 @media (max-width: 550px) {

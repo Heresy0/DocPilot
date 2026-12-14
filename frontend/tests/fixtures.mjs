@@ -12,7 +12,7 @@ export const versions = [2,1].map(number => ({
 export const source = {chunk_id:'chunk-1',text:'验收后 30 个工作日内支付货款。',source_kind:'pdf_text',page:2};
 export const hit = {contract_id:rows[0].id,title:rows[0].title,version_id:'v2',version:2,...source};
 export function results(n, input) {
-  const row = { ...hit, status:'evidence', summary:{text:source.text}, evidence:[source] };
+  const row = { ...hit, status:'evidence', retrieval_mode:'lexical', summary:{text:source.text}, evidence:[source] };
   const {offset,previous_trace_id} = input;
   return {trace_id:'trace-'+n,scope:{topic:'payment'},rows:[row],count:2,truncated:!offset,next_offset:offset ? null : 1,
     analysis:{

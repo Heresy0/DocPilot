@@ -55,9 +55,10 @@ export function compareVersions(app: Workspace, owner: AbortSignal, detail: Deta
             '原文 · ' + locationLabel(s))}`)}</section>`;
       }
       area.show(html`<p class="note">${added + removed + modified ?
-        `新增 ${added} · 删除 ${removed} · 修改 ${modified}` : '未检测到正文变化。'}
+        `正文片段　新增 ${added} · 删除 ${removed} · 修改 ${modified}` : '未检测到正文变化。'}
         ${result.includes_reviewed_ocr && ' 含 OCR 复核稿，请对照扫描页核实。'}</p>
-        ${Boolean(result.term_changes?.length) && html`<p class="hint">以下为自动提取的条款变化。无法唯一配对时分列新增和删除，请核对原文。</p>
+        ${Boolean(result.term_changes?.length) && html`<h3>条款变化 · ${result.term_changes?.length} 项</h3>
+          <p class="hint">条款从正文自动提取，无法唯一配对时分列新增和删除，请核对原文。</p>
           ${result.term_changes?.map(change => html`<article><h4>${topics[change.topic]} · ${kinds[change.kind]}</h4>
             <div class="diff-pair">${sides.map(side => {
               const clause = change[side];

@@ -18,7 +18,7 @@ CASES = (
 )
 
 
-def pdf(path: Path, pages: list[list[str]]) -> None:
+def pdf(path: Path, pages: list[list[str]], *, browser_preview: bool = False) -> None:
     writer = PdfWriter()
     name = NameObject
     font = DictionaryObject({
@@ -39,7 +39,12 @@ def pdf(path: Path, pages: list[list[str]]) -> None:
         commands = ["BT /F1 13 Tf 52 780 Td 24 TL"]
         commands.extend(f"<{line.encode('utf-16-be').hex()}> Tj T*" for line in lines)
         content.set_data(("\n".join(commands) + "\nET\n").encode("ascii"))
-        page[name("/Contents")] = content
+        if browser_preview:
+            # PDF viewers need an indirect content stream to paint the page.
+            page.replace_contents(content.flate_encode())
+        else:
+            # Benchmark corpora freeze the original PDF bytes in their manifests.
+            page[name("/Contents")] = content
     writer.write(path)
 
 
@@ -50,7 +55,7 @@ def generate(output: Path) -> None:
         filename = f"{number}-V{version}.pdf"
         pdf(output / filename, [[title, f"合同编号：{number}", f"甲方：{party_a}", f"乙方：{party_b}",
                                  f"合同金额：{amount}元", "签署日期：2026-12-01", f"到期日期：{expiry}"],
-                                ["付款安排", clause, "双方应保存有关签收凭证。"]])
+                                ["付款安排", clause, "双方应保存有关签收凭证。"]], browser_preview=True)
         manifest.append({"filename": filename, "number": number, "version": version, "title": title, "kind": kind,
                          "fields": {"party_a": party_a, "party_b": party_b, "amount": amount, "currency": "CNY",
                                     "signed_on": "2026-12-01", "expires_on": expiry},

@@ -11,6 +11,7 @@ export async function operations(workspace,layout) {
   const grant = {id:'test-user',name:'合成同事',permission:'viewer',departments:[{name:'合同部',permission:'editor'}],self:false,effective:'editor'};
   const writes = [];
   let scans = true;
+  let pendingChecks = 0;
   let linked = false;
   let conflict = true;
   const {page, click,login} = await workspace({api:async (path,req,reply,route) => {
@@ -29,7 +30,11 @@ export async function operations(workspace,layout) {
       return true;
     }
     const pageData = items => reply({total:items.length,items,next_offset:null});
-    if (path === '/api/contract-tasks') await pageData(scans?[task,failed]:[failed]);
+    if (path === '/api/contract-tasks') {
+      if (scans) await pageData([task,failed]);
+      else if (pendingChecks++ === 0) await pageData([{...task,status:'queued',stage:'index'},failed]);
+      else await pageData([failed,{...task,status:'succeeded',stage:'ready'}]);
+    }
     else if (path === '/api/contract-tasks/job-1') await reply(failed);
     else if (path === '/api/contracts') await pageData(params.get('number')?[rows[1]]:rows.slice(0,3));
     else if (path === '/api/contracts/doc-0') await reply({...rows[0],versions:scans?[{...versions[0],state:'awaiting_review'}]:versions});
@@ -65,7 +70,9 @@ export async function operations(workspace,layout) {
   await review3.check();
   await page.locator('[name=review-5]').check();
   await click('确认并继续索引');
-  await page.locator('.job-line').first().waitFor();
+  await page.locator('.job-line .status').filter({hasText:'排队中'}).waitFor();
+  await page.locator('.job-line .status').filter({hasText:'已完成'}).waitFor({timeout:7500});
+  assert.equal(pendingChecks,2);
   assert.deepEqual(writes.at(-1)?.body,{pages:[{page:3,text:'30 天'},{page:5,text:''}]});
   await page.locator('.job-title').first().click();
   await page.getByText('合成失败原因',{exact:true}).waitFor();

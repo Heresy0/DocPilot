@@ -67,6 +67,7 @@ async function workspace(options = {}) {
 async function authentication() {
   const bad = await workspace({config:{}});
   await bad.page.getByText('重新加载配置').waitFor();
+  assert(await bad.page.locator('#main.gate').evaluate(el => el.clientHeight === innerHeight));
   await bad.page.close();
   const empty = await workspace({libs:[]});
   await empty.login();
@@ -125,10 +126,22 @@ async function core() {
       const body = req.postDataJSON();
       calls.push(body);
       if (body.question === '拒绝') await reply({detail:'请核对主题'},422);
+      else if (body.question === '比较版本差异') {
+        const result = results(calls.length,body);
+        const previous = {...source,chunk_id:'v1-source',text:'验收后 15 个工作日内支付货款。'};
+        result.analysis.changes = [{
+          ...hit,from:1,to:2,old_version_id:'v1',new_version_id:'v2',counts:{added:0,removed:0,modified:1},
+          term_changes:[{topic:'payment',kind:'modified',
+            old:{topic:'payment',period:15,period_unit:'business_day',source:previous},
+            new:{topic:'payment',period:30,period_unit:'business_day',source}}],
+        }];
+        await reply(result);
+      }
       else await reply(results(calls.length,body));
     } else if (path === '/api/contracts/compare') {
       const result = results(1,req.postDataJSON());
       delete result.analysis;
+      result.analysis_mode = 'extractive';
       await reply(result);
     } else if (path === '/api/contracts/full-text') {
       const result = results(1,req.postDataJSON());
@@ -191,6 +204,14 @@ async function core() {
   await click('提交查询');
   await page.getByText('请核对主题').waitFor();
   await grant(false,false);
+  await question.fill('比较版本差异');
+  await click('提交查询');
+  await page.locator('.change-summary summary').click();
+  await page.locator('.change-summary').getByText('V1 原文').click();
+  await page.locator('.evidence .excerpt').getByText('验收后 15 个工作日内支付货款。').waitFor();
+  await page.locator('.change-summary').getByText('V2 原文').click();
+  await page.locator('.evidence .excerpt').getByText(source.text).waitFor();
+  await click('新建分析');
   await question.fill('30 个工作日');
   await page.locator('.mode-button').click();
   await page.getByText('精确原文',{exact:false}).click();
@@ -218,6 +239,9 @@ async function core() {
   await question.fill('比较付款期限');
   await click('提交查询');
   await page.locator('.matrix').waitFor();
+  await page.getByText('原文摘录',{exact:true}).waitFor();
+  await page.locator('.row-sources summary').click();
+  await page.getByText('词法检索',{exact:true}).waitFor();
   await page.close();
 }
 try {
