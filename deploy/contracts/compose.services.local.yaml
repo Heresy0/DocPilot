@@ -1,0 +1,4 @@
+# Add after compose.local-models.yaml and compose.services.yaml.
+services:
+  index-worker:
+    networks: [default, contract-models]

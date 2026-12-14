@@ -1,0 +1,114 @@
+# Optional split workers, private encrypted cache and dedicated S3 originals.
+x-service-originals: &originals
+  CONTRACT_OBJECT_ENDPOINT: http://contract-originals:9000
+  CONTRACT_OBJECT_BUCKET: contract-originals
+  CONTRACT_OBJECT_ACCESS_FILE: /run/secrets/originals_access
+  CONTRACT_OBJECT_SECRET_FILE: /run/secrets/originals_secret
+
+x-service-queues: &queues
+  CONTRACT_INDEX_QUEUE: ${CONTRACT_INDEX_QUEUE:-contract.index}
+  CONTRACT_TASK_LEASE_SECONDS: ${CONTRACT_TASK_LEASE_SECONDS:-600}
+
+services:
+  contract-cache:
+    image: redis:8.2.10-alpine
+    command: [redis-server, --save, '', --appendonly, 'no', --maxmemory, 96mb, --maxmemory-policy, allkeys-lru]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  contract-originals:
+    image: milvusdb/minio:RELEASE.2024-12-18T13-15-44Z
+    command: [minio, server, /originals]
+    environment:
+      MINIO_ROOT_USER_FILE: /run/secrets/originals_admin
+      MINIO_ROOT_PASSWORD_FILE: /run/secrets/originals_password
+      MINIO_BROWSER: 'off'
+    secrets: [originals_admin, originals_password]
+    volumes: [contract-object-data:/originals]
+    healthcheck:
+      test: [CMD, mc, ready, local]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+    restart: unless-stopped
+
+  contract-originals-init:
+    image: milvusdb/minio:RELEASE.2024-12-18T13-15-44Z
+    depends_on:
+      contract-originals: {condition: service_healthy}
+    secrets: [originals_admin, originals_password, originals_access, originals_secret]
+    volumes:
+      - ./originals-policy.json:/policy.json:ro
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        mc alias set vault http://contract-originals:9000 "$$(cat /run/secrets/originals_admin)" "$$(cat /run/secrets/originals_password)" >/dev/null
+        mc mb --ignore-existing vault/contract-originals >/dev/null
+        mc version enable vault/contract-originals >/dev/null
+        mc admin policy create vault contract-originals /policy.json >/dev/null
+        mc admin user add vault "$$(cat /run/secrets/originals_access)" "$$(cat /run/secrets/originals_secret)" >/dev/null
+        if ! mc admin user info vault "$$(cat /run/secrets/originals_access)" | grep -Eq '^PolicyName: +contract-originals$$'; then
+          mc admin policy attach vault contract-originals --user "$$(cat /run/secrets/originals_access)" >/dev/null
+        fi
+        echo 'Originals storage ready'
+    restart: 'no'
+
+  api:
+    environment:
+      <<: *originals
+      CONTRACT_CACHE_REDIS_URL: redis://contract-cache:6379/0
+      CONTRACT_CACHE_KEY_FILE: /run/secrets/cache_key
+    secrets: [originals_access, originals_secret, cache_key]
+    depends_on:
+      contract-originals-init: {condition: service_completed_successfully}
+
+  outbox-relay:
+    environment: *queues
+
+  document-worker:
+    environment:
+      <<: [*originals, *queues]
+    secrets: [originals_access, originals_secret]
+    depends_on:
+      contract-originals-init: {condition: service_completed_successfully}
+
+  index-worker:
+    image: ${CONTRACT_IMAGE:-enterprise-contract-platform:local}
+    command: [python, -m, backend.app.contracts, index-worker]
+    environment:
+      <<: *queues
+      CONTRACT_DATABASE_URL: ${CONTRACT_DATABASE_URL:?Set CONTRACT_DATABASE_URL}
+      CONTRACT_AMQP_URL: ${CONTRACT_AMQP_URL:?Set CONTRACT_AMQP_URL}
+      CONTRACT_QUEUE_NAME: ${CONTRACT_QUEUE_NAME:-contract.documents}
+      CONTRACT_VECTOR_MODE: ${CONTRACT_VECTOR_MODE:-lexical}
+      CONTRACT_MILVUS_URI: ${CONTRACT_MILVUS_URI:-}
+      CONTRACT_MILVUS_COLLECTION: ${CONTRACT_MILVUS_COLLECTION:-}
+      CONTRACT_MILVUS_WRITE_TOKEN_FILE: ${CONTRACT_MILVUS_WRITE_TOKEN_FILE:-}
+      CONTRACT_EMBEDDING_BASE_URL: ${CONTRACT_EMBEDDING_BASE_URL:-}
+      CONTRACT_EMBEDDING_API_KEY: ${CONTRACT_EMBEDDING_API_KEY:-}
+      CONTRACT_EMBEDDING_MODEL: ${CONTRACT_EMBEDDING_MODEL:-}
+      NO_PROXY: localhost,127.0.0.1,postgres,rabbitmq,contract-model-fixture,contract-milvus,host.docker.internal
+      no_proxy: localhost,127.0.0.1,postgres,rabbitmq,contract-model-fixture,contract-milvus,host.docker.internal
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      rabbitmq: {condition: service_healthy}
+    restart: unless-stopped
+
+volumes:
+  contract-object-data:
+
+secrets:
+  originals_admin:
+    file: ${CONTRACT_OBJECT_ADMIN_FILE:?Set CONTRACT_OBJECT_ADMIN_FILE}
+  originals_password:
+    file: ${CONTRACT_OBJECT_PASSWORD_FILE:?Set CONTRACT_OBJECT_PASSWORD_FILE}
+  originals_access:
+    file: ${CONTRACT_OBJECT_ACCESS_FILE:?Set CONTRACT_OBJECT_ACCESS_FILE}
+  originals_secret:
+    file: ${CONTRACT_OBJECT_SECRET_FILE:?Set CONTRACT_OBJECT_SECRET_FILE}
+  cache_key:
+    file: ${CONTRACT_CACHE_KEY_FILE:?Set CONTRACT_CACHE_KEY_FILE}

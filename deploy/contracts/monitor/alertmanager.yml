@@ -1,0 +1,9 @@
+route:
+  group_by: [alertname, service]
+  receiver: local
+  group_wait: 15s
+  group_interval: 1m
+  repeat_interval: 4h
+# Local alert state only. No webhook, e-mail or other external destination.
+receivers:
+  - name: local

@@ -1,0 +1,43 @@
+groups:
+  - name: contracts
+    rules:
+      - alert: ContractServiceUnavailable
+        expr: up{job=~"contract-api|contract-broker"} == 0 or contract_broker_up == 0 or contract_dependency_up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "合同服务或内部依赖不可用，核对目标与服务标签"}
+      - alert: ContractDeadLetters
+        expr: contract_queue_ready{dead="true"} > 0
+        for: 30s
+        labels: {severity: warning}
+        annotations: {summary: "合同死信队列存在未处理消息"}
+      - alert: ContractBacklog
+        expr: contract_oldest_wait_seconds > 120 or contract_outbox_due > 100 or contract_queue_ready{dead="false"} > 100
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "检查发布器、消息队列和各阶段 Worker"}
+      - alert: ContractRecoveryStalled
+        expr: contract_expired_leases > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "存在未恢复的过期任务，请检查 Worker 日志"}
+      - alert: ContractTaskFailed
+        expr: contract_tasks{status="failed"} > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "有合同处理失败，请在任务中心查看"}
+      - alert: ContractHttpFailures
+        expr: sum(increase(contract_http_seconds_count{status="5xx"}[5m])) > 3
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "合同接口持续发生服务端错误"}
+      - alert: ContractRetrievalSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(contract_http_seconds_bucket{route="/api/contracts/compare"}[5m]))) > 5 and sum(increase(contract_http_seconds_count{route="/api/contracts/compare"}[5m])) >= 20
+        for: 3m
+        labels: {severity: warning}
+        annotations: {summary: "合同检索 P95 超过 5 秒"}
+      - alert: ContractEmbeddingFallback
+        expr: sum(increase(contract_query_embedding_failures_total[5m])) > 2
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "嵌入查询多次回退到词法检索"}

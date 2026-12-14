@@ -11,9 +11,7 @@ from sqlalchemy.orm import Session
 from ..db.dependencies import get_database_session
 from ..db.models import User
 from .oidc import OidcTokenVerifier, TokenVerificationError
-
 from .principal import Principal
-
 
 bearer_scheme = HTTPBearer(auto_error=False)
 

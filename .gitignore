@@ -1,82 +1,47 @@
-# 密钥和本地配置
+# Local credentials and configuration
 .secrets/
+*.key
+*.pem
+*.dump
+*.bak
+*.private.env
 /ssh-config.local
 .env
 .env.*
-!.env.example
-!.env.alerting.example
+!deploy/contracts/.env.example
+!deploy/contracts/.env.local-models.example
 
-# Python
+# Python and editors
 .venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-
-# 运行时数据库
-*.sqlite
-*.sqlite3
-*.sqlite-shm
-*.sqlite-wal
-
-# 可重新生成的向量数据库
-data/chroma/
-
-# 编辑器和系统文件
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 
-# 日志
+# Local data and test runs
 *.log
-
-# 上传文件运行时存储
-data/documents/
-
-# 本地压测原始结果
-data/load-tests/
-data/conversation-memory/
-
-# Local ingestion receipts and operational verification reports.
-data/ingestion-reports/
-
-# 可重新生成的星海测试文档包与排版预览
-output/pdf/xinghai-tech-corpus/
-output/pdf/星海科技有限公司_知识库测试集.zip
-
-# 可重新生成的星海部门版文档与预览
-output/pdf/xinghai-department-corpus-v2/
-output/pdf/星海科技有限公司_部门知识库30份_v2.zip
-
-# DOCX replacement edition with user-owned manual layout review
-output/pdf/xinghai-department-corpus-v3/
-output/pdf/星海科技有限公司_部门知识库30份_v3.zip
-
-# Evaluation reports and raw traces may contain confidential authorized content.
-evals/reports/system/
-evals/system_config.local.json
-
-# Local backups, replay probes and other temporary artifacts.
-tmp/
-
-# Local documentation and generated output.
-/docs/
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+/tmp/
+/data/
 /output/
-
-# 本地学习资料、附件和原型
+/evals/reports/
+/evals/system_config.local.json
 /.codex-remote-attachments/
 /prototypes/
+/docs/
 /MANUFACTURING_RAG_INTERVIEW_CHEATSHEET.md
 /项目面试问答.md
 /scripts/build_interview_handbook.py
 
-# Reproducible local copies for the unified 50-document evaluation corpus.
-output/knowledge-corpus-unified/
-
-# Reproducible local corpus copy for the six-document multihop increment.
-output/knowledge-corpus-multihop/
-
-# Reproducible 68-document corpus for the versioned 100-case pack.
-output/knowledge-corpus-100/
+# Existing host-only deployment files. Use deploy/contracts for this application.
+/compose.yaml
+/monitoring/
+/docker/postgres/Dockerfile

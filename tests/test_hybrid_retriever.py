@@ -6,7 +6,7 @@ from langchain_core.retrievers import BaseRetriever
 from pydantic import Field
 import pytest
 
-from backend.app.knowledge.retrieval.hybrid_retriever import (
+from backend.app.retrieval.hybrid_retriever import (
     HybridRetriever,
     create_hybrid_retriever,
     document_key,
@@ -41,7 +41,7 @@ def make_document(name: str) -> Document:
 
 
 def test_injected_keyword_retriever_does_not_construct_in_memory_bm25(monkeypatch):
-    from backend.app.knowledge.retrieval import hybrid_retriever as module
+    from backend.app.retrieval import hybrid_retriever as module
 
     def forbid_memory_bm25(*args, **kwargs):
         raise AssertionError("不应重建内存 BM25")
