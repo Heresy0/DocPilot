@@ -2,7 +2,7 @@
 
 在同一工作台里管理合同版本，按公司比较付款期限、违约责任、续约和解除条件。每个结论可以回到具体的合同、版本和原文位置。
 
-[架构与五阶段清单](CONTRACT_PLATFORM_V1.md) · [从空环境部署](deploy/contracts/README.md) · [运行维护](deploy/contracts/operations.md) · [评测与限制](deploy/contracts/quality.md) · [持续集成](.github/workflows/contracts-ci.yml)
+[开发指南](DEVELOPMENT.md) · [架构与五阶段清单](CONTRACT_PLATFORM_V1.md) · [从空环境部署](deploy/contracts/README.md) · [运行维护](deploy/contracts/operations.md) · [评测与限制](deploy/contracts/quality.md) · [持续集成](.github/workflows/contracts-ci.yml)
 
 DocPilot 可以独立部署。合同档案和智能检索共用一个 FastAPI 服务、一套合同库权限和一个原生网页工作台。启动时无需运行 SOPilot。数据库保留 `knowledge_bases` 等历史表名，用于标识合同库和记录授权，已有合同库无需改名或重新绑定用户。
 
@@ -36,11 +36,11 @@ python -m scripts.contract_quickstart --action start
 
 ## 从哪里读源码
 
-建议跟着一份合同走一遍“上传 → 解析 → 复核发布 → 查询 → 回看原文”。
+建议跟着一份合同走一遍“上传 → 解析 → 复核发布 → 查询 → 回看原文”。如果当前分支包含 `frontend/package.json`，独立前端从 `frontend/src/main.ts` 进入。两套界面的定位和测试方法见[开发指南](DEVELOPMENT.md)。
 
 | 要跟踪的操作 | 源码入口 |
 | --- | --- |
-| 打开工作台、发出请求 | [网页](backend/app/contracts/static/index.html) · [浏览器交互](backend/app/contracts/static/workspace.js) · [服务入口](backend/app/contracts/main.py) |
+| FastAPI 内置工作台 | [网页](backend/app/contracts/static/index.html) · [浏览器交互](backend/app/contracts/static/workspace.js) · [服务入口](backend/app/contracts/main.py) |
 | 验证登录、合同库权限与请求参数 | [身份验证](backend/app/security/oidc.py) · [授权](backend/app/security/authorization.py) · [合同接口](backend/app/contracts/api.py) |
 | 上传、后台处理、提取和复核字段 | [异步任务](backend/app/contracts/worker.py) · [文档解析](backend/app/contracts/document_ingest.py) · [结构化字段](backend/app/contracts/structured.py) |
 | 按公司比较付款期限与违约责任 | [分析流程](backend/app/contracts/analysis.py) · [查询计划](backend/app/contracts/query_plan.py) · [可选意图解析](backend/app/contracts/intent.py) |

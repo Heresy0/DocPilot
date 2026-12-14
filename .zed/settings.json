@@ -1,0 +1,22 @@
+{
+  "file_scan_exclusions": [
+    "...",
+    "tmp",
+    "output",
+    "prototypes",
+    ".codex-remote-attachments",
+    "evals/reports",
+    "data",
+    ".secrets",
+    "**/__pycache__",
+    "**/.pytest_cache",
+    "**/.mypy_cache",
+    "**/.ruff_cache",
+    "**/node_modules",
+    "frontend/dist",
+    "*.sqlite",
+    "*.sqlite3",
+    "*.sqlite-shm",
+    "*.sqlite-wal"
+  ]
+}
