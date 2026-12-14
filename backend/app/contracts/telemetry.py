@@ -7,13 +7,18 @@ from time import monotonic, sleep
 from urllib.parse import urlsplit
 
 import httpx
-from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, start_http_server
+from prometheus_client import (
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    Histogram,
+    start_http_server,
+)
 from pydantic import PrivateAttr
 from sqlalchemy import select
 
 from ..knowledge.retrieval.reranker import QwenReranker
 from .models import ContractTask
-
 
 _SECONDS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 15, 30, 60)
 
@@ -72,7 +77,7 @@ def probe(state):
     def check(name, test):
         try:
             result[name] = bool(test())
-        except Exception:
+        except Exception:  # noqa: BLE001 - 单项探针故障不能中止其余探针。
             result[name] = False
 
     def database():
@@ -119,6 +124,8 @@ def probe(state):
 def run_queue_exporter(broker_url, documents, index):
     """Passive broker queries from an internal-only service, no message consumption."""
     import pika
+    from pika.exceptions import AMQPError
+
     from .broker import _connect
 
     registry = CollectorRegistry()
@@ -142,6 +149,6 @@ def run_queue_exporter(broker_url, documents, index):
                                     channel.close()
                     up.set(1)
                     connection.sleep(10)
-        except (OSError, pika.exceptions.AMQPError):
+        except (OSError, AMQPError):
             up.set(0)
             sleep(5)

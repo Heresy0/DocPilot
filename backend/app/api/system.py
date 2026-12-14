@@ -18,7 +18,6 @@ from ..system_schemas import (
     ReadinessResponse,
 )
 
-
 router = APIRouter(tags=["system"])
 
 
@@ -44,7 +43,7 @@ def prometheus_metrics(request: Request) -> Response:
             )
             refresh_indexing_metrics(snapshot)
             refresh_vector_metrics(session, request.app.state.vector_store)
-    except Exception:
+    except Exception:  # noqa: BLE001 - 指标采集失败不可阻断已有指标。
         record_metrics_refresh_failure()
 
     payload, content_type = render_metrics()
@@ -86,7 +85,7 @@ def readiness(
             as connection
         ):
             connection.execute(text("SELECT 1"))
-    except Exception:
+    except Exception:  # noqa: BLE001 - 数据库探针遇到任何异常均标为不可用。
         database_status = "down"
 
     try:
@@ -95,12 +94,12 @@ def readiness(
             is not True
         ):
             redis_status = "down"
-    except Exception:
+    except Exception:  # noqa: BLE001 - Redis 探针遇到任何异常均标为不可用。
         redis_status = "down"
 
     try:
         request.app.state.vector_store.verify()
-    except Exception:
+    except Exception:  # noqa: BLE001 - 向量库探针遇到任何异常均标为不可用。
         milvus_status = "down"
 
     if (
@@ -161,7 +160,7 @@ def indexing_health(
                     settings.indexing_worker_stale_seconds
                 )
             )
-    except Exception:
+    except Exception:  # noqa: BLE001 - 探针失败必须返回不可用状态。
         response.status_code = (
             status.HTTP_503_SERVICE_UNAVAILABLE
         )

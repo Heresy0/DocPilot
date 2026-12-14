@@ -3,7 +3,7 @@
 import hashlib
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -11,6 +11,13 @@ from ..config import read_milvus_token_file, required_env
 from ..db.models import EMBEDDING_DIMENSION
 from ..knowledge.rag import create_embeddings
 from ..knowledge.retrieval.milvus_store import MilvusVectorStore, make_vector_records
+
+
+@dataclass(slots=True)
+class _EmbeddingSettings:
+    chat_base_url: str
+    chat_api_key: str = field(repr=False)
+    embedding_model: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,7 +62,7 @@ class ContractVectors:
         ))
         embedding_base_url = required_env("CONTRACT_EMBEDDING_BASE_URL")
         embedding_model = required_env("CONTRACT_EMBEDDING_MODEL")
-        embeddings = create_embeddings(SimpleNamespace(
+        embeddings = create_embeddings(_EmbeddingSettings(
             chat_base_url=embedding_base_url,
             chat_api_key=required_env("CONTRACT_EMBEDDING_API_KEY"),
             embedding_model=embedding_model,

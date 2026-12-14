@@ -341,7 +341,7 @@ class DocumentWorker:
             extraction = extract_structured(chunks)
             fingerprint = self._vector_index.index(version, chunks) if self._vector_index is not None else None
             return "succeeded" if self._publish(task_id, token, version, extraction, fingerprint) else "skipped"
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - 任务边界统一处理拒绝、重试和失败记录。
             permanent = isinstance(error, RejectedDocument)
             message = str(error) if permanent else "处理失败，请查看任务日志或稍后重试。"
             logger.warning("contract_task_failure task_id=%s error_type=%s", task_id, type(error).__name__)

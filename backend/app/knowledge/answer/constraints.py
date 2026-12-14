@@ -1,10 +1,10 @@
 """Evidence-bound completeness aids. No additional model call or invented facts."""
 import re
 
-from .models import AnswerClaim
-from ..temporal import query_period
 from ...documents.policy_metadata import parse_date
+from ..temporal import query_period
 from .completion import incident_cause_items
+from .models import AnswerClaim
 
 
 def temporal_evidence_context(question, items):
@@ -26,11 +26,11 @@ def temporal_evidence_context(question, items):
                         else 'overlaps_query_period')
         elif (start and start > period[1]) or (end and end < period[0]):
             relation = 'outside_query_period'
-        relations.append(dict(citation_id=item.citation_id, relation=relation,
-                              effective_from=start.isoformat() if start else None,
-                              effective_to=end.isoformat() if end else None,
-                              archived=policy.get('business_status') in ('已归档', '历史归档', '归档')))
-    return dict(query_from=period[0].isoformat(), query_to=period[1].isoformat(), evidence=relations)
+        relations.append({'citation_id': item.citation_id, 'relation': relation,
+                              'effective_from': start.isoformat() if start else None,
+                              'effective_to': end.isoformat() if end else None,
+                              'archived': policy.get('business_status') in ('已归档', '历史归档', '归档')})
+    return {'query_from': period[0].isoformat(), 'query_to': period[1].isoformat(), 'evidence': relations}
 
 
 def generation_constraints(question, context=None):

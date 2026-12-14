@@ -2,21 +2,26 @@
 
 import hashlib
 from pathlib import Path
+from typing import Protocol
 
 from langchain_core.embeddings import Embeddings
-from langchain_openai import OpenAIEmbeddings
 
-from ..config import Settings
 from ..db.models import EMBEDDING_DIMENSION
+from .model_clients import OpenAIEmbeddings
 from .retrieval.audited_embeddings import AuditedEmbeddings
-
 
 # 索引服务用此版本判断是否可复用现有分块，切分规则变化时需同步更新。
 CHUNKING_VERSION = "structured-v7"
 
 
+class EmbeddingSettings(Protocol):
+    chat_api_key: str
+    chat_base_url: str
+    embedding_model: str
+
+
 def create_embeddings(
-    settings: Settings,
+    settings: EmbeddingSettings,
 ) -> Embeddings:
     """创建用于入库和查询的嵌入模型。"""
     # 入库时先在应用内分块，关闭 SDK 的二次拆分，并由审计包装器记录调用。

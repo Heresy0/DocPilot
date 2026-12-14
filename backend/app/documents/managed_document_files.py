@@ -9,7 +9,6 @@ from uuid import UUID
 
 from ..security.retrieval_scope import RetrievalScope
 
-
 READ_BLOCK_SIZE = 1024 * 1024
 
 

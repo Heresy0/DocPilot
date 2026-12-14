@@ -2,8 +2,8 @@
 import hashlib
 import json
 
-from .retrieval_metrics import summarize_stages
 from .reporting import quality_layers
+from .retrieval_metrics import summarize_stages
 
 
 def load_suite(directory,cases):
@@ -43,10 +43,10 @@ def group_scores(quality,suite,selected_ids,layers):
         ids=set(group['case_ids'])&set(selected_ids)
         if not ids:continue
         records=[r for r in quality.get('records',[]) if r['id'] in ids]
-        scored=quality_layers(dict(records=records,stages=summarize_stages(records),
-                                  evaluation_type=quality.get('evaluation_type')))
-        result[group['id']]=dict(name=group['name'],selected_cases=len(ids),
-            source_dataset_sha256=group['source_dataset_sha256'],layers={
+        scored=quality_layers({'records': records,'stages': summarize_stages(records),
+                                  'evaluation_type': quality.get('evaluation_type')})
+        result[group['id']]={'name': group['name'],'selected_cases': len(ids),
+            'source_dataset_sha256': group['source_dataset_sha256'],'layers': {
                 name:{key:value for key,value in report.items() if key!='records'}
-                for name,report in scored.items() if name in layers})
+                for name,report in scored.items() if name in layers}}
     return result

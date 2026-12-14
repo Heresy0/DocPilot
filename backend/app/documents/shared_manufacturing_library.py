@@ -5,14 +5,21 @@ import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import cast
 from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import Table, delete, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from ..db.models import DocumentChunk, DocumentParent, KnowledgeBase, KnowledgeDocument, Tenant
+from ..db.models import (
+    DocumentChunk,
+    DocumentParent,
+    KnowledgeBase,
+    KnowledgeDocument,
+    Tenant,
+)
 from .publication import published_predicate
 
 
@@ -30,7 +37,7 @@ class SharedLibraryState:
     fingerprint: str
 
 
-_DOCUMENT = KnowledgeDocument.__table__
+_DOCUMENT = cast(Table, KnowledgeDocument.__table__)
 _DOCUMENT_COLUMNS = tuple(column for column in _DOCUMENT.c if column.name != "created_by_user_id")
 
 
@@ -164,7 +171,7 @@ class SharedManufacturingLibrary:
             retired_path = f"manufacturing-shared-retired/{document['id']}"
             updates["source_id"] = hashlib.sha256(retired_path.encode()).hexdigest()
             for table in (DocumentParent.__table__, DocumentChunk.__table__):
-                session.execute(delete(table).where(*SharedManufacturingLibrary._evidence_scope(table, document)))
+                session.execute(delete(cast(Table, table)).where(*SharedManufacturingLibrary._evidence_scope(table, document)))
         if updates:
             session.execute(update(KnowledgeDocument).where(
                 KnowledgeDocument.tenant_id == document["tenant_id"],

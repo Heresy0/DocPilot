@@ -6,23 +6,30 @@ import os
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 from statistics import median
+from typing import TypedDict
 
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pypdf import PdfReader
 
+from .chunk_quality import annotate_chunks, classify_chunk
+from .document_cleaning import (
+    clean_document,
+    clean_table,
+    clean_text,
+    cleaning_trace,
+    remove_repeated_marginalia,
+)
 from .document_splitter import (
     document_type_from_name,
+    is_rule_introduction,
     split_large_table,
     split_rule_text,
-    is_rule_introduction,
 )
-from .chunk_quality import annotate_chunks, classify_chunk
 from .ocr_review import apply_reviewed_ocr
-from .document_cleaning import (clean_document, clean_text, clean_table, cleaning_trace, remove_repeated_marginalia)
-
 
 OcrPage = Callable[[Path, int], str]
 
@@ -420,7 +427,7 @@ def _extract_layout_pages(path: Path) -> dict[int, ExtractedPage]:
                 ] = []
                 try:
                     found_tables = page.find_tables()
-                except Exception:
+                except Exception:  # noqa: BLE001 - 表格解析是可选步骤，失败时继续提取正文。
                     found_tables = []
 
                 table_traces = []
@@ -435,9 +442,9 @@ def _extract_layout_pages(path: Path) -> dict[int, ExtractedPage]:
                 text_page = page
                 if table_boxes:
                     text_page = page.filter(
-                        lambda obj: not any(
+                        lambda obj, boxes=table_boxes: not any(
                             _object_inside_box(obj, box)
-                            for box in table_boxes
+                            for box in boxes
                         )
                     )
 
@@ -453,7 +460,7 @@ def _extract_layout_pages(path: Path) -> dict[int, ExtractedPage]:
                     tables=tables,
                     cleaning_traces=table_traces,
                 )
-    except Exception:
+    except Exception:  # noqa: BLE001 - 异常版面回退到基础提取。
         # 版面解析用于补充结构。遇到异常版面数据时，
         # 仍可回退到 pypdf 的基础文本提取。
         return {}
@@ -467,7 +474,7 @@ def _extract_reading_order_text(page) -> str:
             keep_blank_chars=False,
             extra_attrs=["size"],
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - 分栏失败保留整页正文。
         return page.extract_text() or ""
     if not words:
         return ""
@@ -530,7 +537,7 @@ def _split_word_columns(
         return [words]
     gaps = [
         (right - left, (right + left) / 2)
-        for left, right in zip(centers, centers[1:])
+        for left, right in pairwise(centers)
     ]
     largest_gap, divider = max(gaps)
     if largest_gap < page_width * 0.12:
@@ -565,7 +572,7 @@ def _split_word_columns(
 def _looks_multicolumn(page) -> bool:
     try:
         words = page.extract_words()
-    except Exception:
+    except Exception:  # noqa: BLE001 - 可选的分栏检测失败时使用普通布局。
         return False
     return len(_split_word_columns(words, float(page.width))) > 1
 
@@ -578,6 +585,10 @@ def _object_inside_box(
     center_x = (float(obj.get("x0", 0)) + float(obj.get("x1", 0))) / 2
     center_y = (float(obj.get("top", 0)) + float(obj.get("bottom", 0))) / 2
     return x0 <= center_x <= x1 and top <= center_y <= bottom
+
+
+class _PopplerOptions(TypedDict, total=False):
+    poppler_path: str
 
 
 def _run_ocr(
@@ -612,13 +623,14 @@ def _run_ocr(
     if not 150 <= dpi <= 400:
         raise ValueError("PDF_OCR_DPI 必须为150到400之间的整数")
 
+    options: _PopplerOptions = {"poppler_path": poppler_path} if poppler_path else {}
     try:
         images = convert_from_path(
             str(path),
             dpi=dpi,
             first_page=page_number,
             last_page=page_number,
-            poppler_path=poppler_path,
+            **options,
             fmt="png",
             thread_count=1,
         )
@@ -703,7 +715,7 @@ def _ocr_min_characters() -> int:
 def _page_has_images(page) -> bool:
     try:
         return bool(page.images)
-    except Exception:
+    except Exception:  # noqa: BLE001 - 异常资源字典使用页面原始资源。
         resources = page.get("/Resources") or {}
         return bool(resources.get("/XObject"))
 

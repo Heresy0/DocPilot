@@ -1,11 +1,10 @@
-from dataclasses import dataclass
 from contextlib import contextmanager
+from dataclasses import dataclass
 from threading import Event, Thread
 from uuid import UUID, uuid4
 
 from redis import Redis
 from redis.exceptions import RedisError
-
 
 # 每个槽位用独立令牌标识，到期时间用于回收进程退出后未释放的槽位。
 ACQUIRE_SCRIPT = """
@@ -310,7 +309,7 @@ def maintain_concurrency_lease(limiter, lease, *, lease_seconds, interval_second
         while not stop.wait(interval):
             try:
                 check()
-            except Exception:
+            except Exception:  # noqa: BLE001 - 租约检查失败时一律停止使用租约。
                 lost.set()
                 return
 

@@ -2,12 +2,11 @@
 from .metrics import evidence_metrics as legacy_evidence_metrics
 from .metrics import summarize_stages as legacy_summarize_stages
 
-
 CUTOFFS = (1, 3, 5, 8)
 
 
 def evidence_metrics(evidence, rows, *, alternative_sets=()):
-    result = legacy_evidence_metrics(evidence, rows, alternative_sets=alternative_sets)
+    result: dict = legacy_evidence_metrics(evidence, rows, alternative_sets=alternative_sets)
     if result.get("scored"):
         result["at_k"] = {}
         for k in CUTOFFS:

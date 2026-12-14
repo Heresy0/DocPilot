@@ -8,7 +8,6 @@ import unicodedata
 
 from langchain_core.documents import Document
 
-
 CLEANING_VERSION = "conservative-v2"
 _FIELDS = {
     "文档编号", "版本", "版本号", "生效日期", "失效日期", "复审日期", "状态",
@@ -28,7 +27,7 @@ def chunk_body(text: str) -> str:
 
 
 def _title(value: str) -> str:
-    value = re.sub(r"\.(?:pdf|docx?|md|txt)$", "", value, flags=re.I)
+    value = re.sub(r"\.(?:pdf|docx?|md|txt)$", "", value, flags=re.IGNORECASE)
     value = re.sub(r"^\d+[_、.\s-]+", "", value)
     return "".join(value.split())
 

@@ -12,19 +12,28 @@ from sqlalchemy.orm import Session
 
 from ..audit_service import AuditService
 from ..db.dependencies import get_database_session
-from ..db.models import DocumentChunk, DocumentIndexingJob, DocumentParent, KnowledgeDocument, Tenant
-from ..documents.managed_document_files import ManagedDocumentFileService, ManagedDocumentPathError
+from ..db.models import (
+    DocumentChunk,
+    DocumentIndexingJob,
+    DocumentParent,
+    KnowledgeDocument,
+    Tenant,
+)
+from ..documents.managed_document_files import (
+    ManagedDocumentFileService,
+    ManagedDocumentPathError,
+)
 from ..documents.publication import (
     is_published,
     publication,
     requires_manufacturing_review,
     reviewed_publication,
 )
+from ..documents.review_metadata import current_review, validate_anchors
 from ..security.authorization import AuthorizationDenied, AuthorizationService
 from ..security.dependencies import get_current_principal
 from ..security.principal import Principal
 from ..security.retrieval_scope import RetrievalScope
-from ..documents.review_metadata import current_review, validate_anchors
 from .shared_manufacturing_library import refresh_shared_library
 
 router = APIRouter(prefix="/api/knowledge-bases", tags=["document-review"])
@@ -85,11 +94,15 @@ def authorized_document(session, principal, kb, identifier, *, permission="edito
 
 
 def summary(doc):
-    return dict(id=doc.id, file_name=doc.file_name, status=doc.status, version=doc.version,
-        mime_type=doc.mime_type, content_hash=doc.content_hash, publication=publication(doc),
-        quality=(doc.metadata_json or {}).get("quality", {}),
-        manufacturing_review_required=requires_manufacturing_review(doc),
-        chunk_count=(doc.metadata_json or {}).get("chunk_count", 0))
+    return {"id": doc.id, "file_name": doc.file_name, "status": doc.status, "version": doc.version,
+        "mime_type": doc.mime_type, "content_hash": doc.content_hash, "publication": publication(doc),
+        "quality": (doc.metadata_json or {}).get("quality", {}),
+        "manufacturing_review_required": requires_manufacturing_review(doc),
+        "chunk_count": (doc.metadata_json or {}).get("chunk_count", 0)}
+
+
+_DATABASE_SESSION_DEPENDENCY = Depends(get_database_session)
+_CURRENT_PRINCIPAL_DEPENDENCY = Depends(get_current_principal)
 
 
 @router.get("/{knowledge_base_id}/documents/{document_id}/review")
@@ -97,7 +110,7 @@ def inspect_document(knowledge_base_id: UUID, document_id: UUID, request: Reques
         after_index: int = Query(-1, ge=-1), limit: int = Query(20, ge=1, le=50),
         expected_version: int | None = Query(None, ge=1),
         include_parents: bool = Query(False),
-        principal: Principal = Depends(get_current_principal), session: Session = Depends(get_database_session)):
+        principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY, session: Session = _DATABASE_SESSION_DEPENDENCY):
     response.headers["Cache-Control"] = "no-store"
     doc = authorized_document(session, principal, knowledge_base_id, document_id, lock=True, request=request)
     if expected_version is not None and expected_version != doc.version:
@@ -115,25 +128,25 @@ def inspect_document(knowledge_base_id: UUID, document_id: UUID, request: Reques
             DocumentParent.id.in_({chunk.parent_id for chunk in rows[:limit] if chunk.parent_id})))}
     items = []
     for chunk in rows[:limit]:
-        item = dict(id=chunk.id, index=chunk.chunk_index, content=chunk.content,
-            content_hash=chunk.content_hash, vector_generation=chunk.vector_generation,
-            metadata={key: chunk.metadata_json.get(key) for key in keys})
+        item = {"id": chunk.id, "index": chunk.chunk_index, "content": chunk.content,
+            "content_hash": chunk.content_hash, "vector_generation": chunk.vector_generation,
+            "metadata": {key: chunk.metadata_json.get(key) for key in keys}}
         if include_parents:
-            parent = parents.get(chunk.parent_id)
-            item["parent"] = (dict(id=parent.id, content=parent.content, content_hash=parent.content_hash,
-                first_chunk_index=parent.first_chunk_index, last_chunk_index=parent.last_chunk_index)
+            parent = parents.get(chunk.parent_id) if chunk.parent_id is not None else None
+            item["parent"] = ({"id": parent.id, "content": parent.content, "content_hash": parent.content_hash,
+                "first_chunk_index": parent.first_chunk_index, "last_chunk_index": parent.last_chunk_index}
                 if parent is not None and parent.vector_generation == chunk.vector_generation
                 and parent.first_chunk_index <= chunk.chunk_index <= parent.last_chunk_index else None)
         items.append(item)
-    return dict(document=summary(doc), items=items,
-        next_after=rows[limit-1].chunk_index if len(rows) > limit else None)
+    return {"document": summary(doc), "items": items,
+        "next_after": rows[limit-1].chunk_index if len(rows) > limit else None}
 
 
 # 调用方提供看到的文档版本和审核修订号，服务端据此确认本次决定针对同一份资料。
 @router.put("/{knowledge_base_id}/documents/{document_id}/publication")
 def update_publication(knowledge_base_id: UUID, document_id: UUID, payload: PublicationInput,
-        request: Request, response: Response, principal: Principal = Depends(get_current_principal),
-        session: Session = Depends(get_database_session)):
+        request: Request, response: Response, principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY,
+        session: Session = _DATABASE_SESSION_DEPENDENCY):
     response.headers["Cache-Control"] = "no-store"
     # 沿用索引流程的加锁顺序，防止审核时发布正在切换的候选版本。
     session.scalar(select(Tenant).where(Tenant.id == principal.tenant_id).with_for_update())
@@ -168,8 +181,8 @@ def update_publication(knowledge_base_id: UUID, document_id: UUID, payload: Publ
 
 @router.get("/{knowledge_base_id}/documents/{document_id}/source")
 def document_source(knowledge_base_id: UUID, document_id: UUID, request: Request,
-        version: int = Query(..., ge=1), principal: Principal = Depends(get_current_principal),
-        session: Session = Depends(get_database_session)):
+        version: int = Query(..., ge=1), principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY,
+        session: Session = _DATABASE_SESSION_DEPENDENCY):
     doc = authorized_document(session, principal, knowledge_base_id, document_id,
         permission="viewer", request=request)
     if not is_published(doc) or doc.status != "ready":

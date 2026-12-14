@@ -1,50 +1,65 @@
 # 单轮和多轮共用的知识问答入口，调用方传入已授权的检索范围。
 
-import time
 import json
-from pydantic import ValidationError
-from langchain_core.exceptions import OutputParserException
+import time
 
+from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import (
     HumanMessage,
     SystemMessage,
 )
-from langchain_openai import ChatOpenAI
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from ..config import Settings
+from ..evaluation.trace import (
+    record_answer_completion,
+    record_answer_decision,
+    record_answer_generation,
+    record_calculations,
+    record_context,
+    record_documents,
+    record_rag_event,
+    record_scope,
+)
+from ..model_usage import audited_scope, invoke_structured
+from ..security.retrieval_scope import RetrievalScope
+from .answer.calculation_service import CalculationError, compute
+from .answer.completion import complete_answer
+from .answer.constraints import (
+    complete_cited_table_conditions,
+    generation_constraints,
+    temporal_evidence_context,
+)
+from .answer.contract import answer_contract
+from .answer.coverage import coverage_errors, coverage_snapshot, requirement_prompt
+from .answer.evidence_feedback import EvidenceFeedback
 from .answer.models import (
     AnswerDraft,
-    GenerationAnswerDraft,
     AnswerResult,
     AnswerTimings,
     Citation,
+    GeneratedDraft,
 )
+from .answer.output_contract import (
+    live_generation_schema,
+    prepare_draft,
+    validate_output,
+)
+from .answer.prompts import ANSWER_SYSTEM_PROMPT
+from .answer.repair import AnswerRepair
 from .answer.validation import AnswerValidator
-from .answer.calculation_service import CalculationError, compute
-from ..config import Settings
-from ..model_usage import audited_scope, invoke_structured
 from .context.builder import (
     BuiltContext,
     ContextBuilder,
 )
 from .context.parent_selection import BudgetedParentSelector, parent_selection_scope
-from .answer.prompts import ANSWER_SYSTEM_PROMPT
-from .answer.constraints import complete_cited_table_conditions, generation_constraints, temporal_evidence_context
-from .answer.completion import complete_answer
-from .answer.coverage import coverage_errors, coverage_snapshot, requirement_prompt
-from .answer.contract import answer_contract
-from .answer.output_contract import live_generation_schema, prepare_draft, validate_output
-from .temporal import future_certainty_gap
-from .retrieval_service import RetrievalService
 from .evidence_coordinator import EvidenceCoordinator
-from .answer.evidence_feedback import EvidenceFeedback
+from .model_clients import ChatOpenAI
 from .query_planner import QueryPlanner, query_plan_scope
-from .answer.repair import AnswerRepair
-from .rag_budget import RagBudget, rag_budget_scope, current_rag_budget
-from ..security.retrieval_scope import RetrievalScope
-from ..evaluation.trace import (record_context, record_documents, record_scope, record_calculations,
-                                record_answer_decision, record_answer_completion, record_answer_generation, record_rag_event)
-
+from .rag_budget import RagBudget, rag_budget_scope, require_rag_budget
+from .retrieval_service import RetrievalService
+from .temporal import future_certainty_gap
 
 REFUSAL_TEXT = (
     "根据当前知识库资料，暂时无法回答这个问题。"
@@ -214,13 +229,13 @@ class AnswerService:
         except (ValidationError, OutputParserException) as exc:
             if not self._settings.rag_repair_enabled:
                 raise
-            errors = ([dict(location=[str(part) for part in error['loc']], type=error['type'])
+            errors = ([{"location": [str(part) for part in error['loc']], "type": error['type']}
                        for error in exc.errors(include_input=False, include_context=False, include_url=False)[:12]]
                       if isinstance(exc, ValidationError) else [])
-            record_rag_event(dict(kind='schema_error', error_type=type(exc).__name__, errors=errors))
+            record_rag_event({"kind": 'schema_error', "error_type": type(exc).__name__, "errors": errors})
             record_answer_generation(self._refusal('首次生成未形成结构化草稿。'), [],
-                dict(requirements=json.loads(requirement_prompt(question, context)), coverage=[],
-                     errors=['结构化输出解析失败'], structurally_complete=False),
+                {"requirements": json.loads(requirement_prompt(question, context)), "coverage": [],
+                     "errors": ['结构化输出解析失败'], "structurally_complete": False},
                 changed=False, validation_errors=['结构化输出解析失败'])
             schema_started = time.perf_counter()
             draft = self._answer_repair.recover_schema(messages=self._generation_messages(question, context),
@@ -278,14 +293,14 @@ class AnswerService:
                 # 模型提供计算请求，展示文字由程序按引用原文重新计算。
                 calculation = compute(claim, context, question)
                 claim.text = calculation.rendered_text
-                calculation_records.append(dict(operation=claim.calculation.operation, status="verified",
-                                                result=calculation.result, inputs=list(calculation.inputs),
-                                                proposed_result=claim.calculation.result,
-                                                model_result_matches=calculation.model_result_matches,
-                                                corrected_model_result=calculation.model_result_matches is False))
+                calculation_records.append({"operation": claim.calculation.operation, "status": "verified",
+                                                "result": calculation.result, "inputs": list(calculation.inputs),
+                                                "proposed_result": claim.calculation.result,
+                                                "model_result_matches": calculation.model_result_matches,
+                                                "corrected_model_result": calculation.model_result_matches is False})
             except CalculationError as exc:
-                calculation_records.append(dict(operation=claim.calculation.operation, status="rejected", reason=str(exc),
-                                                proposed=claim.calculation.model_dump()))
+                calculation_records.append({"operation": claim.calculation.operation, "status": "rejected", "reason": str(exc),
+                                                "proposed": claim.calculation.model_dump()})
         record_calculations(calculation_records)
         first_validation = validate_output(draft, validator=self._validator, context=context, question=question)
         coverage_failures = first_validation.coverage_errors
@@ -312,7 +327,7 @@ class AnswerService:
             before_conditions = [claim.model_dump() for claim in draft.claims]
             complete_cited_table_conditions(question, draft, context)
             if before_conditions != [claim.model_dump() for claim in draft.claims] or draft.answerable != first_answerable:
-                decisions.append(dict(kind="table_conditions", status="appended" if draft.answerable else "refused_conflict"))
+                decisions.append({"kind": "table_conditions", "status": "appended" if draft.answerable else "refused_conflict"})
             decisions.extend(complete_answer(question, draft, context))
         record_answer_completion(decisions)
         record_answer_generation(
@@ -338,7 +353,7 @@ class AnswerService:
             )
             record_answer_decision(stage="validation", answerable=False, reason="evidence_validation_failed")
             if regenerated:
-                record_rag_event(dict(kind='feedback_final', answerable=False))
+                record_rag_event({"kind": 'feedback_final', "answerable": False})
             timings["render_ms"] = _elapsed_ms(
                 render_started
             )
@@ -353,7 +368,7 @@ class AnswerService:
             result = self._unanswerable(draft)
             record_answer_decision(stage="final", answerable=False, reason=draft.refusal_reason)
             if regenerated:
-                record_rag_event(dict(kind='feedback_final', answerable=False))
+                record_rag_event({"kind": 'feedback_final', "answerable": False})
             timings["render_ms"] = _elapsed_ms(
                 render_started
             )
@@ -370,7 +385,7 @@ class AnswerService:
         )
         record_answer_decision(stage="final", answerable=True)
         if regenerated:
-            record_rag_event(dict(kind='feedback_final', answerable=True))
+            record_rag_event({"kind": 'feedback_final', "answerable": True})
         timings["render_ms"] = _elapsed_ms(
             render_started
         )
@@ -383,7 +398,7 @@ class AnswerService:
 
     @staticmethod
     def _metadata_latency(
-        metadata: dict,
+        metadata: dict[str, object],
         key: str,
     ) -> float | None:
         value = metadata.get(key)
@@ -411,9 +426,7 @@ class AnswerService:
 
         return result.model_copy(
             update={
-                "timings": AnswerTimings(
-                    **completed_timings
-                ),
+                "timings": AnswerTimings.model_validate(completed_timings),
             }
         )
 
@@ -422,7 +435,7 @@ class AnswerService:
         *,
         question: str,
         context: BuiltContext,
-    ) -> GenerationAnswerDraft:
+    ) -> GeneratedDraft:
         model = self._base_llm.with_structured_output(live_generation_schema(context), include_raw=True)
         result = invoke_structured(model, self._generation_messages(question, context),
                                    stage="answer_generation", model_name=self._settings.chat_model)
@@ -453,13 +466,14 @@ class AnswerService:
         schema = live_generation_schema(context)
         prompt_bytes += len(json.dumps(schema.model_json_schema()).encode("utf-8")) + 256
         output = self._settings.rag_regeneration_output_tokens
-        current_rag_budget().check_model(prompt_bytes=prompt_bytes, output_tokens=output)
+        require_rag_budget().check_model(prompt_bytes=prompt_bytes, output_tokens=output)
         return messages, prompt_bytes, output
 
     def _regenerate_draft(self, *, question, context):
         messages, prompt_bytes, output = self._regeneration_preflight(question, context)
-        with current_rag_budget().model_attempt(prompt_bytes=prompt_bytes, output_tokens=output,
-                                                purpose="regeneration") as remaining:
+        with require_rag_budget().model_attempt(
+            prompt_bytes=prompt_bytes, output_tokens=output, purpose="regeneration"
+        ) as remaining:
             schema = live_generation_schema(context)
             model = self._regeneration_model_factory(model=self._settings.chat_model,
                 base_url=self._settings.chat_base_url, api_key=self._settings.chat_api_key, temperature=0,
@@ -473,7 +487,7 @@ class AnswerService:
     def _render_result(
         self,
         *,
-        draft: AnswerDraft | GenerationAnswerDraft,
+        draft: AnswerDraft | GeneratedDraft,
         context: BuiltContext,
     ) -> AnswerResult:
         item_map = {
@@ -509,16 +523,16 @@ class AnswerService:
         for citation_id in used_citations:
             item = item_map[citation_id]
             citations.append(
-                Citation(
-                    citation_id=item.citation_id,
-                    document_id=item.document_id,
-                    document_name=item.document_name,
-                    section_path=item.section_path,
-                    chunk_id=item.chunk_id,
-                    parent_id=item.parent_id,
-                    knowledge_base_id=item.knowledge_base_id,
-                    knowledge_base_name=item.knowledge_base_name,
-                )
+                Citation.model_validate({
+                    "citation_id": item.citation_id,
+                    "document_id": item.document_id,
+                    "document_name": item.document_name,
+                    "section_path": item.section_path,
+                    "chunk_id": item.chunk_id,
+                    "parent_id": item.parent_id,
+                    "knowledge_base_id": item.knowledge_base_id,
+                    "knowledge_base_name": item.knowledge_base_name,
+                })
             )
 
         return AnswerResult(

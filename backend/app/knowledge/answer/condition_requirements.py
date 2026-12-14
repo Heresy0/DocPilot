@@ -55,7 +55,7 @@ def condition_requirements(question, context):
             code = re.match(r'[A-Za-z]+\d+', label)
             token = code.group() if code else label
             pattern = r'(?<![A-Za-z0-9])' + re.escape(token) + r'(?![A-Za-z0-9])'
-            if not any(_ASK.search(segment) and re.search(pattern, segment, re.I) for segment in segments):
+            if not any(_ASK.search(segment) and re.search(pattern, segment, re.IGNORECASE) for segment in segments):
                 continue
             fields = [(name, value) for name, value in zip(header[1:], cells[1:]) if name in _HEADINGS]
             # 识别出的字段为空，可能表示证据被截断或缺失。

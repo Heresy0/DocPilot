@@ -1,61 +1,52 @@
 # 知识库和文档管理入口，包含资料上传、索引状态查询、引用预览和删除操作。
 # 文档发布与复核由 document_review 的接口负责。
+from datetime import datetime
+from typing import Annotated, cast
+from uuid import UUID, uuid4
+
 from fastapi import (
     APIRouter,
     Depends,
+    File,
     HTTPException,
     Query,
-    status,
-    File,
     Request,
     Response,
     UploadFile,
-    )
+    status,
+)
+from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from uuid import UUID, uuid4
-from typing import Annotated
-from datetime import datetime
-from redis.exceptions import RedisError
 
+from ..audit_service import AuditService
 from ..db.dependencies import get_database_session
 from ..db.models import (
+    DocumentChunk,
     DocumentIndexingJob,
+    DocumentListRevision,
     KnowledgeBase,
     KnowledgeDocument,
-    DocumentChunk,
-    DocumentListRevision,
     Tenant,
 )
-from ..schemas import (
-    AuditEventListResponse,
-    AuditEventSummary,
-    KnowledgeBaseListResponse,
-    KnowledgeBasePublicationMode,
-    KnowledgeBaseSummary,
-    KnowledgeDocumentListResponse,
-    KnowledgeDocumentSummary,
-    KnowledgeDocumentUploadResponse,
-    DocumentIndexingJobDetail,
-    DocumentIndexingJobListResponse,
-    DocumentIndexingJobSummary,
-    CitationPreview,
+from ..documents.document_deletion_service import (
+    DocumentDeletionService,
+    DocumentNotFoundError,
 )
-from ..audit_service import AuditService
-from ..security.authorization import (
-    AuthorizationService,
-    AuthorizationDenied,
-)
-from ..security.dependencies import (
-    get_current_principal,
-)
-from ..security.principal import Principal
-
 from ..documents.document_upload_service import (
     DocumentUploadConflict,
     DocumentUploadService,
     InvalidUpload,
     UploadTooLarge,
+)
+from ..documents.managed_document_files import (
+    ManagedDocumentFileService,
+    ManagedDocumentPathError,
+)
+from ..documents.publication import (
+    publication,
+    published_predicate,
+    requires_manufacturing_review,
 )
 from ..governance.tenant_document_quota_service import (
     TenantDocumentQuotaExceeded,
@@ -67,21 +58,37 @@ from ..indexing.document_indexing_job_service import (
     DocumentIndexingJobService,
     InvalidJobTransition,
 )
-from ..documents.managed_document_files import (
-    ManagedDocumentFileService,
-    ManagedDocumentPathError,
-)
-from ..security.retrieval_scope import RetrievalScope
-
-from ..documents.document_deletion_service import (
-    DocumentDeletionService,
-    DocumentNotFoundError,
-)
 from ..knowledge.retrieval.chunk_repository import ChunkRepository
-from ..documents.publication import publication, published_predicate, requires_manufacturing_review
-from .document_review import manufacturing_review_enabled, require_writable_documents, shared_library_for
+from ..schemas import (
+    AuditEventListResponse,
+    AuditEventSummary,
+    CitationPreview,
+    DocumentIndexingJobDetail,
+    DocumentIndexingJobListResponse,
+    DocumentIndexingJobSummary,
+    KnowledgeBaseListResponse,
+    KnowledgeBasePublicationMode,
+    KnowledgeBaseSummary,
+    KnowledgeDocumentListResponse,
+    KnowledgeDocumentSummary,
+    KnowledgeDocumentUploadResponse,
+    PublicationMode,
+)
+from ..security.authorization import (
+    AuthorizationDenied,
+    AuthorizationService,
+)
+from ..security.dependencies import (
+    get_current_principal,
+)
+from ..security.principal import Principal
+from ..security.retrieval_scope import RetrievalScope
+from .document_review import (
+    manufacturing_review_enabled,
+    require_writable_documents,
+    shared_library_for,
+)
 from .shared_manufacturing_library import refresh_shared_library
-
 
 router = APIRouter(
     prefix="/api/knowledge-bases",
@@ -137,12 +144,16 @@ def _load_document_list(
                 created_at=document.created_at,
                 updated_at=document.updated_at,
                 publication=publication(document),
-                quality=(document.metadata_json or {}).get("quality", {}),
+                quality=cast(dict, (document.metadata_json or {}).get("quality", {})),
                 manufacturing_review_required=requires_manufacturing_review(document),
             )
             for document in documents
         ]
     )
+
+_DATABASE_SESSION_DEPENDENCY = Depends(get_database_session)
+_CURRENT_PRINCIPAL_DEPENDENCY = Depends(get_current_principal)
+
 
 @router.get(
     "",
@@ -150,12 +161,8 @@ def _load_document_list(
 )
 def list_accessible_knowledge_bases(
     request: Request,
-    principal: Principal = Depends(
-        get_current_principal
-    ),
-    session: Session = Depends(
-        get_database_session
-    ),
+    principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY,
+    session: Session = _DATABASE_SESSION_DEPENDENCY,
 ) -> KnowledgeBaseListResponse:
     """列出当前用户有权查询的知识库。"""
     authorization = AuthorizationService(session)
@@ -191,7 +198,7 @@ def list_accessible_knowledge_bases(
                 name=knowledge_base.name,
                 visibility=knowledge_base.visibility,
                 permission=permission,
-                publication_mode=knowledge_base.publication_mode,
+                publication_mode=cast(PublicationMode, knowledge_base.publication_mode),
                 manufacturing_review_enabled=manufacturing_review_enabled(request, knowledge_base.id),
                 documents_read_only=shared_library_for(request, knowledge_base.id) is not None,
             )
@@ -205,8 +212,8 @@ def update_knowledge_base_publication_mode(
     knowledge_base_id: UUID,
     payload: KnowledgeBasePublicationMode,
     request: Request,
-    principal: Principal = Depends(get_current_principal),
-    session: Session = Depends(get_database_session),
+    principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY,
+    session: Session = _DATABASE_SESSION_DEPENDENCY,
 ) -> KnowledgeBasePublicationMode:
     """更改后续索引完成时使用的文档发布方式。"""
     # 沿用索引切换时的租户先加锁顺序，提交前切换策略不会与发布决定交错。
@@ -275,12 +282,8 @@ def _get_document_list_revision(
 def list_knowledge_base_documents(
     knowledge_base_id: UUID,
     request: Request,
-    principal: Principal = Depends(
-        get_current_principal
-    ),
-    session: Session = Depends(
-        get_database_session
-    ),
+    principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY,
+    session: Session = _DATABASE_SESSION_DEPENDENCY,
 ) -> KnowledgeDocumentListResponse:
     """列出当前用户有权查看的知识库文档。"""
     authorization = AuthorizationService(session)
@@ -360,9 +363,10 @@ def preview_citation(
     response: Response,
     parent_id: str | None = Query(default=None, min_length=64, max_length=64, pattern=r'^[a-f0-9]{64}$'),
     expected_version: Annotated[int | None, Query(ge=1)] = None,
-    principal: Principal = Depends(get_current_principal),
-    session: Session = Depends(get_database_session),
-    request: Request = None,
+    principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY,
+    session: Session = _DATABASE_SESSION_DEPENDENCY,
+    # FastAPI 要求注入参数标为 Request，直接调用预览函数时仍可省略。
+    request: Request = None,  # pyright: ignore[reportArgumentType]
 ) -> CitationPreview:
     """重新鉴权后预览当前索引中引用的原文；失效引用不会替换为其他分块。"""
     response.headers["Cache-Control"] = "no-store"
@@ -418,6 +422,9 @@ def preview_citation(
                            quality=(document.metadata_json or {}).get("quality", {}))
 
 
+_UPLOAD_FILE = File(...)
+
+
 @router.post(
     "/{knowledge_base_id}/documents",
     response_model=KnowledgeDocumentUploadResponse,
@@ -427,13 +434,9 @@ def upload_knowledge_base_document(
     knowledge_base_id: UUID,
     request: Request,
     response: Response,
-    file: UploadFile = File(...),
-    principal: Principal = Depends(
-        get_current_principal
-    ),
-    session: Session = Depends(
-        get_database_session
-    ),
+    file: UploadFile = _UPLOAD_FILE,
+    principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY,
+    session: Session = _DATABASE_SESSION_DEPENDENCY,
 ) -> KnowledgeDocumentUploadResponse:
     """暂存上传文件并创建异步索引任务。"""
     request_id = uuid4().hex
@@ -557,12 +560,8 @@ def upload_knowledge_base_document(
 def get_document_indexing_job(
     knowledge_base_id: UUID,
     job_id: UUID,
-    principal: Principal = Depends(
-        get_current_principal
-    ),
-    session: Session = Depends(
-        get_database_session
-    ),
+    principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY,
+    session: Session = _DATABASE_SESSION_DEPENDENCY,
 ) -> DocumentIndexingJobDetail:
     """查询当前知识库中的文档索引任务。"""
     authorization = AuthorizationService(session)
@@ -614,12 +613,8 @@ def list_document_indexing_jobs(
     ),
     document_id: UUID | None = None,
     limit: int = Query(default=50, ge=1, le=100),
-    principal: Principal = Depends(
-        get_current_principal
-    ),
-    session: Session = Depends(
-        get_database_session
-    ),
+    principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY,
+    session: Session = _DATABASE_SESSION_DEPENDENCY,
 ) -> DocumentIndexingJobListResponse:
     """列出当前知识库中最近的文档索引任务。"""
     authorization = AuthorizationService(session)
@@ -673,12 +668,8 @@ def retry_document_indexing_job(
     job_id: UUID,
     request: Request,
     response: Response,
-    principal: Principal = Depends(
-        get_current_principal
-    ),
-    session: Session = Depends(
-        get_database_session
-    ),
+    principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY,
+    session: Session = _DATABASE_SESSION_DEPENDENCY,
 ) -> DocumentIndexingJobDetail:
     """把保留了候选文件的最终失败任务重新加入队列。"""
     request_id = uuid4().hex
@@ -769,12 +760,8 @@ def delete_knowledge_base_document(
     knowledge_base_id: UUID,
     document_id: UUID,
     request: Request,
-    principal: Principal = Depends(
-        get_current_principal
-    ),
-    session: Session = Depends(
-        get_database_session
-    ),
+    principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY,
+    session: Session = _DATABASE_SESSION_DEPENDENCY,
 ) -> Response:
     """删除指定知识库中的文档。"""
     request_id = uuid4().hex
@@ -845,12 +832,8 @@ def list_knowledge_base_audit_events(
     outcome: str | None = None,
     before: datetime | None = None,
     limit: int = Query(default=50, ge=1, le=100),
-    principal: Principal = Depends(
-        get_current_principal
-    ),
-    session: Session = Depends(
-        get_database_session
-    ),
+    principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY,
+    session: Session = _DATABASE_SESSION_DEPENDENCY,
 ) -> AuditEventListResponse:
     """仅允许知识库管理员查询租户隔离的审计事件。"""
     try:

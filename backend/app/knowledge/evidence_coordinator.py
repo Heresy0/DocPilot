@@ -8,22 +8,30 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Literal
 
+from langchain_core.documents import Document
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_openai import ChatOpenAI
 from prometheus_client import Counter, Histogram
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
 
 from ..db.models import User
-from ..evaluation.trace import capture_trace, record_agent_event, record_agent_retrieval, record_documents, record_scope, record_rag_event
+from ..evaluation.trace import (
+    capture_trace,
+    record_agent_event,
+    record_agent_retrieval,
+    record_documents,
+    record_rag_event,
+    record_scope,
+)
 from ..model_usage import current_usage_context, invoke_structured
 from ..security.authorization import AuthorizationDenied, AuthorizationService
 from ..security.principal import Principal
 from .generation_errors import RECOVERABLE_GENERATION_ERRORS
-from .retrieval.milvus_store import VectorStoreUnavailable
-from .retrieval.evidence_selection import select_evidence
+from .model_clients import ChatOpenAI
+from .rag_budget import RagBudgetExceeded, current_rag_budget
 from .request_budget import evidence_deadline
-from .rag_budget import current_rag_budget, RagBudgetExceeded
+from .retrieval.evidence_selection import select_evidence
+from .retrieval.milvus_store import VectorStoreUnavailable
 
 logger = logging.getLogger(__name__)
 RUNS = Counter("enterprise_agent_runs", "Optional evidence collection outcomes", ["outcome"])
@@ -109,7 +117,7 @@ class EvidenceAccess:
 
 @dataclass
 class CollectedEvidence:
-    documents: list
+    documents: list[Document]
     decision_ms: float | None = None
     tool_ms: float | None = None
 
@@ -167,11 +175,11 @@ class EvidenceCoordinator:
 
     def _payload(self, question, pool, registry, history, *, byte_limit, plan=None):
         # 模型只接收长度受限的正文和说明标签，存储路径不传给模型。
-        rows = [dict(evidence_id=registry[_key(doc)], document=str(doc.metadata.get("document_name", ""))[:100],
-                     section=str(doc.metadata.get("section_path", ""))[:120],
-                     applicability=str(doc.metadata.get("policy", {}))[:300], content=doc.page_content[:650])
+        rows = [{"evidence_id": registry[_key(doc)], "document": str(doc.metadata.get("document_name", ""))[:100],
+                     "section": str(doc.metadata.get("section_path", ""))[:120],
+                     "applicability": str(doc.metadata.get("policy", {}))[:300], "content": doc.page_content[:650]}
                 for doc in pool]
-        data = dict(question=question, evidence=rows, executed_tools=history)
+        data = {"question": question, "evidence": rows, "executed_tools": history}
         if plan is not None:
             data["auxiliary_plan"] = plan.model_dump()
         def render():
@@ -202,17 +210,17 @@ class EvidenceCoordinator:
             # 输入侧路由仅供参考，证据为空或只有封面等正文前内容时可升级检索。
             route = ("input_plan" if plan.strategy == "agentic" else
                      "evidence_gap" if route == "evidence_gap" else None)
-            record_rag_event(dict(kind="retrieval_route", initial_strategy=plan.strategy,
-                selected_strategy=("agentic" if mode != "off" and (mode == "always" or route)
+            record_rag_event({"kind": "retrieval_route", "initial_strategy": plan.strategy,
+                "selected_strategy": ("agentic" if mode != "off" and (mode == "always" or route)
                                    else "reflective" if plan.strategy == "reflective" else "standard"),
-                reason=route or "initial_evidence", agent_enabled=mode != "off"))
+                "reason": route or "initial_evidence", "agent_enabled": mode != "off"})
         if mode == "off" or (mode == "auto" and route is None):
-            record_agent_event(dict(kind="summary", outcome="bypassed", route=route, searches=1, decisions=0))
+            record_agent_event({"kind": "summary", "outcome": "bypassed", "route": route, "searches": 1, "decisions": 0})
             RUNS.labels("bypassed").inc()
             return CollectedEvidence(initial)
         guard = self.guard_factory(session, scope)
         if not guard.available:
-            record_agent_event(dict(kind="summary", outcome="identity_missing", searches=1, decisions=0))
+            record_agent_event({"kind": "summary", "outcome": "identity_missing", "searches": 1, "decisions": 0})
             RUNS.labels("identity_missing").inc()
             return CollectedEvidence(initial)
         started = self.clock()
@@ -288,7 +296,7 @@ class EvidenceCoordinator:
                             searches += 1
                             extra = self.retrieval.search(decision.query, scope=scope, session=session)
                         record_agent_retrieval(tool_trace.to_dict())
-                        history.append(dict(action="search", query=decision.query))
+                        history.append({"action": "search", "query": decision.query})
                     else:
                         if reads >= self._limit("agent_max_reads", 1):
                             outcome = "read_budget"
@@ -304,7 +312,7 @@ class EvidenceCoordinator:
                         with attempt:
                             reads += 1
                             extra = self.retrieval.read_evidence(anchors[decision.evidence_id], scope=scope, session=session)
-                        history.append(dict(action="read", evidence_id=decision.evidence_id))
+                        history.append({"action": "read", "evidence_id": decision.evidence_id})
                     tool_ms += max(0, self.clock() - tick) * 1000
                     ACTIONS.labels(decision.action).inc()
                     guard.require()
@@ -323,9 +331,9 @@ class EvidenceCoordinator:
         pool = select_evidence(question, pool)
         record_scope(question, scope)
         record_documents("agent_evidence", pool)
-        record_agent_event(dict(kind="summary", outcome=outcome, route=route or "always",
-            searches=searches, reads=reads, decisions=decisions, charged_decision_tokens=charged_tokens,
-            evidence_count=len(pool), decision_ms=round(decision_ms, 2), tool_ms=round(tool_ms, 2)))
+        record_agent_event({"kind": "summary", "outcome": outcome, "route": route or "always",
+            "searches": searches, "reads": reads, "decisions": decisions, "charged_decision_tokens": charged_tokens,
+            "evidence_count": len(pool), "decision_ms": round(decision_ms, 2), "tool_ms": round(tool_ms, 2)})
         RUNS.labels(outcome).inc()
         DURATION.observe(max(0, self.clock() - started))
         return CollectedEvidence(pool, round(decision_ms, 2), round(tool_ms, 2))

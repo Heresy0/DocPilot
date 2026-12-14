@@ -1,7 +1,11 @@
 """历史业务记录的访问限制。普通会话永远不能接管有业务绑定的会话。"""
 from sqlalchemy import String, cast, exists, func, select
 
-from ..db.business_models import BusinessScopeGrant, ConversationBusinessBinding, QARunBusinessScope
+from ..db.business_models import (
+    BusinessScopeGrant,
+    ConversationBusinessBinding,
+    QARunBusinessScope,
+)
 from ..db.conversation_models import Conversation
 from ..db.models import Tenant, User
 from ..db.quality_models import QARun

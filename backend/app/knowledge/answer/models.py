@@ -1,7 +1,8 @@
+from typing import Annotated, Generic, Literal
 from uuid import UUID
-from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from typing_extensions import TypeVar
 
 
 class CalculationOperand(BaseModel):
@@ -86,10 +87,13 @@ class EvidenceGap(BaseModel):
 
 
 # 当前在线生成使用的内部草稿，包含必答项覆盖、结论和交互类型。
-class GenerationAnswerDraft(BaseModel):
+_Coverage = TypeVar("_Coverage", bound=AnswerCoverage, default=AnswerCoverage)
+
+
+class GenerationAnswerDraft(BaseModel, Generic[_Coverage]):
     """Required live-generation contract; old stored drafts/public APIs stay unchanged."""
 
-    coverage: list[AnswerCoverage] = Field(
+    coverage: list[_Coverage] = Field(
         min_length=1, max_length=32,
         description="先识别各问题的必答要点，再生成对应结论；所有问题编号都须出现")
     answerable: bool = Field(description="本次原问题是否得到完整且有依据的回答。计划及原文明示的完成证据边界可完整回答计划/是否已完成问题，"
@@ -121,10 +125,13 @@ class EvidenceCoverage(AnswerCoverage):
         return value if isinstance(value, str) and value.strip() and len(value) <= 600 else None
 
 
-class EvidenceFirstAnswerDraft(GenerationAnswerDraft):
+class EvidenceFirstAnswerDraft(GenerationAnswerDraft[EvidenceCoverage]):
     """Select evidence and its obligations within the existing generation call."""
     coverage: list[EvidenceCoverage] = Field(min_length=1, max_length=32,
         description="按问句识别必答要点并在claims中直接作答，coverage关联实际存在的结论；只答部分要点不能标为完整。")
+
+
+GeneratedDraft = GenerationAnswerDraft | EvidenceFirstAnswerDraft
 
 
 class Citation(BaseModel):

@@ -3,16 +3,16 @@ import logging
 from time import perf_counter
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field, field_validator
 
 from ...evaluation.trace import record_conversation_resolution, record_memory_event
 from ...model_usage import audited_scope, invoke_structured
 from ...quality.capture import observe_history, observe_resolution
 from ..answer.models import AnswerResult
+from ..model_clients import ChatOpenAI
 from ..temporal import clean_followup_time
-from .memory import MemoryResolution, MAX_PROMPT_BYTES, merge, clarification_reason
-from .store import ConversationStore, HISTORY_TURNS
+from .memory import MAX_PROMPT_BYTES, MemoryResolution, clarification_reason, merge
+from .store import HISTORY_TURNS, ConversationStore
 
 logger = logging.getLogger(__name__)
 
@@ -95,9 +95,9 @@ class ConversationResolver:
             '摘要incomplete或coverage_start>1表示没有覆盖全部历史，不能猜测缺失信息。'
             '返回question(最多1000字符)、updates(最多16条)、relevant_keys、needs_clarification。'
         )
-        payload = json.dumps(dict(memory=state.model_dump(mode='json'),
-            history=[dict(turn=t.turn_index, question=t.question[:1000]) for t in turns[-HISTORY_TURNS:]],
-            current_turn=current_turn, current_question=question), ensure_ascii=False, separators=(',', ':'))
+        payload = json.dumps({"memory": state.model_dump(mode='json'),
+            "history": [{"turn": t.turn_index, "question": t.question[:1000]} for t in turns[-HISTORY_TURNS:]],
+            "current_turn": current_turn, "current_question": question}, ensure_ascii=False, separators=(',', ':'))
         if len((system + payload).encode('utf-8')) > MAX_PROMPT_BYTES:
             return MemoryResolution(question=question, needs_clarification=True)
         draft = invoke_structured(self.memory_model, [SystemMessage(content=system), HumanMessage(content=payload)],

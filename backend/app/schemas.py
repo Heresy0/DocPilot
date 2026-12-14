@@ -1,10 +1,11 @@
 # 通用问答与资料管理的 HTTP 数据模型，约定输入字段、类型检查和返回结构。
-from uuid import UUID
-from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
-from .knowledge.answer.models import AnswerResult
 from datetime import datetime
+from typing import Literal
+from uuid import UUID
 
+from pydantic import BaseModel, ConfigDict, Field
+
+from .knowledge.answer.models import AnswerResult
 
 
 class KnowledgeQuestionRequest(BaseModel):

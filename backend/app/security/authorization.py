@@ -15,7 +15,6 @@ from ..db.models import (
 from .principal import Principal
 from .retrieval_scope import RetrievalScope
 
-
 PERMISSION_LEVELS = {
     "viewer": 1,
     "editor": 2,
@@ -149,7 +148,7 @@ class AuthorizationService:
         )
 
     def _scope_names(self, tenant_id, ids):
-        return tuple(self._session.execute(select(KnowledgeBase.id, KnowledgeBase.name).where(
+        return tuple((key, name) for key, name in self._session.execute(select(KnowledgeBase.id, KnowledgeBase.name).where(
             KnowledgeBase.tenant_id == tenant_id, KnowledgeBase.id.in_(ids),
         )).all())
 
@@ -234,7 +233,7 @@ class AuthorizationService:
                  Department.status == "active")).all()
         # 与单库鉴权一致，按有效知识库合并授权，取其中最高的权限级别。
         for kb_id, permission in [*direct, *departmental]:
-            if kb_id in active_ids and PERMISSION_LEVELS[permission] > PERMISSION_LEVELS.get(permissions.get(kb_id), 0):
+            if kb_id in active_ids and PERMISSION_LEVELS[permission] > PERMISSION_LEVELS.get(permissions.get(kb_id, ""), 0):
                 permissions[kb_id] = permission
         return permissions
 

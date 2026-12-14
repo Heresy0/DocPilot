@@ -52,10 +52,10 @@ def extract_policy(text, title=""):
         policy.pop("effective_to")
         policy["metadata_warning"] = "有效期冲突，需管理员核实"
     # 主题根据文档标题判断，忽略正文中偶然提到的话题。
-    policy["topics"] = [label for label, pattern in (
+    topics = [label for label, pattern in (
         ("webhook", r"webhook"), ("api", r"API|开放平台"), ("travel", r"差旅|住宿")
-    ) if re.search(pattern, title, re.I)]
-    return policy
+    ) if re.search(pattern, title, re.IGNORECASE)]
+    return {**policy, "topics": topics}
 
 
 def enrich_chunks(chunks, title):

@@ -1,53 +1,51 @@
 # FastAPI 的应用入口。lifespan 为每个服务进程装配共享依赖，接口在执行请求时按需取得数据库会话。
 import logging
-
 from contextlib import ExitStack, asynccontextmanager
 from functools import partial
 
 from fastapi import FastAPI
-
 from redis import Redis
 from redis.backoff import NoBackoff
 from redis.retry import Retry
 
-from .documents.document_list_cache import DocumentListCache
-
-from .config import Settings
-from .knowledge.retrieval_service import RetrievalService
-from .knowledge.retrieval.keyword_repository import verify_keyword_index
-from .knowledge.retrieval.milvus_store import MilvusVectorStore
-from .knowledge.answer_service import AnswerService
-from .knowledge.conversation.service import ConversationAnswerService, ConversationResolver
 from .api.conversations import router as conversations_router
-from .api.qa import router as qa_router
-from .api.system import router as system_router
-from .api.frontend import router as frontend_router
-from .api.model_usage import router as model_usage_router
+from .api.document_review import router as document_review_router
 from .api.feedback import router as feedback_router
+from .api.frontend import router as frontend_router
+from .api.knowledge_bases import (
+    router as knowledge_base_router,
+)
+from .api.model_usage import router as model_usage_router
+from .api.qa import router as qa_router
 from .api.quality import router as quality_router
+from .api.system import router as system_router
 from .api.verification import router as verification_router
+from .config import Settings
 from .db.session import (
     create_database_engine,
     create_session_factory,
     verify_database_connection,
 )
+from .documents.document_list_cache import DocumentListCache
 from .documents.shared_manufacturing_library import SharedManufacturingLibrary
-from .api.document_review import router as document_review_router
-from .api.knowledge_bases import (
-    router as knowledge_base_router,
-)
-from .security.oidc import OidcTokenVerifier
-from .monitoring.metrics import observe_http_request
-
 from .governance.redis_client import (
     create_redis_client,
     verify_redis_connection,
 )
-
-from .governance.tenant_rate_limiter import TenantRateLimiter
 from .governance.tenant_concurrency_limiter import (
     TenantConcurrencyLimiter,
 )
+from .governance.tenant_rate_limiter import TenantRateLimiter
+from .knowledge.answer_service import AnswerService
+from .knowledge.conversation.service import (
+    ConversationAnswerService,
+    ConversationResolver,
+)
+from .knowledge.retrieval.keyword_repository import verify_keyword_index
+from .knowledge.retrieval.milvus_store import MilvusVectorStore
+from .knowledge.retrieval_service import RetrievalService
+from .monitoring.metrics import observe_http_request
+from .security.oidc import OidcTokenVerifier
 
 
 def configure_application_logging(
@@ -142,6 +140,8 @@ async def lifespan(
         )
         app.state.shared_manufacturing_library = None
         if settings.shared_manufacturing_source_url:
+            if settings.shared_manufacturing_source_storage_dir is None:
+                raise RuntimeError("共享资料需要原件目录。")
             source_engine = create_database_engine(settings.shared_manufacturing_source_url)
             stack.callback(source_engine.dispose)
             app.state.shared_manufacturing_library = SharedManufacturingLibrary(

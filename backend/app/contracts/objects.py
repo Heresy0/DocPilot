@@ -1,9 +1,9 @@
 """An isolated, lazily configured S3 mirror for contract originals only."""
-from contextlib import closing
 import hashlib
 import os
-from pathlib import Path
 import re
+from contextlib import closing
+from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 

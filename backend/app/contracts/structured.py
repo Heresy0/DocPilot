@@ -7,8 +7,7 @@ import unicodedata
 from datetime import date
 from decimal import Decimal
 
-from .search import _CLAUSE_MATCHERS, is_nonoperative, _quote_body
-
+from .search import _CLAUSE_MATCHERS, _quote_body, is_nonoperative
 
 EXTRACTION_VERSION = "contract-structured-v4"
 # Carry forward IDs for unchanged sources and values so earlier reviews still apply.
@@ -31,9 +30,9 @@ _LABELS = "|".join(sorted([*_FIELD_LABELS, *_ROLE_HINTS], key=len, reverse=True)
 _FIELD = re.compile(
     rf"(?:^|(?<=[|｜；;]))\s*(?P<label>{_LABELS})(?:\s*[（(][^()（）]{{1,20}}[）)])?"
     r"\s*(?:[:：]|[|｜])\s*(?P<value>[^|｜；;]{1,200})(?=[|｜；;]|$)",
-    re.I,
+    re.IGNORECASE,
 )
-_BLANK = re.compile(r"(?:[-_—\s＊*]+|待(?:定|填写|确认)|未(?:填写|填写完成)|不详|无|n/?a)", re.I)
+_BLANK = re.compile(r"(?:[-_—\s＊*]+|待(?:定|填写|确认)|未(?:填写|填写完成)|不详|无|n/?a)", re.IGNORECASE)
 _DATE = re.compile(
     r"(?P<year>\d{4})(?:(?P<chinese>年)|(?P<separator>-|/))(?P<month>\d{1,2})"
     r"(?(chinese)月|(?P=separator))(?P<day>\d{1,2})(?(chinese)日?)",
@@ -61,10 +60,10 @@ _PAY_ACTION = re.compile(
     r"(?!\s*(?:违约金|赔偿金|罚款|罚息|迟延利息|滞纳金|逾期利息|违约赔偿|"
     r"通知|编号|记录|安排|方式|审批|条件|凭证|证明|计划|清单|管理|要求|期限|资料|条款|时间|"
     r"the\s+(?:late\s+)?(?:fee|penalty|damages)|damages?|penalt(?:y|ies)))",
-    re.I,
+    re.IGNORECASE,
 )
 _PAY_LABEL = re.compile(r"^(?:第?[一二三四五六七八九十\d]+[期阶段]\s*)?(?P<action>付款|支付|结算)(?:期限|时间|条件)?(?:\s*[:：]|为)")
-_PAY_REFERENCE = re.compile(r"\b(?:without|no)\s*$|(?:未(?:按时|按期|能|及时)?|拖欠|逾期|迟延)\s*$", re.I)
+_PAY_REFERENCE = re.compile(r"\b(?:without|no)\s*$|(?:未(?:按时|按期|能|及时)?|拖欠|逾期|迟延)\s*$", re.IGNORECASE)
 _BREACH_ACTION = re.compile(
     r"(?:不(?:得|予|再)?|无[须需]|免于)?(?:支付|计付|给付|扣除|收取|免收|计收|计取)\s*"
     r"(?:[^,，。；;]{0,24}?)(?:违约金|罚款|罚息|滞纳金|赔偿金)|"
@@ -73,7 +72,7 @@ _BREACH_ACTION = re.compile(
     r"(?:不得超过|不超过|构成(?:重大|严重|根本)?违约|补救|整改|重新交付)|"
     r"\b(?:not\s+)?(?:pay\s+(?:(?:the|an?|any|all|late|agreed|contractual|daily)\s+){0,4}(?:damages?|fees?|penalt(?:y|ies))|"
     r"compensate|indemnify|remedy|repair|replace|be\s+liable)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _IMPLICIT_BREACH_RULE = re.compile(
     r"(?:未|未能|没有)(?:按时|如约|按期|及时)?(?:交货|交付|履约|付款|支付|完成服务)"
@@ -83,7 +82,7 @@ _ROLE = r"甲方|乙方|丙方|买方|卖方|采购方|供货方|供应方|供�
 _SUBJECT = re.compile(
     rf"(?:^|\s)(?P<subject>{_ROLE}|\b(?:the\s+)?(?:buyer|seller|supplier|contractor|either party|each party)\b)"
     r"\s*(?:应当|应|必须|须|需|不得|无需|无须|可(?=以)|shall\b|must\b|will\b|may\b|is\s+required)",
-    re.I,
+    re.IGNORECASE,
 )
 _DIRECT_SUBJECT = re.compile(rf"^(?:由\s*)?(?P<subject>{_ROLE})(?:\s*(?:均|都|仍|将))*\s*$")
 _CONDITION = re.compile(
@@ -94,13 +93,13 @@ _EN_CONDITION = re.compile(
     r"\b(?:after|upon|before)\s+(?:the\s+)?"
     r"(?:receipt|receiving|delivery|receipts|acceptance|signing|execution|issuance|written notice)"
     r"(?:\s+(?:of|the|an?|written|valid|invoice|invoices|goods|notice|agreement|contract)){0,7}\b",
-    re.I,
+    re.IGNORECASE,
 )
 _CONDITION_FRAGMENT = re.compile(r"^(?:如果|若|如|当|一旦|经).{1,70}$|^.{2,70}(?:的|之日起|后|前|时)$")
 _CONDITION_EVENT = re.compile(r"验收|发票|签署|签订|生效|交付|交货|到货|收货|逾期|延期|违反|违约|迟延|付款|通知|结算")
-_EN_CONDITION_FRAGMENT = re.compile(r"^(?:if|when|upon|after|before)\s+.{1,75}$", re.I)
-_EN_CONDITION_EVENT = re.compile(r"\b(?:late|deliver\w*|receipt|invoice|acceptance|breach\w*|default\w*)\b", re.I)
-_DELEGATION = re.compile(r"(?:要求|委托|通知|督促|由)(?:\s*)(?:" + _ROLE + r")|\b(?:ask|require|appoint)\s+(?:the\s+)?(?:buyer|seller|supplier)\b", re.I)
+_EN_CONDITION_FRAGMENT = re.compile(r"^(?:if|when|upon|after|before)\s+.{1,75}$", re.IGNORECASE)
+_EN_CONDITION_EVENT = re.compile(r"\b(?:late|deliver\w*|receipt|invoice|acceptance|breach\w*|default\w*)\b", re.IGNORECASE)
+_DELEGATION = re.compile(r"(?:要求|委托|通知|督促|由)(?:\s*)(?:" + _ROLE + r")|\b(?:ask|require|appoint)\s+(?:the\s+)?(?:buyer|seller|supplier)\b", re.IGNORECASE)
 _CHINESE_DIGITS = {character: index for index, character in enumerate("零一二三四五六七八九")}
 _CHINESE_DIGITS.update({"〇": 0, "两": 2})
 _CHINESE_SCALES = {"十": 10, "百": 100, "千": 1000}
@@ -112,13 +111,13 @@ _TIME = re.compile(
 _EN_TIME = re.compile(
     r"\bwithin\s+(?P<number>\d{1,4})\s+"
     r"(?P<unit>business days?|working days?|calendar days?|days?|months?|years?|hours?)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _TRIGGER_AFTER_PERIOD = re.compile(
     r"^\s*(?:仍)?(?:未|没有|未能|不)(?:及时|按时|按期|按约|完成|进行|予以)*"
     r"(?:交货|交付|履行|修复|维修|退款|付款|支付|补救|改正|结清)"
     r"|^\s*(?:发生|造成|产生|形成|被发现的)|^\s*(?:without|fails? to|has not)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _PERIOD_UNITS = {
     "工作日": "business_day", "自然日": "calendar_day", "日历日": "calendar_day",
@@ -286,9 +285,9 @@ _KINDS = {"采购": "procurement", "购销": "sales", "销售": "sales", "服务
 _NUMBER = r"[零〇一二两三四五六七八九十百千]{1,8}|\d{1,5}"
 _NOTICE = re.compile(rf"提前\s*({_NUMBER})\s*个?(工作日|自然日|日|天|月|年)")
 _RENEW = re.compile(r"(?:续约|续期|续签|续展|续订|续租|顺延|展期|延长)")
-_AUTO = re.compile(r"自动\s*" + _RENEW.pattern + r"|\b(?:automatically renew|automatic renewal|renew automatically)", re.I)
+_AUTO = re.compile(r"自动\s*" + _RENEW.pattern + r"|\b(?:automatically renew|automatic renewal|renew automatically)", re.IGNORECASE)
 _NEGATIVE = re.compile(r"(?:不(?:予|再|会|得|可)?|禁止|不能|无需|不得)(?:自动)?"+_RENEW.pattern+
-                       r"|\b(?:not|never) (?:automatically )?renew|no automatic renewal", re.I)
+                       r"|\b(?:not|never) (?:automatically )?renew|no automatic renewal", re.IGNORECASE)
 _RATE = re.compile(rf"(?:(?<![-\d.])(\d{{1,3}}(?:\.\d{{1,5}})?)\s*[%％]|(百分|千分|万分)之({_NUMBER})|([一二三四五六七八九])成)")
 _BASE = re.compile(r"(?:含税)?(?:合同总金额|合同(?:价款|总价|金额|额)|总价(?:款)?|该批货款|未付(?:金额|款项)|逾期(?:金额|款项)|应付未付款|总额)")
 _STAGE = re.compile(r"(?:第[一二三四五六七八九十0-9]+期|首期款?|预付款?|进度款|尾款|余款|质保金|每批|每月)")
@@ -308,7 +307,10 @@ def ratio_percent(text):
     if literal:
         percent = Decimal(literal)
     elif tenths:
-        percent = Decimal(_period_number(tenths)) * 10
+        amount = _period_number(tenths)
+        if amount is None:
+            return None
+        percent = Decimal(amount) * 10
     else:
         amount = _period_number(raw)
         if amount is None:
@@ -334,7 +336,7 @@ def rights(sentence, topic):
             value["renewal_mode"] = "automatic"
         elif negative and not positive and not re.search(r"(?:如|若|提前|通知|提出|要求|选择).{0,6}不(?:再)?续", sentence):
             value["renewal_mode"] = "nonautomatic"
-        elif re.search(r"书面同意|协商|另行签|mutual consent", sentence, re.I):
+        elif re.search(r"书面同意|协商|另行签|mutual consent", sentence, re.IGNORECASE):
             value["renewal_mode"] = "agreement"
         duration = _DURATION.search(sentence)
         if duration:

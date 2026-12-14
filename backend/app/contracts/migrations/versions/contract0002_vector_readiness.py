@@ -1,8 +1,7 @@
 """Record which vector configuration has indexed each contract version."""
 
-from alembic import op
 import sqlalchemy as sa
-
+from alembic import op
 
 revision = "contract0002"
 down_revision = "contract0001"

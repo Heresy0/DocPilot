@@ -1,12 +1,11 @@
 from uuid import UUID
 
+from prometheus_client import Counter
 from pydantic import ValidationError
 from redis import Redis
+from redis.exceptions import RedisError
 
 from ..schemas import KnowledgeDocumentListResponse
-
-from prometheus_client import Counter
-from redis.exceptions import RedisError
 
 DOCUMENT_LIST_TTL_SECONDS = 60
 

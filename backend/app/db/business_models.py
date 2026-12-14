@@ -2,11 +2,22 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKeyConstraint, Index, String, Uuid, func, Integer, JSON, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    DateTime,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    Uuid,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
+from . import conversation_models, models, quality_models  # noqa: F401 -- 注册复合外键引用的目标表。
 from .base import Base
-from . import models, conversation_models, quality_models  # noqa: F401 -- 注册复合外键引用的目标表。
 
 
 def bounded_columns(prefix, names):

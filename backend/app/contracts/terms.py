@@ -1,8 +1,8 @@
 """Version-pinned review decisions and SQL predicates for exact term filters."""
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal
-import re
 from typing import Literal
 from uuid import UUID
 

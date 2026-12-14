@@ -3,7 +3,6 @@
 import sqlalchemy as sa
 from alembic import op
 
-
 revision = "contract0007"
 down_revision = "contract0006"
 branch_labels = None

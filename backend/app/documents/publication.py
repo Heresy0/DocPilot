@@ -1,6 +1,7 @@
 # 索引状态说明分块是否就绪，发布状态决定该版本能否参与检索和引用预览。
 """Explicit source publication, independent of asynchronous indexing status."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import or_
 
@@ -49,12 +50,12 @@ def _versioned_publication(document, *, state):
 
 def reviewed_publication(document, *, state, actor_id, note, acknowledge_ocr):
     return {**_versioned_publication(document, state=state),
-            "reviewed_by": str(actor_id), "reviewed_at": datetime.now(timezone.utc).isoformat(),
+            "reviewed_by": str(actor_id), "reviewed_at": datetime.now(UTC).isoformat(),
             "review_note": note, "ocr_limitation_acknowledged": acknowledge_ocr}
 
 
 def apply_index_publication(document: KnowledgeDocument, *, automatic: bool) -> bool:
-    metadata = dict(document.metadata_json)
+    metadata: dict[str, Any] = dict(document.metadata_json)
     previous = publication(document)
     state = previous.get("state")
     if state == "withdrawn" or (state == "draft" and previous.get("reviewed_by")):
@@ -70,7 +71,7 @@ def apply_index_publication(document: KnowledgeDocument, *, automatic: bool) -> 
     metadata["publication"] = {
         **_versioned_publication(document, state="published"),
         "method": "automatic",
-        "published_at": datetime.now(timezone.utc).isoformat(),
+        "published_at": datetime.now(UTC).isoformat(),
         "reviewed_by": None,
         "reviewed_at": None,
         "review_note": "",

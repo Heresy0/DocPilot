@@ -1,22 +1,21 @@
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..db.models import (
-    DocumentIndexingJob,
-    KnowledgeDocument,
-)
 from ..audit_service import (
     AuditService,
     log_committed_audit_event,
 )
+from ..db.models import (
+    DocumentIndexingJob,
+    KnowledgeDocument,
+)
 from ..security.retrieval_scope import RetrievalScope
 from ..worker_routes import worker_scope_filter
-
 
 ACTIVE_STATUSES = (
     "queued",
@@ -653,4 +652,4 @@ class DocumentIndexingJobService:
 
     @staticmethod
     def _now() -> datetime:
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)

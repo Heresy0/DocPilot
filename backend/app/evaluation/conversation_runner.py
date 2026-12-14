@@ -11,14 +11,22 @@ from uuid import UUID
 from ..config import Settings
 from ..db.session import create_database_engine, create_session_factory
 from ..knowledge.answer_service import AnswerService
-from ..knowledge.conversation.service import ConversationAnswerService, ConversationResolver
+from ..knowledge.conversation.service import (
+    ConversationAnswerService,
+    ConversationResolver,
+)
 from ..knowledge.conversation.store import ConversationStore
 from ..knowledge.retrieval_service import RetrievalService
+from ..model_usage import summarize_usage, usage_context
 from ..security.authorization import AuthorizationService
-from .metrics import score_answer, score_generation, summarize_records, summarize_generation
+from .metrics import (
+    score_answer,
+    score_generation,
+    summarize_generation,
+    summarize_records,
+)
 from .runner import token_from_environment, verified_principal
 from .trace import capture_trace
-from ..model_usage import summarize_usage, usage_context
 
 
 def evaluate_local_conversations(cases, config, *, save_traces=None):
@@ -31,7 +39,7 @@ def evaluate_local_conversations(cases, config, *, save_traces=None):
         service = None  # 先校验身份和授权范围，再初始化付费客户端。
         for case in cases:
             turns, conversation_id, store = [], None, None
-            record = dict(id=case['id'], status='error', turns=turns)
+            record = {'id': case['id'], 'status': 'error', 'turns': turns}
             with create_session_factory(engine)() as session:
                 try:
                     profile = config['profiles'][case.get('profile', '全范围测试用户')]
@@ -51,9 +59,10 @@ def evaluate_local_conversations(cases, config, *, save_traces=None):
                     broken = False
                     for turn in case['turns']:
                         if broken:
-                            turns.append(dict(id=turn['id'], status='skipped', reason='previous_turn_error'))
+                            turns.append({'id': turn['id'], 'status': 'skipped', 'reason': 'previous_turn_error'})
                             continue
-                        trace, snapshot = None, None
+                        trace = None
+                        snapshot: dict | None = None
                         started = time.perf_counter()
                         try:
                             # 每轮都重新校验 JWT 和当前授权。
@@ -75,18 +84,18 @@ def evaluate_local_conversations(cases, config, *, save_traces=None):
                                 dict(turn, answerable=turn.get('answerable', True)), snapshot)
                             metrics['model_usage'] = summarize_usage(snapshot['stages']['model_usage'])
                             metrics['model_usage']['events'] = snapshot['stages']['model_usage']
-                            turns.append(dict(id=turn['id'], status='passed' if metrics['automatic_proxy_pass'] else 'failed',
-                                              metrics=metrics, response=response, retrieval_question=trace.query,
-                                              latency_ms=round((time.perf_counter() - started) * 1000, 2),
-                                              rewrite_correctness='requires_manual_review'))
+                            turns.append({'id': turn['id'], 'status': 'passed' if metrics['automatic_proxy_pass'] else 'failed',
+                                              'metrics': metrics, 'response': response, 'retrieval_question': trace.query,
+                                              'latency_ms': round((time.perf_counter() - started) * 1000, 2),
+                                              'rewrite_correctness': 'requires_manual_review'})
                             snapshot['response'] = response
-                        except Exception as exc:
+                        except Exception as exc:  # noqa: BLE001 - 逐轮保留失败结果，禁止记录敏感正文。
                             broken = True
-                            turns.append(dict(id=turn['id'], status='error', error_type=type(exc).__name__))
-                            snapshot = trace.to_dict() if trace is not None else dict(stages={}, scope={})
+                            turns.append({'id': turn['id'], 'status': 'error', 'error_type': type(exc).__name__})
+                            snapshot = trace.to_dict() if trace is not None else {'stages': {}, 'scope': {}}
                             events = snapshot['stages'].get('model_usage', [])
-                            turns[-1]['metrics'] = dict(model_usage=dict(
-                                **summarize_usage(events, observed='model_usage' in snapshot['stages']), events=events))
+                            turns[-1]['metrics'] = {'model_usage': dict(
+                                **summarize_usage(events, observed='model_usage' in snapshot['stages']), events=events)}
                             snapshot['error_type'] = type(exc).__name__  # 避免记录可能含凭据的异常文本。
                             session.rollback()
                         if stream is not None:
@@ -97,29 +106,29 @@ def evaluate_local_conversations(cases, config, *, save_traces=None):
                             stream.flush()
                     record['status'] = ('error' if any(row['status'] == 'error' for row in turns)
                                         else 'failed' if any(row['status'] == 'failed' for row in turns) else 'passed')
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - 按会话隔离异常并保留失败记录。
                     record.update(status='error', error_type=type(exc).__name__)
                     session.rollback()
                 finally:
-                    if conversation_id is not None:
+                    if conversation_id is not None and store is not None:
                         try:
                             # 只清理本轮创建的会话 ID，保护用户已有会话。
                             session.rollback()
                             store.delete(conversation_id)
                             record['cleanup'] = 'deleted_owned_evaluation_conversation'
-                        except Exception as exc:
+                        except Exception as exc:  # noqa: BLE001 - 单独记录清理失败，保留原测试结果。
                             record.update(status='error', cleanup='failed', cleanup_error_type=type(exc).__name__)
                             session.rollback()
             records.append(record)
             print(f"Evaluated local conversation {case['id']}", flush=True)
-        return dict(status='completed', evaluation_type='authenticated_local_conversation_service_not_http',
-                    summary=summarize_records(records), records=records,
-                    turn_summary=summarize_records([turn for row in records for turn in row['turns']]),
-                    generation_metrics=summarize_generation([turn for row in records for turn in row['turns']]),
-                    limitations=['Opt-in snapshots contain authorized business text; keep private.',
+        return {'status': 'completed', 'evaluation_type': 'authenticated_local_conversation_service_not_http',
+                    'summary': summarize_records(records), 'records': records,
+                    'turn_summary': summarize_records([turn for row in records for turn in row['turns']]),
+                    'generation_metrics': summarize_generation([turn for row in records for turn in row['turns']]),
+                    'limitations': ['Opt-in snapshots contain authorized business text; keep private.',
                                  'Local service evaluation does not test HTTP gateway, audit or rate limiting.',
                                  'Temporary test conversations are created and deleted; no permission changes.',
-                                 'Keyword/source/citation checks are proxies, not full causal or semantic validation.'])
+                                 'Keyword/source/citation checks are proxies, not full causal or semantic validation.']}
     finally:
         if stream is not None:
             stream.close()

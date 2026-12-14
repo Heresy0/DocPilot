@@ -25,7 +25,6 @@ from pypdf.errors import PyPdfError
 from ..documents.document_splitter import get_heading_level, iter_docx_blocks
 from ..documents.pdf_splitter import extract_pdf_pages
 
-
 SOURCE_PDF_TEXT = "pdf_text"
 SOURCE_PDF_OCR = "pdf_ocr"
 SOURCE_DOCX = "docx"

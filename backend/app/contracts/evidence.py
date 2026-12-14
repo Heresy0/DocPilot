@@ -10,7 +10,6 @@ from ..knowledge.retrieval.reranker import RerankError
 from ..model_usage import ModelCall
 from .search import candidate_matches
 
-
 _FIELD_LABELS = {
     "甲方": "party_a", "乙方": "party_b", "合同金额": "amount", "签署日期": "signed_on",
     "到期日期": "expires_on", "币种": "currency",
@@ -65,7 +64,7 @@ def _clause_sentences(text, topic):
         if minimum <= len(sentence) <= 350 and candidate_matches(topic, sentence):
             # Keep a decision and the immediately following renewal procedure together.
             if (topic == "renewal" and adjacent and matches[-1][1] == end
-                    and re.match(r"^(?:续约|续签|续订|续期|续展|续租|renewal\b)", sentence, re.I)
+                    and re.match(r"^(?:续约|续签|续订|续期|续展|续租|renewal\b)", sentence, re.IGNORECASE)
                     and start + len(sentence) - matches[-1][0] <= 350):
                 matches[-1] = (matches[-1][0], start + len(sentence))
             else:

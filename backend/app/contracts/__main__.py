@@ -15,8 +15,8 @@ from ..db.bootstrap import bootstrap_initial_tenant
 from ..db.session import create_database_engine, create_session_factory
 from .broker import run_consumer, run_relay
 from .config import database_url, storage_root
-from .storage import recover_orphans
 from .objects import Originals, reconcile
+from .storage import recover_orphans
 from .vector_backfill import backfill_vectors
 from .vectors import ContractVectors
 from .worker import DocumentWorker
@@ -100,8 +100,8 @@ def main():
             try:
                 result = backfill_vectors(factory, vectors, apply=args.apply, limit=args.limit,
                                           version_ids=args.version_id, verify_existing=args.verify_existing)
-            except Exception as error:
-                logging.error("contract_vector_backfill_failed error_type=%s", type(error).__name__)
+            except Exception as error:  # noqa: BLE001 - 命令行边界只报告异常类型，避免打印凭据。
+                logging.getLogger().error("contract_vector_backfill_failed error_type=%s", type(error).__name__)
                 parser.exit(1, "向量补建失败。已成功的版本可从检查点继续。\n")
             print(json.dumps(asdict(result)))
             return

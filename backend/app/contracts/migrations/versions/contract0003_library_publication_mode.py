@@ -1,8 +1,7 @@
 """Keep the contract database compatible with the shared knowledge-base model."""
 
-from alembic import op
 import sqlalchemy as sa
-
+from alembic import op
 
 revision = "contract0003"
 down_revision = "contract0002"

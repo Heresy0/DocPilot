@@ -9,12 +9,17 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
-from ..db.models import (Department, DepartmentMembership, KnowledgeBase, KnowledgeBaseDepartmentGrant,
-                         KnowledgeBaseUserGrant, User)
-from ..security.authorization import AuthorizationService, PERMISSION_LEVELS
+from ..db.models import (
+    Department,
+    DepartmentMembership,
+    KnowledgeBase,
+    KnowledgeBaseDepartmentGrant,
+    KnowledgeBaseUserGrant,
+    User,
+)
+from ..security.authorization import PERMISSION_LEVELS, AuthorizationService
 from .api import Database, Identity, _permission
 from .models import ContractAccessAudit
-
 
 router = APIRouter(prefix="/contract-libraries/{library_id}")
 Subject = Literal["user", "department"]
@@ -79,7 +84,7 @@ def list_grants(library_id: UUID, database: Database, identity: Identity, subjec
     )).where(target.tenant_id == identity.tenant_id, target.status == "active")
     if search.strip():
         lookup = lookup.where(target.name.icontains(search.strip(), autoescape=True))
-    count = database.scalar(select(func.count()).select_from(lookup.subquery()))
+    count = database.execute(select(func.count()).select_from(lookup.subquery())).scalar_one()
     rows = database.execute(lookup.order_by(target.name, target.id).offset(offset).limit(limit)).all()
     groups = _inherited(database, library, [row.id for row in rows]) if rows and target is User else {}
     items = []
@@ -146,7 +151,7 @@ def grant_history(library_id: UUID, database: Database, identity: Identity, offs
     ).outerjoin(member, and_(member.tenant_id == log.tenant_id, member.id == log.user_id)
     ).outerjoin(Department, and_(Department.tenant_id == log.tenant_id, Department.id == log.department_id)
     ).where(log.tenant_id == library.tenant_id, log.library_id == library.id)
-    total = database.scalar(select(func.count()).select_from(statement.subquery()))
+    total = database.execute(select(func.count()).select_from(statement.subquery())).scalar_one()
     rows = database.execute(statement.order_by(log.created_at.desc(), log.id.desc()).offset(offset).limit(limit)).all()
     items = [{"id": row.id, "created_at": row.created_at, "actor": actor,
               "subject_kind": "user" if row.user_id else "department", "name": user or department,

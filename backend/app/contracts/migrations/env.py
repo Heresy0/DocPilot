@@ -1,6 +1,5 @@
 from alembic import context
 
-
 version_table = context.config.get_main_option("version_table", "contract_schema_version")
 if context.is_offline_mode():
     context.configure(dialect_name="postgresql", version_table=version_table, literal_binds=True)

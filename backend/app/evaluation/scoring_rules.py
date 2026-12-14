@@ -1,7 +1,7 @@
 """Apply reviewed scoring annotations without changing questions or old packs."""
-from copy import deepcopy
-import json
 import hashlib
+import json
+from copy import deepcopy
 
 
 def apply_scoring_rules(cases, path):

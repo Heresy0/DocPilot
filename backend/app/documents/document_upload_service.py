@@ -1,6 +1,5 @@
 # 连接上传接口与索引队列。服务在暂存文件后检查租户容量，再登记文档和候选版本的处理任务。
 import logging
-
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
@@ -10,17 +9,26 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..db.models import (
-    DocumentIndexingJob,
-    KnowledgeDocument,
-)
 from ..audit_service import (
     AuditService,
     log_committed_audit_event,
 )
+from ..db.models import (
+    DocumentIndexingJob,
+    KnowledgeDocument,
+)
+from ..governance.tenant_document_quota_service import (
+    TenantDocumentQuotaExceeded,
+    TenantDocumentQuotaService,
+)
 from ..indexing.document_indexing_job_service import (
     DocumentIndexingJobService,
 )
+from ..knowledge.rag import calculate_source_id
+from ..monitoring.metrics import (
+    record_tenant_upload_quota_rejection,
+)
+from ..security.retrieval_scope import RetrievalScope
 from .document_staging_service import (
     DocumentStagingService,
     InvalidUpload,
@@ -28,19 +36,20 @@ from .document_staging_service import (
     UploadTooLarge,
 )
 from .managed_document_files import ManagedDocumentFileService
-from ..knowledge.rag import calculate_source_id
-from .publication import is_published, pending_publication, require_review, requires_manufacturing_review
-from ..monitoring.metrics import (
-    record_tenant_upload_quota_rejection,
+from .publication import (
+    is_published,
+    pending_publication,
+    require_review,
+    requires_manufacturing_review,
 )
-from ..security.retrieval_scope import RetrievalScope
-from ..governance.tenant_document_quota_service import (
-    TenantDocumentQuotaExceeded,
-    TenantDocumentQuotaService,
-)
-
 
 logger = logging.getLogger(__name__)
+
+
+__all__ = [
+    "DocumentUploadConflict", "DocumentUploadResult", "DocumentUploadService",
+    "InvalidUpload", "UnsupportedUploadType", "UploadTooLarge",
+]
 
 
 class DocumentUploadConflict(RuntimeError):

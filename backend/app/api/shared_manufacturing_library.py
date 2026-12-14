@@ -5,7 +5,10 @@ from uuid import UUID
 
 from fastapi import HTTPException, Request
 
-from ..documents.shared_manufacturing_library import SharedLibraryChanged, SharedLibraryUnavailable
+from ..documents.shared_manufacturing_library import (
+    SharedLibraryChanged,
+    SharedLibraryUnavailable,
+)
 
 
 def refresh_shared_library(

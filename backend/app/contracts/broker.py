@@ -58,6 +58,7 @@ def _publish_event(pika, channel, queue_name, dead_queue, event):
 
 def run_relay(session_factory, broker_url, *, queue_name="contract.documents", index_queue=None, poll_seconds=1):
     import pika
+    from pika.exceptions import AMQPError
 
     while True:
         try:
@@ -67,7 +68,7 @@ def run_relay(session_factory, broker_url, *, queue_name="contract.documents", i
                 index_dead = _configure_queues(channel, index_queue) if index_queue else None
                 channel.confirm_delivery()
 
-                def publish(event):
+                def publish(event, channel=channel, index_dead=index_dead, dead_queue=dead_queue):
                     if index_queue and event.delivery_stage == "index":
                         _publish_event(pika, channel, index_queue, index_dead, event)
                     else:
@@ -76,7 +77,7 @@ def run_relay(session_factory, broker_url, *, queue_name="contract.documents", i
                 while True:
                     if not publish_next(session_factory, publish):
                         connection.process_data_events(time_limit=poll_seconds)
-        except (pika.exceptions.AMQPError, OSError, OperationalError) as error:
+        except (AMQPError, OSError, OperationalError) as error:
             logger.warning("contract_outbox_disconnected error_type=%s", type(error).__name__)
             time.sleep(poll_seconds)
 
@@ -102,6 +103,7 @@ def handle_delivery(channel, delivery_tag: int, body: bytes, run) -> bool:
 
 def run_consumer(worker, broker_url, *, queue_name="contract.documents", poll_seconds=1):
     import pika
+    from pika.exceptions import AMQPError
 
     while True:
         try:
@@ -126,6 +128,6 @@ def run_consumer(worker, broker_url, *, queue_name="contract.documents", poll_se
                         connection.process_data_events(time_limit=poll_seconds)
                     elif handle_delivery(channel, method.delivery_tag, body, run_with_heartbeat):
                         connection.sleep(poll_seconds)
-        except (pika.exceptions.AMQPError, OSError, OperationalError) as error:
+        except (AMQPError, OSError, OperationalError) as error:
             logger.warning("contract_queue_disconnected error_type=%s", type(error).__name__)
             time.sleep(poll_seconds)

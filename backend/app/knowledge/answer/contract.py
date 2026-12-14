@@ -59,23 +59,23 @@ def answer_contract(question, requirements):
         rules.append('比较须直接说明相同或不同，并逐个给出对象、数值、口径及依据；不能只列数字省略比较结论。')
     if re.search(r'是否(?:满足|符合|达标)|能否|可否', question):
         rules.append('claims[0]必须做出总体判定，直接说明整个被问对象是否满足/符合/达标，并引用适用规则、对象/版本绑定及实测证据；claims[1:]再逐项核对条件。只列实测事实或说采用某规则，不能代替判定，也不能代替引用规则正文。')
-        layout = dict(first_claim='明确整体满足或不满足，不是某个局部条件的符合情况',
-                      first_claim_sources='实际适用的规则正文、对象/版本绑定、实测资料的已有编号',
-                      remaining_claims='逐项给出判定的必要依据，不能把某个保留条件当成全部条件')
+        layout = {'first_claim': '明确整体满足或不满足，不是某个局部条件的符合情况',
+                      'first_claim_sources': '实际适用的规则正文、对象/版本绑定、实测资料的已有编号',
+                      'remaining_claims': '逐项给出判定的必要依据，不能把某个保留条件当成全部条件'}
     if re.search(r'去重|视为同一|合并|唯一', question):
         rules.append('对象身份判定须解释原文的身份范围和完整标识组合，保留构成组合键的所有字段原名；不能仅回答不合并而省略为什么，不能省略同一标识在不同范围下的区别。')
     if re.search(r'计划|预计|安排', question) and re.search(r'是否|实际|已经|已完成|已修复', question):
         rules.append('分别回答计划和实际状态。原文明示“计划不代表已完成”等边界时，可引用原文回答“这些资料不能确认已完成”，不能改称“实际未完成”或“已完成”。')
         rules.append('若原文明示计划不是完成证明，回答计划及“现有资料无法确认已完成”即回答了这两个要点：answerable=true，两项coverage均answered且关联对应结论，evidence_gap=null。这不是断言实际未完成。仅有计划但没有状态或边界依据时仍按缺证据拒答，不伪造完整覆盖。')
         if not asks_actual_completion_date(question):
-            layout = dict(mode='计划与证据边界；不是索要实际完成日期',
-                example_is_format_only='以下占位文本不能作为企业事实，必须替换为本次资料与必答编号',
-                example=dict(answerable=True, response_type='answer', evidence_gap=None, refusal_reason=None,
-                    claims=[dict(text='原文明示的计划时间', citations=['原文计划所在的资料编号']),
-                            dict(text='原文明示该计划不能证明已经完成，因此这些证据不能确认实际完成',
-                                 citations=['原文边界声明所在的资料编号'])],
-                    coverage=[dict(requirement_id='对应必答编号', aspect='计划时间', status='answered', claim_indices=[1], missing_information=None, source_quote='原文计划的连续摘录'),
-                              dict(requirement_id='对应必答编号', aspect='是否已完成的证据边界', status='answered', claim_indices=[2], missing_information=None, source_quote='原文证据边界的连续摘录')]))
+            layout = {'mode': '计划与证据边界；不是索要实际完成日期',
+                'example_is_format_only': '以下占位文本不能作为企业事实，必须替换为本次资料与必答编号',
+                'example': {'answerable': True, 'response_type': 'answer', 'evidence_gap': None, 'refusal_reason': None,
+                    'claims': [{'text': '原文明示的计划时间', 'citations': ['原文计划所在的资料编号']},
+                            {'text': '原文明示该计划不能证明已经完成，因此这些证据不能确认实际完成',
+                                 'citations': ['原文边界声明所在的资料编号']}],
+                    'coverage': [{'requirement_id': '对应必答编号', 'aspect': '计划时间', 'status': 'answered', 'claim_indices': [1], 'missing_information': None, 'source_quote': '原文计划的连续摘录'},
+                              {'requirement_id': '对应必答编号', 'aspect': '是否已完成的证据边界', 'status': 'answered', 'claim_indices': [2], 'missing_information': None, 'source_quote': '原文证据边界的连续摘录'}]}}
     if asks_actual_completion_date(question):
         rules.append('用户索要实际完成日期时，必须有实际完成证据与日期。“没有日期/资料不能确认”不是所需日期，不能标为完整可回答；仅有计划或证据边界时answerable=false、claims=[]。')
     if re.search(r'原因|根因|为何|为什么|导致', question):

@@ -1,8 +1,8 @@
 """Persist observations and enforce present-day access to historical data."""
-from datetime import datetime, timezone
-from functools import lru_cache
 import hashlib
 import json
+from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from uuid import UUID
 
@@ -10,10 +10,10 @@ from sqlalchemy import exists, select
 
 from ..db.conversation_models import ConversationTurn
 from ..db.models import KnowledgeDocument
-from ..db.quality_models import QARun, QARunScope, QAFeedback
-from ..security.history_access import run_business_allowed
+from ..db.quality_models import QAFeedback, QARun, QARunScope
 from ..knowledge.answer import prompts
 from ..security.authorization import AuthorizationService
+from ..security.history_access import run_business_allowed
 
 
 class ObservationNotFound(LookupError):
@@ -29,7 +29,7 @@ def pipeline_fingerprint():
         digest.update(path.relative_to(root).as_posix().encode())
         digest.update(b"\0")
         digest.update(path.read_bytes())
-    return dict(code_sha256=digest.hexdigest(), prompts_sha256=hashlib.sha256(Path(prompts.__file__).read_bytes()).hexdigest())
+    return {"code_sha256": digest.hexdigest(), "prompts_sha256": hashlib.sha256(Path(prompts.__file__).read_bytes()).hexdigest()}
 
 
 # 将本轮问题、回答、证据快照和授权范围写入数据库，由 API 调用方提交外层事务。
@@ -45,7 +45,7 @@ def save_run(session, *, run_id, request_id, principal, scope, question, result,
         "stage", "provider", "model", "status", "input_tokens", "output_tokens", "total_tokens",
         "estimated_cost", "currency", "persisted")} for row in model_usage]
     if len(json.dumps(snapshot, ensure_ascii=False).encode()) > 2_000_000:
-        status, snapshot = "incomplete", dict(schema_version=1, context=None, history=[])
+        status, snapshot = "incomplete", {"schema_version": 1, "context": None, "history": []}
     # 诊断写入失败时只回滚其保存点，已完成的会话轮次仍可提交。
     with session.begin_nested():
         turn = None
@@ -137,6 +137,6 @@ class FeedbackStore:
             self.session.add(row)
         for name, value in payload.model_dump().items():
             setattr(row, name, value)
-        row.updated_at = datetime.now(timezone.utc)
+        row.updated_at = datetime.now(UTC)
         self.session.flush()
         return row

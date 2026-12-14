@@ -1,6 +1,6 @@
 """Create the independent contract workspace schema."""
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "contract0001"
 down_revision = None

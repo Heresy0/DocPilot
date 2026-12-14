@@ -6,7 +6,6 @@ from uuid import UUID
 
 from dotenv import load_dotenv
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
@@ -36,6 +35,22 @@ def read_milvus_token_file(filename: str) -> str:
 
 # API 和后台 Worker 共用这组运行参数。实例化时读取环境变量并校验必填项、开关及预算边界。
 class Settings:
+    # 以下属性通过配置表循环校验并赋值。
+    rag_max_optional_calls: int
+    rag_max_optional_tokens: int
+    rag_planner_output_tokens: int
+    rag_repair_output_tokens: int
+    rag_repair_prompt_bytes: int
+    rag_max_searches: int
+    rag_regeneration_output_tokens: int
+    rag_context_selection_output_tokens: int
+    rag_context_selection_prompt_bytes: int
+    rag_max_optional_seconds: float
+    rag_planner_timeout_seconds: float
+    rag_repair_timeout_seconds: float
+    rag_regeneration_timeout_seconds: float
+    rag_context_selection_timeout_seconds: float
+
     def __init__(self, *, milvus_access="read", environ: Mapping[str, str] | None = None):
         self.environ = os.environ if environ is None else MappingProxyType(dict(environ))
         getenv = self.environ.get
@@ -167,8 +182,8 @@ class Settings:
                 raise RuntimeError("制造共享库原件目录必须为绝对路径。")
             if milvus_access == "write":
                 raise RuntimeError("制造共享库订阅端使用发布端生成的索引。")
-        from math import isfinite
         import re
+        from math import isfinite
         from urllib.parse import urlparse
         self.milvus_uri = getenv("MILVUS_URI", "http://127.0.0.1:19531").strip().rstrip("/")
         self.milvus_collection = getenv("MILVUS_COLLECTION", "enterprise_chunks").strip()

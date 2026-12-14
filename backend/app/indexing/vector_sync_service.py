@@ -1,14 +1,14 @@
 """Durable vector cleanup/import. Source visibility is always decided by SQL."""
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from time import time
 from uuid import UUID
 
 from sqlalchemy import select
 
-from ..db.models import DocumentChunk, VectorSyncJob, Tenant
-from ..security.retrieval_scope import RetrievalScope
+from ..db.models import DocumentChunk, Tenant, VectorSyncJob
 from ..knowledge.retrieval.milvus_store import vector_record_id
+from ..security.retrieval_scope import RetrievalScope
 from ..worker_routes import worker_scope_filter
 
 logger = logging.getLogger(__name__)
@@ -26,7 +26,7 @@ class VectorSyncService:
         self.scopes = scopes
 
     def run_once(self, *, delete_enabled=True):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         query = select(VectorSyncJob).where(
             VectorSyncJob.status == "queued", VectorSyncJob.available_at <= now,
             worker_scope_filter(VectorSyncJob, self.scopes),
@@ -61,7 +61,7 @@ class VectorSyncService:
             else:
                 raise ValueError("不支持的向量同步操作")
             job.status, job.payload, job.last_error = "succeeded", {}, None
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - 同步失败需要持久化重试状态。
             job.last_error = type(exc).__name__
             job.status = "failed" if job.attempt_count >= 10 else "queued"
             job.available_at = now + timedelta(seconds=min(60, job.attempt_count * 5))

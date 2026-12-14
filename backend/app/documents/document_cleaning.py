@@ -5,19 +5,19 @@ entry. OCR/image enhancement and semantic rewriting are outside this module.
 """
 from __future__ import annotations
 
-from collections import Counter
-from dataclasses import replace
 import hashlib
 import json
 import math
 import re
 import unicodedata
+from collections import Counter
+from dataclasses import replace
 
 from .chunk_quality import CLEANING_VERSION, classify_chunk
 
 _PAGE_NUMBER_PATTERN = re.compile(
     r"^(?:第\s*\d+\s*页|[-—–]\s*\d+\s*[-—–]|"
-    r"page\s+\d+(?:\s+of\s+\d+)?|虚构测试资料\s+第\s*\d+\s*页)$", re.I,
+    r"page\s+\d+(?:\s+of\s+\d+)?|虚构测试资料\s+第\s*\d+\s*页)$", re.IGNORECASE,
 )
 
 
@@ -28,10 +28,10 @@ def _digest(value):
 
 def cleaning_trace(before, after, *, profile, rules=(), scope=None, counts=None):
     """Hashes refer to extracted text/structure, never to an entire source file."""
-    record = dict(version=CLEANING_VERSION, profile=profile, scope=scope or {},
-                  input_sha256=_digest(before), output_sha256=_digest(after),
-                  changed=before != after, applied_rules=list(rules), counts=counts or {})
-    return dict(id=_digest(record), **record)
+    record = {"version": CLEANING_VERSION, "profile": profile, "scope": scope or {},
+                  "input_sha256": _digest(before), "output_sha256": _digest(after),
+                  "changed": before != after, "applied_rules": list(rules), "counts": counts or {}}
+    return {"id": _digest(record), **record}
 
 
 def clean_text(text: str, *, profile: str, scope=None):
@@ -70,7 +70,7 @@ def clean_table(cells, *, scope=None):
         for cell in row:
             empty_cells += cell is None
             text, trace = clean_text(cell or '', profile='table_cell')
-            changed_cells += trace['changed']
+            changed_cells += int(trace['changed'])
             values.append(text)
         if any(values):
             rows.append('|'.join(values))
@@ -85,8 +85,8 @@ def clean_table(cells, *, scope=None):
     if dropped_rows:
         rules.append('drop_empty_table_rows')
     return rows, cleaning_trace(cells, normalized, profile='table_cells', scope=scope,
-        rules=rules, counts=dict(changed_cells=changed_cells, normalized_empty_cells=empty_cells,
-                                dropped_empty_rows=dropped_rows))
+        rules=rules, counts={"changed_cells": changed_cells, "normalized_empty_cells": empty_cells,
+                                "dropped_empty_rows": dropped_rows})
 
 
 def clean_document(units, *, source_format, upstream_traces=()):
@@ -104,15 +104,15 @@ def clean_document(units, *, source_format, upstream_traces=()):
             if page is None or not hasattr(unit, 'page_start') or unit.page_start <= page <= unit.page_end:
                 traces.append(trace)
         profile = 'literal' if unit.kind in ('table', 'code') else 'prose'
-        scope = dict(format=source_format, unit=index, kind=unit.kind)
+        scope = {"format": source_format, "unit": index, "kind": unit.kind}
         if isinstance(unit.content, str):
             content, trace = clean_text(unit.content, profile=profile, scope=scope)
         else:
             content = list(unit.content)
             trace = cleaning_trace(unit.content, content, profile='structured_table', scope=scope)
         traces.append(trace)
-        metadata['cleaning'] = dict(version=CLEANING_VERSION, block_input_sha256=trace['input_sha256'],
-            block_output_sha256=trace['output_sha256'], traces=list({t['id']:t for t in traces}.values()))
+        metadata['cleaning'] = {"version": CLEANING_VERSION, "block_input_sha256": trace['input_sha256'],
+            "block_output_sha256": trace['output_sha256'], "traces": list({t['id']:t for t in traces}.values())}
         cleaned.append(replace(unit, content=content, metadata=metadata))
     return cleaned
 
@@ -120,9 +120,9 @@ def clean_document(units, *, source_format, upstream_traces=()):
 def summarize_cleaning(chunks):
     # 同一父块、页面或文件的清洗记录会复制到多个子块，汇总时只计一次。
     traces = {t['id']:t for chunk in chunks for t in chunk.metadata.get('cleaning', {}).get('traces', ())}
-    return dict(version=CLEANING_VERSION, trace_count=len(traces),
-                changed_stages=sum(t['changed'] for t in traces.values()),
-                applied_rules=dict(Counter(rule for t in traces.values() for rule in t['applied_rules'])))
+    return {"version": CLEANING_VERSION, "trace_count": len(traces),
+                "changed_stages": sum(t['changed'] for t in traces.values()),
+                "applied_rules": dict(Counter(rule for t in traces.values() for rule in t['applied_rules']))}
 
 
 def _normalize_marginal_line(line):
@@ -136,9 +136,9 @@ def _safe_repeated_margin(line, document_name=''):
         r'仅|只有|如果|若|允许|可以|须|要求|不代表|不证明|确认|认定|已|重试|幂等', line,
     ):
         return False
-    if classify_chunk(line, dict(document_name=document_name, section_path='')) == 'front_matter':
+    if classify_chunk(line, {"document_name": document_name, "section_path": ''}) == 'front_matter':
         return True
-    title = re.sub(r'\.(?:pdf|docx?|md|txt)$', '', document_name, flags=re.I)
+    title = re.sub(r'\.(?:pdf|docx?|md|txt)$', '', document_name, flags=re.IGNORECASE)
     title = _normalize_marginal_line(re.sub(r'^\d+[_、.\s-]+', '', title))
     normalized = _normalize_marginal_line(line)
     prefix = normalized[:-len(title)] if title and normalized.endswith(title) else ''
@@ -162,10 +162,10 @@ def remove_repeated_marginalia(pages, *, document_name=''):
         kept = [line for i, line in enumerate(lines) if not (
             (i in edges and _safe_repeated_margin(line, document_name) and _normalize_marginal_line(line) in repeated)
             or (i in footers and _PAGE_NUMBER_PATTERN.fullmatch(line.strip())
-                and int(re.search(r'\d+', line).group()) == page.number))]
+                and (number := re.search(r'\d+', line)) and int(number.group()) == page.number))]
         text = '\n'.join(kept).strip()
-        trace = cleaning_trace(page.text, text, profile='pdf_marginalia', scope=dict(format='pdf', page=page.number),
+        trace = cleaning_trace(page.text, text, profile='pdf_marginalia', scope={"format": 'pdf', "page": page.number},
             rules=['remove_safe_marginalia'] if len(kept) != len(lines) else [],
-            counts=dict(removed_lines=len(lines)-len(kept)))
+            counts={"removed_lines": len(lines)-len(kept)})
         cleaned.append(replace(page, text=text, cleaning_traces=[*page.cleaning_traces, trace]))
     return cleaned

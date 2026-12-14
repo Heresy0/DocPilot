@@ -1,5 +1,6 @@
 """Conservative repairs backed by literal evidence and the existing calculator."""
 import re
+from contextlib import suppress
 from decimal import Decimal
 
 from .calculation_service import CalculationError, compute, normalized
@@ -31,12 +32,11 @@ def normalize_calculations(draft, context, question):
                 quantities = re.findall(r'(?<![\d.\-])(-?\d+(?:\.\d+)?)(秒|分钟|小时)', normalized(operand.quote))
                 if len(quantities) == 1:
                     value, unit = quantities[0]
-                    try:
+                    # 单位换算失败时保留原值，仍由下游计算器完整校验。
+                    with suppress(ArithmeticError, KeyError, TypeError, ValueError):
                         factors = {'秒': 1, '分钟': 60, '小时': 3600}
                         if Decimal(value) * factors[unit] == Decimal(operand.value) * factors[operand.unit]:
                             operand.value, operand.unit = value, unit
-                    except Exception:
-                        pass
             if operand.source != '问题' and operand.source not in proposed.citations:
                 proposed.citations.append(operand.source)
         try:

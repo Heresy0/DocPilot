@@ -4,7 +4,12 @@ from time import monotonic
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
-from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, generate_latest
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    Counter,
+    generate_latest,
+)
 from prometheus_client.core import GaugeMetricFamily
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -14,18 +19,17 @@ from ..api.frontend import _issuer_origin, browser_settings
 from ..db.session import create_database_engine, create_session_factory
 from ..governance.redis_client import create_redis_client
 from ..governance.tenant_rate_limiter import TenantRateLimiter
-from .telemetry import MeasuredReranker, Telemetry
 from ..security.oidc import OidcTokenVerifier
-from .api import router
 from .administration import router as administration
+from .api import router
+from .cache import ContractCache
 from .config import ContractSettings, rerank_options
 from .evidence import configured_payment_summary
-from .synthesis import configured_synthesis
-from .objects import Originals
-from .cache import ContractCache
 from .models import ContractOutbox, ContractStageRun, ContractTask, utcnow
+from .objects import Originals
+from .synthesis import configured_synthesis
+from .telemetry import MeasuredReranker, Telemetry
 from .vectors import ContractVectors
-
 
 STATIC = Path(__file__).parent / "static"
 AUTH_SCRIPT = Path(__file__).parents[1] / "static" / "auth.js"
@@ -106,7 +110,7 @@ def create_app(settings=None, *, session_factory=None, token_verifier=None, vect
     async def lifespan(app):
         config = settings or ContractSettings.from_environment()
         engine = None if session_factory is not None else create_database_engine(config.database_url)
-        factory = session_factory or create_session_factory(engine)
+        factory = create_session_factory(engine) if engine is not None else session_factory
         redis = create_redis_client(config.redis_url, connect_timeout_seconds=1, socket_timeout_seconds=1) if config.redis_url else None
         registry = CollectorRegistry()
         registry.register(TaskMetrics(factory))

@@ -7,21 +7,13 @@ from math import isfinite
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from langchain_core.embeddings import Embeddings
 from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
-from ..audit_service import AuditService
-from ..knowledge.keyword_tokenizer import build_keyword_text
-from ..documents.policy_metadata import enrich_chunks
-from ..documents.chunk_quality import summarize_quality
-from ..documents.file_splitter import split_file
-from ..documents.ocr_review import review_revision
-from ..documents.parent_chunks import publish_parents
-from ..documents.publication import apply_index_publication
 
+from ..audit_service import AuditService
 from ..config import Settings
-from ..model_usage import audited_scope
 from ..db.models import (
     EMBEDDING_DIMENSION,
     DocumentChunk,
@@ -29,14 +21,22 @@ from ..db.models import (
     KnowledgeDocument,
     Tenant,
 )
+from ..documents.chunk_quality import summarize_quality
+from ..documents.file_splitter import split_file
+from ..documents.ocr_review import review_revision
+from ..documents.parent_chunks import publish_parents
+from ..documents.policy_metadata import enrich_chunks
+from ..documents.publication import apply_index_publication
+from ..knowledge.keyword_tokenizer import build_keyword_text
 from ..knowledge.rag import (
     CHUNKING_VERSION,
     calculate_file_hash,
     calculate_source_id,
     create_embeddings,
 )
-from ..security.retrieval_scope import RetrievalScope
 from ..knowledge.retrieval.milvus_store import MilvusVectorStore, make_vector_records
+from ..model_usage import audited_scope
+from ..security.retrieval_scope import RetrievalScope
 from .vector_sync_service import enqueue_vector_delete
 
 
@@ -770,7 +770,7 @@ class DocumentIndexingService:
                     f"{source_id}:"
                     f"{file_hash}:"
                     f"{parent_key}"
-                ).encode("utf-8")
+                ).encode()
             ).hexdigest()
 
             chunk_id = hashlib.sha256(
@@ -782,7 +782,7 @@ class DocumentIndexingService:
                     f"{CHUNKING_VERSION}:"
                     f"{index}:"
                     f"{content_hash}"
-                ).encode("utf-8")
+                ).encode()
             ).hexdigest()
 
             records.append(

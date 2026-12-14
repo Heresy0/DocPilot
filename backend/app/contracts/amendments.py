@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import timezone
+from datetime import UTC
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -10,12 +10,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from ..db.dependencies import get_database_session
-from ..security.authorization import AuthorizationService, PERMISSION_LEVELS
+from ..security.authorization import PERMISSION_LEVELS, AuthorizationService
 from ..security.dependencies import get_current_principal
 from ..security.principal import Principal
-from .models import Contract, ContractAmendment, ContractChunk, ContractVersion, select_version_chunks
+from .models import (
+    Contract,
+    ContractAmendment,
+    ContractChunk,
+    ContractVersion,
+    select_version_chunks,
+)
 from .schemas import RequestModel
-
 
 router = APIRouter()
 Database = Annotated[Session, Depends(get_database_session)]
@@ -114,7 +119,7 @@ def _reference(record, version, chunk):
 
 def _payload(row, permissions):
     link, base, base_version, base_chunk, amendment, amendment_version, amendment_chunk = row
-    created_at = link.created_at if link.created_at.tzinfo is not None else link.created_at.replace(tzinfo=timezone.utc)
+    created_at = link.created_at if link.created_at.tzinfo is not None else link.created_at.replace(tzinfo=UTC)
     return {
         "id": link.id, "topic": link.topic, "scope_note": link.scope_note, "created_at": created_at,
         "editable": _editable(permissions.get(base.knowledge_base_id)) and _editable(permissions.get(amendment.knowledge_base_id)),

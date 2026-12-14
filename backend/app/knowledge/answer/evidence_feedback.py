@@ -5,19 +5,23 @@ import time
 import unicodedata
 from dataclasses import dataclass
 
-
-from ...evaluation.trace import (capture_trace, record_feedback_retrieval, record_documents,
-                                record_rag_event, record_scope)
+from ...evaluation.trace import (
+    capture_trace,
+    record_documents,
+    record_feedback_retrieval,
+    record_rag_event,
+    record_scope,
+)
+from ..evidence_coordinator import EvidenceAccess
+from ..generation_errors import RECOVERABLE_GENERATION_ERRORS
+from ..rag_budget import RagBudgetExceeded, current_rag_budget, query_key
+from ..request_budget import evidence_deadline
+from ..retrieval.evidence_selection import select_evidence
+from ..retrieval.milvus_store import VectorStoreUnavailable
+from ..temporal import future_certainty_gap
 from .coverage import coverage_errors, question_requirements
 from .models import AnswerDraft
 from .validation import AnswerValidator
-from ..evidence_coordinator import EvidenceAccess
-from ..retrieval.evidence_selection import select_evidence
-from ..generation_errors import RECOVERABLE_GENERATION_ERRORS
-from ..retrieval.milvus_store import VectorStoreUnavailable
-from ..rag_budget import current_rag_budget, query_key, RagBudgetExceeded
-from ..request_budget import evidence_deadline
-from ..temporal import future_certainty_gap
 
 logger = logging.getLogger(__name__)
 
@@ -92,14 +96,14 @@ class EvidenceFeedback:
         result = FeedbackResult(draft, documents, context)
         normalized, changed = normalize_decline_coverage(draft, question, context)
         if not eligible_gap(normalized, question, context):
-            record_rag_event(dict(kind="feedback", outcome="ineligible"))
+            record_rag_event({"kind": "feedback", "outcome": "ineligible"})
             return result
         if changed:
-            record_rag_event(dict(kind="feedback_normalization", withheld_rows=changed,
-                                 discarded_partial_claims=len(draft.claims)))
+            record_rag_event({"kind": "feedback_normalization", "withheld_rows": changed,
+                                 "discarded_partial_claims": len(draft.claims)})
         guard, budget = self.guard_factory(session, scope), current_rag_budget()
         if not guard.available or budget is None:
-            record_rag_event(dict(kind="feedback", outcome="identity_or_budget_missing"))
+            record_rag_event({"kind": "feedback", "outcome": "identity_or_budget_missing"})
             return result
         try:
             guard.require()
@@ -114,23 +118,23 @@ class EvidenceFeedback:
                            and aspect in question and query_key(aspect) != query_key(question)}
                 if len(anchors) == 1:
                     quote = next(iter(anchors))
-                    record_rag_event(dict(kind='feedback_anchor', outcome='declared_aspect', source_quote=quote))
+                    record_rag_event({"kind": 'feedback_anchor', "outcome": 'declared_aspect', "source_quote": quote})
             query = f"重点查证：{quote}\n原始问题：{question}"
             if (query_key(quote) == query_key(question) or query_key(quote) in budget.seen_queries
                     or query_key(query) in budget.seen_queries):
-                record_rag_event(dict(kind="feedback", outcome="repeated_query"))
+                record_rag_event({"kind": "feedback", "outcome": "repeated_query"})
                 return result
             # 补查前，先确认当前上下文有足够预算供重新生成。
             # 补查后，按实际扩大的提示词再次检查预算。
             preflight(context)
             current = self.retrieval.refresh_evidence(documents, scope=scope, session=session)
             if context_signature(self.builder.build(current, question=question)) != context_signature(context):
-                record_rag_event(dict(kind="feedback", outcome="evidence_changed"))
+                record_rag_event({"kind": "feedback", "outcome": "evidence_changed"})
                 return result
             budget.begin_feedback()
-            record_rag_event(dict(kind="strategy_transition", selected_strategy="agentic", reason="generation_evidence_gap"))
-            record_rag_event(dict(kind="feedback_query", requirement_ids=draft.evidence_gap.requirement_ids,
-                                 source_quote=quote, query=query))
+            record_rag_event({"kind": "strategy_transition", "selected_strategy": "agentic", "reason": "generation_evidence_gap"})
+            record_rag_event({"kind": "feedback_query", "requirement_ids": draft.evidence_gap.requirement_ids,
+                                 "source_quote": quote, "query": query})
             tick = time.perf_counter()
             tool_trace = None
             try:
@@ -146,31 +150,31 @@ class EvidenceFeedback:
             # 避免原有证据无声丢失。
             original_now = self.retrieval.refresh_evidence(current, scope=scope, session=session)
             if context_signature(self.builder.build(original_now, question=question)) != context_signature(context):
-                record_rag_event(dict(kind="feedback", outcome="evidence_changed_after_search"))
+                record_rag_event({"kind": "feedback", "outcome": "evidence_changed_after_search"})
                 return result
             merged = self.coordinator._merge(current, extra, scope, interleave=True)
             merged = self.retrieval.refresh_evidence(merged, scope=scope, session=session)
             merged = select_evidence(question, merged)
             enlarged = self.builder.build(merged, question=question)
             if enlarged.incomplete_reason:
-                record_rag_event(dict(kind="feedback", outcome="context_budget_incomplete"))
+                record_rag_event({"kind": "feedback", "outcome": "context_budget_incomplete"})
                 return result
             if not all(item in context_signature(enlarged) for item in context_signature(context)):
-                record_rag_event(dict(kind="feedback", outcome="required_evidence_lost"))
+                record_rag_event({"kind": "feedback", "outcome": "required_evidence_lost"})
                 return result
             if future_certainty_gap(question, enlarged.items):
-                record_rag_event(dict(kind="feedback", outcome="future_policy_gap"))
+                record_rag_event({"kind": "feedback", "outcome": "future_policy_gap"})
                 return result
             existing_content = {_content_key(item.content) for item in context.items}
             if not any(item.evidence_role != "front_matter" and _content_key(item.content) not in existing_content
                        for item in enlarged.items):
-                record_rag_event(dict(kind="feedback", outcome="no_new_evidence"))
+                record_rag_event({"kind": "feedback", "outcome": "no_new_evidence"})
                 return result
             # 扩充后的上下文仍须覆盖原表格中的必答项。
             old_facets = {row.text for row in question_requirements(question, context) if row.citation_id}
             new_facets = {row.text for row in question_requirements(question, enlarged) if row.citation_id}
             if not old_facets <= new_facets:
-                record_rag_event(dict(kind="feedback", outcome="required_evidence_lost"))
+                record_rag_event({"kind": "feedback", "outcome": "required_evidence_lost"})
                 return result
             preflight(enlarged)
             guard.require()
@@ -184,20 +188,20 @@ class EvidenceFeedback:
             guard.require()
             refreshed = self.retrieval.refresh_evidence(merged, scope=scope, session=session)
             if context_signature(self.builder.build(refreshed, question=question)) != context_signature(enlarged):
-                record_rag_event(dict(kind="feedback", outcome="evidence_changed_after_generation"))
+                record_rag_event({"kind": "feedback", "outcome": "evidence_changed_after_generation"})
                 return result
             result.draft, result.documents, result.context = candidate, refreshed, enlarged
             result.regenerated = True
-            record_rag_event(dict(kind="feedback", outcome="regenerated"))
+            record_rag_event({"kind": "feedback", "outcome": "regenerated"})
             return result
         except RagBudgetExceeded:
             guard.require()
-            record_rag_event(dict(kind="feedback", outcome="shared_budget"))
+            record_rag_event({"kind": "feedback", "outcome": "shared_budget"})
             return result
         except (VectorStoreUnavailable, *RECOVERABLE_GENERATION_ERRORS) as exc:
             guard.require()
             logger.warning("rag.feedback_failed error_type=%s", type(exc).__name__)
-            record_rag_event(dict(kind="feedback", outcome="fallback", error_type=type(exc).__name__))
+            record_rag_event({"kind": "feedback", "outcome": "fallback", "error_type": type(exc).__name__})
             return result
         finally:
             record_scope(question, scope)

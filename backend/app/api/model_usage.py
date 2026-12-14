@@ -1,5 +1,5 @@
 """Read-only scoped administrator access to the physical-call ledger."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -7,7 +7,8 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session, aliased
 
 from ..db.dependencies import get_database_session
-from ..db.model_usage_models import ModelUsageEvent as Event, ModelUsageScope as Scope
+from ..db.model_usage_models import ModelUsageEvent as Event
+from ..db.model_usage_models import ModelUsageScope as Scope
 from ..security.authorization import AuthorizationDenied, AuthorizationService
 from ..security.dependencies import get_current_principal
 from ..security.principal import Principal
@@ -35,11 +36,15 @@ def visible_events(session, principal, knowledge_base_id, since, until, request_
 
 
 def window(since, until):
-    until = until or datetime.now(timezone.utc)
+    until = until or datetime.now(UTC)
     since = since or until - timedelta(days=7)
     if since.tzinfo is None or until.tzinfo is None or not timedelta(0) < until - since <= timedelta(days=90):
         raise HTTPException(422, "请提供带时区的起止时间，范围应在 0 至 90 天之间。")
     return since, until
+
+
+_DATABASE_SESSION_DEPENDENCY = Depends(get_database_session)
+_CURRENT_PRINCIPAL_DEPENDENCY = Depends(get_current_principal)
 
 
 @router.get("/{knowledge_base_id}/model-usage")
@@ -47,7 +52,7 @@ def list_usage(knowledge_base_id: UUID, since: datetime | None = None, until: da
                request_id: str | None = Query(None, min_length=1, max_length=64),
                before: datetime | None = None, before_id: UUID | None = None,
                limit: int = Query(50, ge=1, le=100),
-               principal: Principal = Depends(get_current_principal), session: Session = Depends(get_database_session)):
+               principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY, session: Session = _DATABASE_SESSION_DEPENDENCY):
     since, until = window(since, until)
     predicates = visible_events(session, principal, knowledge_base_id, since, until, request_id)
     if (before is None) != (before_id is None) or before is not None and before.tzinfo is None:
@@ -59,15 +64,15 @@ def list_usage(knowledge_base_id: UUID, since: datetime | None = None, until: da
               "input_tokens", "output_tokens", "total_tokens", "estimated_cost", "currency", "details")
     items = [{key: str(getattr(row, key)) if key == "estimated_cost" and row.estimated_cost is not None else getattr(row, key)
               for key in fields} for row in rows]
-    return dict(items=items, since=since, until=until,
-                next_cursor=dict(before=rows[-1].created_at.replace(tzinfo=timezone.utc), before_id=rows[-1].id) if len(rows) == limit else None,
-                attribution="Shared calls are counted once; per-KB views are not additive. Requires admin on all linked KBs.")
+    return {"items": items, "since": since, "until": until,
+                "next_cursor": {"before": rows[-1].created_at.replace(tzinfo=UTC), "before_id": rows[-1].id} if len(rows) == limit else None,
+                "attribution": "Shared calls are counted once; per-KB views are not additive. Requires admin on all linked KBs."}
 
 
 @router.get("/{knowledge_base_id}/model-usage/summary")
 def usage_summary(knowledge_base_id: UUID, since: datetime | None = None, until: datetime | None = None,
                   request_id: str | None = Query(None, min_length=1, max_length=64),
-                  principal: Principal = Depends(get_current_principal), session: Session = Depends(get_database_session)):
+                  principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY, session: Session = _DATABASE_SESSION_DEPENDENCY):
     since, until = window(since, until)
     predicates = visible_events(session, principal, knowledge_base_id, since, until, request_id)
     columns = (Event.stage, Event.provider, Event.model, Event.currency, Event.status)
@@ -82,5 +87,5 @@ def usage_summary(knowledge_base_id: UUID, since: datetime | None = None, until:
         result["unpriced_calls"] = result["calls"] - result.pop("priced_calls")
         result["estimated_cost"] = str(result["estimated_cost"]) if result["estimated_cost"] is not None else None
         groups.append(result)
-    return dict(since=since, until=until, groups=groups,
-                limitation="Partial known totals and configured-price estimates only; currencies must not be added together.")
+    return {"since": since, "until": until, "groups": groups,
+                "limitation": "Partial known totals and configured-price estimates only; currencies must not be added together."}

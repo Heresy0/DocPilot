@@ -12,10 +12,10 @@ from ...db.models import (
     DocumentParent,
     KnowledgeDocument,
 )
-from ...security.retrieval_scope import RetrievalScope
-from ...documents.policy_metadata import extract_policy
 from ...documents.parent_chunks import body_text
+from ...documents.policy_metadata import extract_policy
 from ...documents.publication import published_predicate
+from ...security.retrieval_scope import RetrievalScope
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,7 +100,7 @@ class ChunkRepository:
         for document, chunk in rows:
             grouped.setdefault(str(document.id), (document, []))[1].append(chunk.content)
         return {identifier: {**extract_policy("\n".join(contents), doc.file_name),
-                            **((doc.metadata_json or {}).get("policy") if isinstance((doc.metadata_json or {}).get("policy"), dict) else {})}
+                            **(policy if isinstance(policy := (doc.metadata_json or {}).get("policy"), dict) else {})}
                 for identifier, (doc, contents) in grouped.items()}
 
     def _current_rows(self, scope):

@@ -2,18 +2,16 @@ from __future__ import annotations
 
 import re
 import unicodedata
-
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
-from .models import AnswerDraft, GenerationAnswerDraft
-from .coverage import coverage_errors
-from ..context.builder import BuiltContext
-from .calculation_service import CalculationError, compute
 from ...documents.policy_metadata import policy_label
+from ..context.builder import BuiltContext
 from ..temporal import expand_omitted_years
-
+from .calculation_service import CalculationError, compute
+from .coverage import coverage_errors
+from .models import AnswerDraft, GeneratedDraft, GenerationAnswerDraft
 
 FACT_PATTERN = re.compile(
     r"""
@@ -111,7 +109,7 @@ class AnswerValidator:
     def validate(
         self,
         *,
-        draft: AnswerDraft | GenerationAnswerDraft,
+        draft: AnswerDraft | GeneratedDraft,
         context: BuiltContext,
         question: str = "",
         coverage: list[str] | None = None,

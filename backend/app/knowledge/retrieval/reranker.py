@@ -3,6 +3,7 @@ from time import monotonic
 
 import requests
 from pydantic import BaseModel, SecretStr
+
 from ...model_usage import ModelCall
 from ..request_budget import evidence_deadline, remaining_timeout
 
@@ -34,23 +35,27 @@ class QwenReranker(BaseReranker):
     model: str = "qwen3-rerank"
     timeout_seconds: float = 10.0
 
-    def rerank(self, *, query, documents, top_n):
+    def rerank(self, *, query: str, documents: list[str], top_n: int) -> list[RerankResult]:
         if not documents:
             return []
         try:
             deadline = monotonic() + remaining_timeout(2 * self.timeout_seconds)
         except TimeoutError as exc:
             raise RerankError("重排序调用时间预算已耗尽") from exc
+        def attempt() -> list[RerankResult]:
+            # 每次实际调用都单独检查权限、预算并记录用量。
+            with ModelCall("rerank", self.model) as call:
+                return self._rerank(query=query, documents=documents, top_n=top_n, call=call)
+
         with evidence_deadline(deadline):
-            for attempt in range(2):
-                try:
-                    # 每次实际调用尝试都单独检查权限与预算，并记录用量事件。
-                    with ModelCall("rerank", self.model) as call:
-                        return self._rerank(query=query, documents=documents, top_n=top_n, call=call)
-                except RerankError as exc:
-                    if (attempt or monotonic() >= deadline
-                            or not isinstance(exc.__cause__, (requests.Timeout, requests.ConnectionError))):
-                        raise
+            try:
+                return attempt()
+            except RerankError as exc:
+                if monotonic() >= deadline or not isinstance(
+                    exc.__cause__, (requests.Timeout, requests.ConnectionError)
+                ):
+                    raise
+            return attempt()
 
     def _rerank(
             self,

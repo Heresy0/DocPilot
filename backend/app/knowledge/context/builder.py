@@ -6,11 +6,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from langchain_core.documents import Document
+
 from ...documents.policy_metadata import policy_label
-from ..retrieval.evidence_quality import evidence_role, prioritize_content
-from .selection import select_context_chunks, source_key
 from ...evaluation.trace import record_context_selection
+from ..retrieval.evidence_quality import evidence_role, prioritize_content
 from .parent_selection import select_parent_context
+from .selection import select_context_chunks, source_key
 
 
 # 单个文档证据及其引用锚点，供正文引用、校验和原文预览使用。
@@ -44,7 +45,7 @@ class BuiltContext:
     incomplete_reason: str | None = None
 
     @classmethod
-    def empty(cls) -> "BuiltContext":
+    def empty(cls) -> BuiltContext:
         return cls(
             text="",
             items=[],
@@ -85,7 +86,7 @@ class ContextBuilder:
         def address(document):
             return str(document.id or document.metadata.get("chunk_id") or "")
         retained_objects = {id(document) for document in documents}
-        exclusions = [dict(chunk_id=address(document), reason="duplicate_or_empty")
+        exclusions = [{"chunk_id": address(document), "reason": "duplicate_or_empty"}
                       for document in supplied if id(document) not in retained_objects]
         documents = [select_parent_context(document, question) for document in documents]
         candidate_count = len(documents)
@@ -100,7 +101,7 @@ class ContextBuilder:
             documents, question=question, max_per_source=source_limit,
         )
         retained_objects = {id(document) for document in documents}
-        exclusions.extend(dict(chunk_id=address(document), reason="per_source_limit")
+        exclusions.extend({"chunk_id": address(document), "reason": "per_source_limit"}
                           for document in before_source_limit if id(document) not in retained_objects)
         items: list[ContextItem] = []
         rendered_blocks: list[str] = []
@@ -160,7 +161,7 @@ class ContextBuilder:
             )
 
             if available_content_size < 1:
-                exclusions.append(dict(chunk_id=address(document), reason="character_budget_exhausted"))
+                exclusions.append({"chunk_id": address(document), "reason": "character_budget_exhausted"})
                 if metadata.get("chunk_type") == "parent":
                     incomplete_reason = "parent_context_budget_incomplete"
                 continue
@@ -174,12 +175,12 @@ class ContextBuilder:
                     parent_selections.append(dict(chunk_id=address(document), **document.metadata["parent_selection"]))
                     content = document.page_content.strip()
                     if len(content) > available_content_size:
-                        exclusions.append(dict(chunk_id=address(document), reason="complete_parent_exceeds_remaining_budget"))
+                        exclusions.append({"chunk_id": address(document), "reason": "complete_parent_exceeds_remaining_budget"})
                         incomplete_reason = "parent_context_budget_incomplete"
                         continue
                 # 后续长块不能挤掉排名更高的已选内容。
                 elif rendered_blocks:
-                    exclusions.append(dict(chunk_id=address(document), reason="whole_block_exceeds_remaining_budget"))
+                    exclusions.append({"chunk_id": address(document), "reason": "whole_block_exceeds_remaining_budget"})
                     continue
                 else:
                     content = self._truncate_content(content, available_content_size)
@@ -235,17 +236,17 @@ class ContextBuilder:
             source_counts[logical_source] = count + 1
             used_characters += separator_size + len(rendered_block)
 
-        record_context_selection(dict(
-            candidate_count=candidate_count, source_limited_count=len(documents),
-            selected_count=len(items), selected_characters=used_characters,
-            exclusions=exclusions,
-            max_characters=self.max_characters, max_chunks_per_source=self.max_chunks_per_source,
-            source_limit_applied=not single_source,
-            reservations=[dict(row, included=any(item.chunk_id == row["chunk_id"] for item in items))
+        record_context_selection({
+            "candidate_count": candidate_count, "source_limited_count": len(documents),
+            "selected_count": len(items), "selected_characters": used_characters,
+            "exclusions": exclusions,
+            "max_characters": self.max_characters, "max_chunks_per_source": self.max_chunks_per_source,
+            "source_limit_applied": not single_source,
+            "reservations": [dict(row, included=any(item.chunk_id == row["chunk_id"] for item in items))
                           for row in reservations],
-            incomplete_reason=incomplete_reason,
-            parent_selections=parent_selections,
-        ))
+            "incomplete_reason": incomplete_reason,
+            "parent_selections": parent_selections,
+        })
         if not items:
             return BuiltContext(text="", items=[], total_characters=0, incomplete_reason=incomplete_reason)
 

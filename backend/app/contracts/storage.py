@@ -8,11 +8,10 @@ from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 from zlib import error as ZipDataError
 
-from lxml import etree
+from lxml.etree import XMLParser, XMLSyntaxError, fromstring
 from sqlalchemy import select
 
 from .models import ContractVersion
-
 
 OBJECT_KEY = re.compile(r"[a-f0-9]{32}\.(?:pdf|docx)")
 _DOCUMENT_HEADERS = {"pdf": b"%PDF-", "docx": b"PK\x03\x04"}
@@ -34,8 +33,8 @@ def _docx_manifest(package: ZipFile, name: str, root_tag: str):
     member = package.getinfo(name)
     if member.file_size > _MAX_DOCX_MANIFEST:
         raise InvalidContractFile("DOCX 类型清单超过限制。")
-    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
-    content = etree.fromstring(package.read(member), parser)
+    parser = XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+    content = fromstring(package.read(member), parser)
     if content.getroottree().docinfo.doctype or content.tag != root_tag:
         raise InvalidContractFile("DOCX 类型清单无效。")
     return content
@@ -72,7 +71,7 @@ def _validate_docx(path: Path) -> None:
             if (len(main_parts) != 1 or main_parts[0] not in names or main_parts != main_targets
                     or any(marker in value for value in content_types for marker in _MACRO_MARKERS)):
                 raise InvalidContractFile("请选择有效且不含宏的 DOCX 文件。")
-    except (BadZipFile, KeyError, NotImplementedError, RuntimeError, ZipDataError, etree.XMLSyntaxError) as exc:
+    except (BadZipFile, KeyError, NotImplementedError, RuntimeError, ZipDataError, XMLSyntaxError) as exc:
         raise InvalidContractFile("请选择有效的 DOCX 文件。") from exc
 
 

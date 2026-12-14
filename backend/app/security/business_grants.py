@@ -6,9 +6,9 @@ from pydantic import ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import select
 
 from ..audit_service import AuditService
+from ..business_types import BusinessRecord, Identifier
 from ..db.business_models import BusinessScopeGrant
 from ..db.models import Tenant, User
-from ..business_types import BusinessRecord, Identifier
 
 
 class SubjectGrant(BusinessRecord):
@@ -46,10 +46,10 @@ def preview_grants(config: BusinessGrantConfig, operation="grant"):
         raise ValueError("unknown grant operation")
     if operation == "grant" and any("review" in r.permissions and "view" not in r.permissions for r in config.grants):
         raise ValueError("审核授权必须显式包含读取权限。")
-    return dict(operation=operation, users=len({r.user_id for r in config.grants}),
-        plants=len({r.plant_code for r in config.grants}),
-        requested_permissions=sum(len(r.permissions) for r in config.grants),
-        apply=False, database_accessed=False)
+    return {"operation": operation, "users": len({r.user_id for r in config.grants}),
+        "plants": len({r.plant_code for r in config.grants}),
+        "requested_permissions": sum(len(r.permissions) for r in config.grants),
+        "apply": False, "database_accessed": False}
 
 
 def apply_grants(session, config: BusinessGrantConfig, *, operation="grant"):
@@ -82,5 +82,5 @@ def apply_grants(session, config: BusinessGrantConfig, *, operation="grant"):
         action="business.grants_" + ("added" if operation == "grant" else "revoked"),
         resource_type="business_source", resource_id=config.source_system_id, outcome="success",
         request_id=uuid4().hex,
-        details=dict(requested=preview["requested_permissions"], used=changed, reason="local_admin_cli"))
+        details={"requested": preview["requested_permissions"], "used": changed, "reason": "local_admin_cli"})
     return dict(preview, apply=True, database_accessed=True, changed=changed)

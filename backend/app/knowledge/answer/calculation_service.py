@@ -31,7 +31,7 @@ def decimal_value(value):
     if not re.fullmatch(r"-?\d+(?:\.\d{1,6})?", value):
         raise CalculationError("输入不是受支持的有限十进制数")
     result = Decimal(value)
-    if abs(result) > Decimal("1000000000"):
+    if abs(result) > Decimal(1000000000):
         raise CalculationError("数值超出计算范围")
     return result
 
@@ -67,7 +67,7 @@ def compute(claim: AnswerClaim, context, question):
         suffix = r"(?![\d.:])" if quote[-1:].isdigit() else ""
         if not re.search(prefix + re.escape(quote) + suffix, normalized(source_text)):
             raise CalculationError("计算输入摘录不在所声明来源中")
-        if operand.unit == "元" and re.search(r"美元|港元|港币|日元|欧元|英镑|USD|HKD|JPY|EUR|GBP", source_text, re.I):
+        if operand.unit == "元" and re.search(r"美元|港元|港币|日元|欧元|英镑|USD|HKD|JPY|EUR|GBP", source_text, re.IGNORECASE):
             raise CalculationError("当前金额计算仅支持明确的人民币元，不进行币种换算")
         if operand.unit == "时刻":
             value = clock(operand.value)
@@ -96,7 +96,7 @@ def compute(claim: AnswerClaim, context, question):
             raise CalculationError("仅支持整秒及最多7日的累计时长")
         # 计算重试时间表时，引用须覆盖完整序列，并保持原文顺序。
         if re.search(r"重试|投递", question):
-            if not (re.search(r"无\s*Retry-After|没有\s*Retry-After|不考虑\s*Retry-After", question, re.I)
+            if not (re.search(r"无\s*Retry-After|没有\s*Retry-After|不考虑\s*Retry-After", question, re.IGNORECASE)
                     and re.search(r"忽略.*(?:传输|请求|网络|处理).*耗时|每次.*立即失败|之后.*立即失败", question)):
                 raise CalculationError("重试绝对时刻需要明确无Retry-After且忽略请求耗时的前提")
             attempt = re.search(r"第\s*(\d+)\s*次(?:投递|发送)", question)
@@ -131,6 +131,8 @@ def compute(claim: AnswerClaim, context, question):
         if request.operation == "money_difference" and len(values) != 2:
             raise CalculationError("金额差额只接受两个输入")
         value = sum(values) if request.operation == "money_sum" else values[0] - values[1]
+        if not isinstance(value, Decimal):
+            raise CalculationError("金额运算只接受十进制金额")
         result = format(value.normalize(), "f")
         try:
             matches = decimal_value(request.result) == value if request.result is not None else None

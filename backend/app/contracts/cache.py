@@ -1,10 +1,10 @@
 """Private, short-lived cached intermediates. Authorization stays in PostgreSQL."""
-from base64 import b64decode, b64encode
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import secrets
+from base64 import b64decode, b64encode
+from hashlib import sha256
+from pathlib import Path
 from time import monotonic
 
 from cryptography.exceptions import InvalidTag
@@ -13,7 +13,6 @@ from prometheus_client import Counter
 from redis.exceptions import RedisError
 
 from ..governance.redis_client import create_redis_client
-
 
 TTL = {"embedding": 600, "query": 60, "metadata": 300}
 _MAX_ITEM_BYTES = 256 * 1024
@@ -47,7 +46,7 @@ class ContractCache:
         return f"contracts:v3:{self.prefix}:{kind}:" + sha256(params.encode()).hexdigest()
 
     def get(self, kind, parts):
-        if self.client is None or monotonic() < self.retry_after:
+        if self.client is None or self.aead is None or monotonic() < self.retry_after:
             return None
         key = self._key(kind, parts)
         try:
@@ -68,7 +67,7 @@ class ContractCache:
         return data
 
     def put(self, kind, parts, value):
-        if self.client is None or monotonic() < self.retry_after:
+        if self.client is None or self.aead is None or monotonic() < self.retry_after:
             return
         key = self._key(kind, parts)
         try:

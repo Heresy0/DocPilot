@@ -6,7 +6,6 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-
 STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
 ASSETS = {
     "app.js", "auth.js", "quality.js", "verification.js",

@@ -5,19 +5,18 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..audit_service import (
+    AuditService,
+    log_committed_audit_event,
+)
 from ..db.models import (
     DocumentIndexingJob,
     KnowledgeDocument,
     Tenant,
 )
-from ..audit_service import (
-    AuditService,
-    log_committed_audit_event,
-)
-from ..security.retrieval_scope import RetrievalScope
 from ..indexing.vector_sync_service import enqueue_vector_delete
+from ..security.retrieval_scope import RetrievalScope
 from .managed_document_files import ManagedDocumentFileService, ManagedDocumentPathError
-
 
 logger = logging.getLogger(__name__)
 

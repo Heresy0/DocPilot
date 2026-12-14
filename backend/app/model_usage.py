@@ -5,7 +5,7 @@ import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 from time import perf_counter
@@ -16,9 +16,10 @@ from sqlalchemy import update
 from sqlalchemy.orm import sessionmaker
 
 from .db.model_usage_models import ModelUsageEvent, ModelUsageScope
+from .security.retrieval_scope import RetrievalScope
 
 logger = logging.getLogger(__name__)
-_current = ContextVar("model_usage_context", default=None)
+_current: ContextVar["UsageContext | None"] = ContextVar("model_usage_context", default=None)
 STAGES = {"answer_generation", "conversation_rewrite", "query_embedding", "document_embedding", "rerank", "agent_decision",
           "query_planning", "answer_repair", "answer_regeneration", "context_selection"}
 CALLS = Counter("enterprise_model_calls", "Physical model attempts", ["stage", "provider", "model", "status"])
@@ -34,7 +35,7 @@ def parse_prices(raw):
     try:
         entries = json.loads(raw or "{}")
         if not isinstance(entries, dict):
-            raise ValueError()
+            raise TypeError()
         prices = {}
         allowed = {"version", "currency", "input_per_million", "output_per_million", "cached_input_per_million", "total_per_million"}
         for key, value in entries.items():
@@ -86,8 +87,8 @@ def normalize_usage(raw):
     if invalid:
         inp = out = total = cached = reasoning = None
         origin = "unknown"
-    return dict(input_tokens=inp, output_tokens=out, total_tokens=total,
-                cached_input_tokens=cached, reasoning_tokens=reasoning, usage_source=origin)
+    return {"input_tokens": inp, "output_tokens": out, "total_tokens": total,
+                "cached_input_tokens": cached, "reasoning_tokens": reasoning, "usage_source": origin}
 
 
 def estimate_cost(usage, price):
@@ -133,7 +134,7 @@ class UsageSink:
 
 @dataclass
 class UsageContext:
-    scope: object
+    scope: RetrievalScope
     request_id: str
     actor_user_id: object = None
     sink: UsageSink | None = None
@@ -215,8 +216,8 @@ def _failure_details(error):
         if isinstance(error, OSError) and type(error.errno) is int:
             transport_errno = error.errno
         error = error.__cause__ or (None if error.__suppress_context__ else error.__context__)
-    return dict(error_chain=chain, http_status_code=status, transport_errno=transport_errno,
-                provider_request_id=request_id)
+    return {"error_chain": chain, "http_status_code": status, "transport_errno": transport_errno,
+                "provider_request_id": request_id}
 
 
 # 每次调用尝试对应一个事件，同一阶段的重试单独计账。
@@ -232,11 +233,13 @@ class ModelCall:
 
     def _write(self, operation, *args):
         try:
+            if self.context is None or self.context.sink is None:
+                raise RuntimeError("Missing usage sink")
             written = getattr(self.context.sink, operation)(*args)
             if written is False:
                 raise RuntimeError("No pending ledger event was finalized")
             return True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - 审计写入失败单独计数，不记录原始异常文本。
             WRITE_FAILURES.labels(operation).inc()
             logger.error("model_usage.write_failed operation=%s error_type=%s event_id=%s", operation, type(exc).__name__, self.id)
             return False
@@ -249,11 +252,11 @@ class ModelCall:
         self.started = perf_counter()
         context = self.context
         if context is not None and context.sink is not None:
-            self.persisted = self._write("begin", dict(
-                id=self.id, tenant_id=context.scope.tenant_id, request_id=context.request_id,
-                actor_user_id=context.actor_user_id, stage=self.stage, provider=self.provider, model=self.model,
-                created_at=datetime.now(timezone.utc), status="pending",
-                details=dict(context.links, usage_source="unknown")), context.scope.knowledge_base_ids)
+            self.persisted = self._write("begin", {
+                "id": self.id, "tenant_id": context.scope.tenant_id, "request_id": context.request_id,
+                "actor_user_id": context.actor_user_id, "stage": self.stage, "provider": self.provider, "model": self.model,
+                "created_at": datetime.now(UTC), "status": "pending",
+                "details": dict(context.links, usage_source="unknown")}, context.scope.knowledge_base_ids)
         return self
 
     def observe(self, raw, provider_request_id=None):
@@ -280,7 +283,7 @@ class ModelCall:
                        provider_request_id=self.provider_request_id, price_snapshot=price, **failure)
         values = dict(status=status, **{key: self.usage[key] for key in ("input_tokens", "output_tokens", "total_tokens")},
                       estimated_cost=cost, currency=price["currency"] if price else None, details=details)
-        stored = self._write("finish", self.id, self.context.scope.tenant_id, values) if self.persisted else False
+        stored = self._write("finish", self.id, self.context.scope.tenant_id, values) if self.persisted and self.context is not None else False
         row = dict(event_id=str(self.id), request_id=self.context.request_id if self.context else None,
                    stage=self.stage, provider=self.provider, model=self.model,
                    **{**values, "estimated_cost": str(cost) if cost is not None else None}, persisted=stored)
@@ -299,7 +302,7 @@ class ModelCall:
             UNKNOWN.labels(*labels).inc()
         else:
             TOKENS.labels(*labels).inc(self.usage["total_tokens"])
-        if cost is not None:
+        if cost is not None and price is not None:
             COST.labels(self.provider, self.model, price["currency"]).inc(float(cost))
         return False
 
@@ -327,11 +330,11 @@ def summarize_usage(events, *, observed=True):
         if row.get("estimated_cost") is not None:
             currency = row["currency"]
             costs[currency] = costs.get(currency, Decimal(0)) + Decimal(str(row["estimated_cost"]))
-    return dict(observed=observed, calls=len(events) if observed else None,
-                reported_total_tokens=sum(row["total_tokens"] for row in known) if observed else None,
-                unknown_usage_calls=len(events) - len(known) if observed else None,
-                unknown_usage_rate=(len(events) - len(known)) / len(events) if events else None,
-                unpriced_calls=sum(row.get("estimated_cost") is None for row in events) if observed else None,
-                unpersisted_calls=sum(not row.get("persisted", False) for row in events) if observed else None,
-                estimated_cost_by_currency={key: str(value) for key, value in costs.items()},
-                errors=sum(row.get("status") == "error" for row in events) if observed else None)
+    return {"observed": observed, "calls": len(events) if observed else None,
+                "reported_total_tokens": sum(row["total_tokens"] for row in known) if observed else None,
+                "unknown_usage_calls": len(events) - len(known) if observed else None,
+                "unknown_usage_rate": (len(events) - len(known)) / len(events) if events else None,
+                "unpriced_calls": sum(row.get("estimated_cost") is None for row in events) if observed else None,
+                "unpersisted_calls": sum(not row.get("persisted", False) for row in events) if observed else None,
+                "estimated_cost_by_currency": {key: str(value) for key, value in costs.items()},
+                "errors": sum(row.get("status") == "error" for row in events) if observed else None}

@@ -181,7 +181,7 @@ class MilvusVectorStore:
 
 def make_vector_records(chunks, embeddings):
     now = int(time.time())
-    return [dict(id=vector_record_id(chunk.id, chunk.vector_generation), chunk_id=chunk.id,
-                 tenant_id=str(chunk.tenant_id), knowledge_base_id=str(chunk.knowledge_base_id),
-                 document_id=str(chunk.document_id), generation=chunk.vector_generation,
-                 created_at=now, embedding=list(vector)) for chunk, vector in zip(chunks, embeddings, strict=True)]
+    return [{"id": vector_record_id(chunk.id, chunk.vector_generation), "chunk_id": chunk.id,
+                 "tenant_id": str(chunk.tenant_id), "knowledge_base_id": str(chunk.knowledge_base_id),
+                 "document_id": str(chunk.document_id), "generation": chunk.vector_generation,
+                 "created_at": now, "embedding": list(vector)} for chunk, vector in zip(chunks, embeddings, strict=True)]

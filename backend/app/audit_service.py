@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from .db.models import AuditEvent
 from .monitoring.observability import event_message
 
-
 logger = logging.getLogger(__name__)
 
 AUDIT_OUTCOMES = frozenset({

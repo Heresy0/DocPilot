@@ -3,15 +3,20 @@ from __future__ import annotations
 import calendar
 import re
 import unicodedata
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 from zoneinfo import ZoneInfo
 
+from .search import (
+    is_breach_question,
+    is_payment_question,
+    is_renewal_question,
+    is_termination_question,
+)
 from .terms import TermConstraints, parse_terms
-from .search import is_breach_question, is_payment_question, is_renewal_question, is_termination_question
-
 
 ClauseTopic = Literal["payment", "renewal", "termination", "breach"]
 
@@ -31,7 +36,7 @@ class ComparisonPlan:
     currency: str | None = None
     expires_from: date | None = None
     expires_to: date | None = None
-    terms: TermConstraints = TermConstraints()
+    terms: TermConstraints = field(default_factory=TermConstraints)
 
 
 _REQUEST_PREFIX = re.compile(r"^\s*(?:(?:请|帮我|找出|查找|筛选|查询|检索|搜索|比较|对比|查看|列出)\s*)+")
@@ -46,7 +51,7 @@ _PAYMENT_DEFAULT_CONTEXT = re.compile(r"(?:逾期|迟延|延迟|未按期|未按
 _PAYMENT_TERMS = re.compile(
     r"付款(?:条款|期限|时间|方式|条件|安排|计划|节点)|支付(?:期限|时间|方式|条件|安排)|起算|到账|何时(?:付款|支付)|(?:付款|支付)和"
 )
-_TOPIC_MATCHERS = (
+_TOPIC_MATCHERS: tuple[tuple[ClauseTopic, Callable[[str], bool]], ...] = (
     ("payment", is_payment_question), ("renewal", is_renewal_question),
     ("termination", is_termination_question), ("breach", is_breach_question),
 )
@@ -241,7 +246,7 @@ def parse_comparison(question: str, *, today: date | None = None, default_curren
         terms = parse_terms(relevant)
     except ValueError as exc:
         raise QueryPlanError(str(exc)) from exc
-    matches = {topic: matcher(relevant) for topic, matcher in _TOPIC_MATCHERS}
+    matches: dict[ClauseTopic, bool] = {topic: matcher(relevant) for topic, matcher in _TOPIC_MATCHERS}
     if terms.penalty is not None:
         matches["breach"] = True
     if terms.days is not None or terms.sort:
@@ -252,7 +257,7 @@ def parse_comparison(question: str, *, today: date | None = None, default_curren
         _PAYMENT_DEFAULT_CONTEXT.search(relevant) and not _PAYMENT_TERMS.search(relevant)
     ):
         matches["payment"] = False
-    topics = tuple(topic for topic, found in matches.items() if found)
+    topics: tuple[ClauseTopic, ...] = tuple(topic for topic, found in matches.items() if found)
     if not defer_topics and len(topics) > 1 and not _MULTI_REQUEST.search(question) and not terms.active():
         raise QueryPlanError("请用比较或分别查询明确要查看的多项条款。")
     amount = _use_amount_filter(relevant, default_currency)

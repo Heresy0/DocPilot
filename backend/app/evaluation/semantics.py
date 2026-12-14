@@ -2,15 +2,14 @@
 
 Passing regex/fact guards is never presented as a complete semantic judgment.
 """
-from copy import deepcopy
 import hashlib
 import json
 import re
 import unicodedata
+from copy import deepcopy
 
 from .assertions import fact_assertion_match
 from .metrics import document_key, normalize, summarize_records
-
 
 SEMANTICS_VERSION = "2026-10-21-semantics-v1"
 
@@ -22,7 +21,7 @@ def digest(value):
 
 def validate_assertions(assertions):
     if not isinstance(assertions, list):
-        raise ValueError("semantic_assertions must be a list")
+        raise ValueError("semantic_assertions must be a list")  # noqa: TRY004 - 保留输入校验的 ValueError 契约。
     ids = set()
     for rule in assertions:
         if (set(rule) - {"id", "kind", "patterns", "sources", "description"}
@@ -41,9 +40,9 @@ def validate_assertions(assertions):
 
 
 def review_binding(case, response, context):
-    return dict(question_sha256=digest(case["question"]), response_sha256=digest(response),
-                context_sha256=digest(context), criteria_sha256=digest(case),
-                semantics_version=SEMANTICS_VERSION)
+    return {"question_sha256": digest(case["question"]), "response_sha256": digest(response),
+                "context_sha256": digest(context), "criteria_sha256": digest(case),
+                "semantics_version": SEMANTICS_VERSION}
 
 
 def _supported_line(line, sources, response, context):
@@ -77,24 +76,24 @@ def score_semantics(case, response, context):
             passed = bool(matches) and (not sources or context is not None and
                 any(_supported_line(line, sources, response, context) for line in matches))
         state = "passed" if passed else "partial" if sources and context is None and matches else "failed"
-        checks.append(dict(id=rule["id"], kind=rule["kind"], status=state,
-                           description=rule.get("description"),
-                           reason="context_not_observed" if state == "partial" else
+        checks.append({"id": rule["id"], "kind": rule["kind"], "status": state,
+                           "description": rule.get("description"),
+                           "reason": "context_not_observed" if state == "partial" else
                                   "forbidden_statement" if matches and rule["kind"] == "forbid" else
-                                  "required_statement_or_source_binding_missing" if not passed else None))
+                                  "required_statement_or_source_binding_missing" if not passed else None})
     for fact, rule in case.get("fact_assertions", {}).items():
         if fact not in case.get("required_facts", []):
             continue
         options = [normalize(value) for value in [fact, *case.get("fact_alternatives", {}).get(fact, [])]]
         normalized_rule = dict(rule, contradictions=[normalize(value) for value in rule.get("contradictions", [])])
         passed, _ = fact_assertion_match(normalize(text), options, normalized_rule)
-        checks.append(dict(id="fact:" + fact, kind="fact_polarity", status="passed" if passed else "failed"))
+        checks.append({"id": "fact:" + fact, "kind": "fact_polarity", "status": "passed" if passed else "failed"})
     failed = any(row["status"] == "failed" for row in checks)
-    return dict(status="failed" if failed else "partial" if checks else "skipped",
-                bounded_checks=checks, bounded_checks_passed=bool(checks) and all(row["status"] == "passed" for row in checks),
-                review_status="not_reviewed", context_observed=context is not None,
-                review_binding=review_binding(case, response, context),
-                semantic_correctness="requires_independent_review", version=SEMANTICS_VERSION)
+    return {"status": "failed" if failed else "partial" if checks else "skipped",
+                "bounded_checks": checks, "bounded_checks_passed": bool(checks) and all(row["status"] == "passed" for row in checks),
+                "review_status": "not_reviewed", "context_observed": context is not None,
+                "review_binding": review_binding(case, response, context),
+                "semantic_correctness": "requires_independent_review", "version": SEMANTICS_VERSION}
 
 
 def apply_semantic_reviews(quality, path):
@@ -139,13 +138,13 @@ def semantics_layer(quality):
     for record in quality.get("records", []):
         metric = record.get("metrics", {}).get("semantics")
         state = "error" if record["status"] == "error" or record.get("scope_violation_count") else metric["status"] if metric else "skipped"
-        records.append(dict(id=record["id"], status=state, metrics=metric,
-                            model_usage=record.get("metrics", {}).get("model_usage")))
+        records.append({"id": record["id"], "status": state, "metrics": metric,
+                            "model_usage": record.get("metrics", {}).get("model_usage")})
     observed = [row["metrics"] for row in records if row["metrics"]]
-    return dict(status="completed", summary=summarize_records(records), records=records,
-                evaluation_type=quality.get("evaluation_type"), metrics=dict(
-                    observed_cases=len(observed),
-                    assertion_covered_cases=sum(bool(row["bounded_checks"]) for row in observed),
-                    reviewed_cases=sum(row["review_status"] != "not_reviewed" for row in observed)),
-                limitation="Bounded assertions detect annotated failures; complete semantic correctness requires "
-                           "a fingerprint-bound independent review. Unreviewed and uncertain are not passes.")
+    return {"status": "completed", "summary": summarize_records(records), "records": records,
+                "evaluation_type": quality.get("evaluation_type"), "metrics": {
+                    "observed_cases": len(observed),
+                    "assertion_covered_cases": sum(bool(row["bounded_checks"]) for row in observed),
+                    "reviewed_cases": sum(row["review_status"] != "not_reviewed" for row in observed)},
+                "limitation": "Bounded assertions detect annotated failures; complete semantic correctness requires "
+                           "a fingerprint-bound independent review. Unreviewed and uncertain are not passes."}

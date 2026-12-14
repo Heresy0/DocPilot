@@ -3,7 +3,16 @@ from time import monotonic
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import FileResponse
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import and_, func, or_, select, tuple_
@@ -13,27 +22,51 @@ from sqlalchemy.orm import Session
 from ..db.dependencies import get_database_session
 from ..db.models import KnowledgeBase
 from ..governance.tenant_rate_limiter import RateLimiterUnavailable
-from ..security.authorization import AuthorizationService, PERMISSION_LEVELS
+from ..security.authorization import PERMISSION_LEVELS, AuthorizationService
 from ..security.dependencies import get_current_principal
 from ..security.principal import Principal
-from .amendments import amendments_for_comparison, router as amendments_router
+from .amendments import amendments_for_comparison
+from .amendments import router as amendments_router
+from .cache import cache_identity, version_key
 from .evidence import clause_excerpt
 from .models import (
-    Contract, ContractAudit, ContractChunk, ContractExtraction, ContractFieldReview, ContractOutbox, ContractQueryTrace,
-    ContractTask, ContractVersion, select_version_chunks,
+    Contract,
+    ContractAudit,
+    ContractChunk,
+    ContractExtraction,
+    ContractFieldReview,
+    ContractOutbox,
+    ContractQueryTrace,
+    ContractTask,
+    ContractVersion,
+    select_version_chunks,
 )
+from .objects import ObjectUnavailable, verified_local
 from .query_plan import QueryPlanError, parse_comparison
-from .schemas import ContractCompare, ContractCreate, ContractEdit, ContractFields, ContractListFilters, FieldReview, OcrReview
+from .schemas import (
+    AnalysisRequest,
+    ContractCompare,
+    ContractCreate,
+    ContractEdit,
+    ContractFields,
+    ContractListFilters,
+    FieldReview,
+    Kind,
+    Number,
+    OcrReview,
+)
 from .search import find_evidence
 from .storage import InvalidContractFile, store_original
-from .objects import ObjectUnavailable, verified_local
-from .cache import cache_identity, version_key
 from .structured import EXTRACTION_VERSION, extract_structured
 from .terms import ClauseReview, filter_terms, read_reviews
-from .schemas import AnalysisRequest, Kind, Number
 from .version_diff import VersionDiffError, compare_versions
-from .worker import InvalidOcrReview, OcrReviewUnavailable, ocr_review_pages, retry_task, review_ocr_version
-
+from .worker import (
+    InvalidOcrReview,
+    OcrReviewUnavailable,
+    ocr_review_pages,
+    retry_task,
+    review_ocr_version,
+)
 
 router = APIRouter(prefix="/api")
 Database = Annotated[Session, Depends(get_database_session)]
@@ -50,7 +83,7 @@ def _permission(database, identity, library_id, required="viewer"):
     permission = AuthorizationService(database).get_permission(
         principal=identity, knowledge_base_id=library_id,
     )
-    if PERMISSION_LEVELS.get(permission, 0) < PERMISSION_LEVELS[required]:
+    if PERMISSION_LEVELS.get(permission or "", 0) < PERMISSION_LEVELS[required]:
         raise HTTPException(404, "该资源不存在或无权访问。")
     return permission
 
@@ -243,7 +276,7 @@ def _comparison_quotes(database, request, identity, candidates, topic, question,
         ready = version is not None and version.state == "ready"
         evidence = []
         vector_hits = []
-        if ready:
+        if version is not None and ready:
             generation = vectors.generation(version) if query_vector is not None and version.id in indexed else None
             source_quotes = None
             if topic in {"payment", "breach"} and version.id in extractions:
@@ -271,7 +304,7 @@ def _comparison_quotes(database, request, identity, candidates, topic, question,
                 if evidence and (generation is None or sum(vector_hits)):
                     cache.put("query", key, {"evidence": evidence, "hits": sum(vector_hits)})
         excerpt = clause_excerpt(evidence, topic=topic)
-        if excerpt is None and evidence and topic in {"payment", "breach"} and version.id in extractions:
+        if excerpt is None and evidence and topic in {"payment", "breach"} and version is not None and version.id in extractions:
             excerpt = {"chunk_id": evidence[0]["chunk_id"], "text": evidence[0]["text"].partition("\n…\n")[0]}
         selected.append({"contract_id": contract.id, "topic": topic,
                          "status": "evidence" if evidence else "insufficient_evidence" if ready else "not_ready",
@@ -390,7 +423,7 @@ def full_text(payload: ContractCompare, request: Request, database: Database, id
         ContractChunk.knowledge_base_id == ContractVersion.knowledge_base_id,
         ContractChunk.version_id == ContractVersion.id,
     )).where(ContractChunk.text.icontains(payload.question, autoescape=True))
-    count = database.scalar(select(func.count()).select_from(hits.subquery()))
+    count = database.execute(select(func.count()).select_from(hits.subquery())).scalar_one()
     page = database.execute(hits.order_by(Contract.created_at.desc(), Contract.id, ContractChunk.ordinal)
                             .offset(payload.offset).limit(_COMPARE_LIMIT)).all()
     # Batch both neighbors in one read, constrained by the authorized hit tuples.
@@ -592,7 +625,7 @@ def detail(contract_id: UUID, database: Database, identity: Identity):
     ).where(ContractVersion.contract_id == record.id, ContractVersion.tenant_id == record.tenant_id,
             ContractVersion.knowledge_base_id == record.knowledge_base_id,
     )
-    if PERMISSION_LEVELS.get(permission, 0) < PERMISSION_LEVELS["editor"]:
+    if PERMISSION_LEVELS.get(permission or "", 0) < PERMISSION_LEVELS["editor"]:
         versions = versions.where(ContractVersion.state == "ready")
     rows = database.execute(versions.order_by(ContractVersion.number.desc())).all()
     current = next((version for version, _ in rows if version.id == record.current_version_id), None)

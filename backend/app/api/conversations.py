@@ -4,14 +4,19 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy.orm import Session
 from sqlalchemy import select
-from ..db.quality_models import QARun
+from sqlalchemy.orm import Session
 
 from ..audit_service import AuditService
 from ..db.dependencies import get_database_session
+from ..db.quality_models import QARun
 from ..knowledge.answer.models import AnswerResult
-from ..knowledge.conversation.store import ConversationBusy, ConversationNotFound, ConversationStore, invalidate_owned_context
+from ..knowledge.conversation.store import (
+    ConversationBusy,
+    ConversationNotFound,
+    ConversationStore,
+    invalidate_owned_context,
+)
 from ..security.authorization import AuthorizationDenied, AuthorizationService
 from ..security.dependencies import get_current_principal
 from ..security.principal import Principal
@@ -50,8 +55,12 @@ class ConversationDetail(ConversationSummary):
     next_before: int | None = None
 
 
-def get_store(knowledge_base_id: UUID | None = None, principal: Principal = Depends(get_current_principal),
-              session: Session = Depends(get_database_session)):
+_CURRENT_PRINCIPAL_DEPENDENCY = Depends(get_current_principal)
+_DATABASE_SESSION_DEPENDENCY = Depends(get_database_session)
+
+
+def get_store(knowledge_base_id: UUID | None = None, principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY,
+              session: Session = _DATABASE_SESSION_DEPENDENCY):
     try:
         scope = AuthorizationService(session).require_retrieval_scope(
             principal=principal, knowledge_base_id=knowledge_base_id,
@@ -69,9 +78,12 @@ def checked_get(store, conversation_id):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+_STORE_DEPENDENCY = Depends(get_store)
+
+
 @router.post(ALL_PATH, response_model=ConversationSummary, status_code=201)
 @router.post(SINGLE_PATH, response_model=ConversationSummary, status_code=201)
-def create_conversation(store: ConversationStore = Depends(get_store)):
+def create_conversation(store: ConversationStore = _STORE_DEPENDENCY):
     row = store.create(commit=False)
     AuditService(store.session).record(
         tenant_id=store.scope.tenant_id, actor_user_id=store.principal.user_id,
@@ -88,23 +100,23 @@ def summary(store, row):
 @router.get(ALL_PATH, response_model=ConversationList)
 @router.get(SINGLE_PATH, response_model=ConversationList)
 def list_conversations(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
-                       store: ConversationStore = Depends(get_store)):
+                       store: ConversationStore = _STORE_DEPENDENCY):
     return ConversationList(items=[summary(store, row) for row in store.list(limit, offset)])
 
 
 @router.get(ALL_PATH + "/{conversation_id}", response_model=ConversationDetail)
 @router.get(SINGLE_PATH + "/{conversation_id}", response_model=ConversationDetail)
 def get_conversation(conversation_id: UUID, limit: int = Query(100, ge=1, le=100),
-                     before: int | None = Query(None, ge=1), store: ConversationStore = Depends(get_store)):
+                     before: int | None = Query(None, ge=1), store: ConversationStore = _STORE_DEPENDENCY):
     row = checked_get(store, conversation_id)
     try:
         turns = store.turns(conversation_id, limit=limit, before=before)
     except ConversationNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    run_ids = dict(store.session.execute(select(QARun.turn_index, QARun.id).where(
+    run_ids = {index: run_id for index, run_id in store.session.execute(select(QARun.turn_index, QARun.id).where(
         QARun.tenant_id == store.scope.tenant_id, QARun.user_id == store.principal.user_id,
         QARun.conversation_id == conversation_id, QARun.turn_index.in_([t.turn_index for t in turns]),
-    )).all())
+    )).all()}
     return ConversationDetail(
         **summary(store, row).model_dump(),
         turns=[TurnSummary(run_id=run_ids.get(t.turn_index), turn_index=t.turn_index, question=t.question,
@@ -116,7 +128,7 @@ def get_conversation(conversation_id: UUID, limit: int = Query(100, ge=1, le=100
 
 @router.delete(ALL_PATH + "/{conversation_id}", status_code=204)
 @router.delete(SINGLE_PATH + "/{conversation_id}", status_code=204)
-def delete_conversation(conversation_id: UUID, store: ConversationStore = Depends(get_store)):
+def delete_conversation(conversation_id: UUID, store: ConversationStore = _STORE_DEPENDENCY):
     checked_get(store, conversation_id)
     try:
         store.delete(conversation_id, commit=False)

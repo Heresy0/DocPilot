@@ -25,7 +25,7 @@ class EvaluationBudget:
     def before_call(self):
         self.check()
         try: self.guard()
-        except Exception:
+        except Exception:  # noqa: BLE001 - 授权或租约异常必须暂停评测。
             self.limited_by = "authorization_or_lease"
             raise EvaluationStopped(self.limited_by) from None
         # 发请求前为本次调用预留额度，结束后按实际用量或预留值计入预算。
@@ -41,8 +41,8 @@ class EvaluationBudget:
         if self.charged_tokens > self.limits["max_tokens"]: self.limited_by = "tokens"
 
     def snapshot(self):
-        return dict(calls=self.calls, charged_tokens=self.charged_tokens, unknown_calls=self.unknown_calls,
-                    elapsed_seconds=round(monotonic() - self.started, 3), limited_by=self.limited_by)
+        return {"calls": self.calls, "charged_tokens": self.charged_tokens, "unknown_calls": self.unknown_calls,
+                    "elapsed_seconds": round(monotonic() - self.started, 3), "limited_by": self.limited_by}
 
 
 @contextmanager

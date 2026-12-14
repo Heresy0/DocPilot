@@ -6,23 +6,23 @@ Paid-call usage is written independently to the dedicated model usage ledger.
 import hashlib
 import json
 import os
-import time
 import sys
+import time
 from pathlib import Path
 from uuid import UUID
 
-from .metrics import score_answer, score_generation, summarize_records
-from .retrieval_metrics import evidence_metrics, summarize_stages
-from .trace import capture_trace, record_context
-from .ranking import OBSERVED_STAGES, citation_rows, graded_ranking, rank_diagnostics
-from .semantics import score_semantics
 from ..model_usage import summarize_usage, usage_context
+from .metrics import score_answer, score_generation, summarize_records
+from .ranking import OBSERVED_STAGES, citation_rows, graded_ranking, rank_diagnostics
+from .retrieval_metrics import evidence_metrics, summarize_stages
+from .semantics import score_semantics
+from .trace import capture_trace, record_context
 
 
 # 接收一个标注题目和一次执行轨迹，逐阶段计算证据覆盖和排序指标，可按需附上回答检查。
 def score_trace(case, trace, *, include_answer=False):
     stages = trace.get("stages", {})
-    metrics = {stage: evidence_metrics(case["expected_evidence"], rows,
+    metrics: dict = {stage: evidence_metrics(case["expected_evidence"], rows,
                                      alternative_sets=case.get("accepted_evidence_sets", []))
                for stage, rows in stages.items() if stage in OBSERVED_STAGES}
     if "response" in trace and "context" in stages:
@@ -41,25 +41,25 @@ def score_trace(case, trace, *, include_answer=False):
     metrics["model_usage"]["events"] = stages.get("model_usage", [])
     violations = sum(bool(row.get("scope_violation")) for rows in stages.values() for row in rows)
     if trace.get("error_type"):
-        return dict(id=case["id"], status="error", error_type=trace["error_type"], metrics=metrics,
-                    latency_ms=trace.get("latency_ms"), latency_scope=trace.get("latency_scope"))
+        return {"id": case["id"], "status": "error", "error_type": trace["error_type"], "metrics": metrics,
+                    "latency_ms": trace.get("latency_ms"), "latency_scope": trace.get("latency_scope")}
     status = "partial"
     if case["answerable"] and metrics.get("context", {}).get("scored"):
         status = "passed" if metrics["context"]["all_evidence_present"] and not metrics["context"].get("incomplete_reason") else "failed"
     if include_answer:
         if "response" not in trace:
-            return dict(id=case["id"], status="skipped", reason="no_final_response_in_trace", metrics=metrics)
+            return {"id": case["id"], "status": "skipped", "reason": "no_final_response_in_trace", "metrics": metrics}
         metrics["answer"] = score_answer(case, trace["response"], stages.get("context"))
         metrics["generation"] = score_generation(case, trace)
         metrics["semantics"] = score_semantics(case, trace["response"], stages.get("context"))
         status = "passed" if metrics["answer"]["automatic_proxy_pass"] else "failed"
     if violations:
         status = "failed"
-    return dict(id=case["id"], category=case.get("category"), source_groups=case.get("source_groups", []),
-                difficulty=case.get("difficulty"), status=status,
-                metrics=metrics, scope_violation_count=violations,
-                latency_ms=trace.get("latency_ms"), latency_scope=trace.get("latency_scope"), response=trace.get("response"),
-                limitation="Automatic proxy results require semantic review; unlabelled negatives have no retrieval score.")
+    return {"id": case["id"], "category": case.get("category"), "source_groups": case.get("source_groups", []),
+                "difficulty": case.get("difficulty"), "status": status,
+                "metrics": metrics, "scope_violation_count": violations,
+                "latency_ms": trace.get("latency_ms"), "latency_scope": trace.get("latency_scope"), "response": trace.get("response"),
+                "limitation": "Automatic proxy results require semantic review; unlabelled negatives have no retrieval score."}
 
 
 def replay(cases, trace_path, *, include_answer=False):
@@ -74,18 +74,18 @@ def replay(cases, trace_path, *, include_answer=False):
     records = []
     for case in cases:
         if case["id"] not in traces:
-            records.append(dict(id=case["id"], status="skipped", reason="trace_missing"))
+            records.append({"id": case["id"], "status": "skipped", "reason": "trace_missing"})
             continue
         fingerprint = traces[case["id"]].get("question_hash")
         if fingerprint and fingerprint != hashlib.sha256(case["question"].encode()).hexdigest():
-            records.append(dict(id=case["id"], status="skipped", reason="trace_question_changed"))
+            records.append({"id": case["id"], "status": "skipped", "reason": "trace_question_changed"})
             continue
         try:
             records.append(score_trace(case, traces[case["id"]], include_answer=include_answer))
         except (KeyError, TypeError, ValueError):
-            records.append(dict(id=case["id"], status="error", reason="invalid_trace_record"))
-    return dict(status="completed", evaluation_type="replay_not_a_new_live_run",
-                summary=summarize_records(records), stages=summarize_stages(records), records=records)
+            records.append({"id": case["id"], "status": "error", "reason": "invalid_trace_record"})
+    return {"status": "completed", "evaluation_type": "replay_not_a_new_live_run",
+                "summary": summarize_records(records), "stages": summarize_stages(records), "records": records}
 
 
 def token_from_environment(name):
@@ -99,6 +99,7 @@ def token_from_environment(name):
 
 def verified_principal(settings, session, token):
     from sqlalchemy import select
+
     from ..db.models import User
     from ..security.oidc import OidcTokenVerifier
     from ..security.principal import Principal
@@ -112,14 +113,15 @@ def verified_principal(settings, session, token):
 
 def evaluate_local(cases, config, *, include_answer=False, save_traces=None, include_index=False, expected_documents=()):
     from sqlalchemy import select
+
     from ..config import Settings
     from ..db.models import DocumentChunk, KnowledgeDocument
     from ..db.session import create_database_engine, create_session_factory
     from ..knowledge.answer_service import AnswerService
     from ..knowledge.context.builder import ContextBuilder
+    from ..knowledge.retrieval.milvus_store import MilvusVectorStore
     from ..knowledge.retrieval_service import RetrievalService
     from ..security.authorization import AuthorizationService
-    from ..knowledge.retrieval.milvus_store import MilvusVectorStore
     settings = Settings()
     vector_store = MilvusVectorStore(settings)
     kb_map = {group: UUID(value) for group, value in config["knowledge_bases"].items()}
@@ -164,15 +166,18 @@ def evaluate_local(cases, config, *, include_answer=False, save_traces=None, inc
                     seen.add(key)
                     if key in expected:
                         valid = valid and doc.content_hash == expected[key]
-                    index_records.append(dict(id=str(doc.id), file_name=doc.file_name,
-                                              status="passed" if valid else "failed", document_status=doc.status,
-                                              chunk_count=len(chunks)))
+                    index_records.append({"id": str(doc.id), "file_name": doc.file_name,
+                                              "status": "passed" if valid else "failed", "document_status": doc.status,
+                                              "chunk_count": len(chunks)})
                 for key in expected.keys() - seen:
-                    index_records.append(dict(id=key[1], status="failed", reason="expected_corpus_document_missing"))
+                    index_records.append({"id": key[1], "status": "failed", "reason": "expected_corpus_document_missing"})
             if cases:
                 retrieval = RetrievalService(settings)
                 answer = AnswerService(settings=settings, retrieval_service=retrieval) if include_answer else None
-                from ..knowledge.context.parent_selection import BudgetedParentSelector, parent_selection_scope
+                from ..knowledge.context.parent_selection import (
+                    BudgetedParentSelector,
+                    parent_selection_scope,
+                )
                 from ..knowledge.rag_budget import RagBudget, rag_budget_scope
                 builder = ContextBuilder(parent_selector=BudgetedParentSelector(settings))
                 for case in cases:
@@ -183,7 +188,7 @@ def evaluate_local(cases, config, *, include_answer=False, save_traces=None, inc
                         scope = authorization.require_retrieval_scope(principal=principal, knowledge_base_id=kb_id)
                         required_ids = {kb_map[group] for group in case.get("source_groups", [])}
                         if not required_ids.issubset(scope.knowledge_base_ids):
-                            records.append(dict(id=case["id"], status="skipped", reason="required_sources_not_authorized"))
+                            records.append({"id": case["id"], "status": "skipped", "reason": "required_sources_not_authorized"})
                             continue
                         with capture_trace() as trace, usage_context(scope=scope, session=session, settings=settings,
                                                                     actor_user_id=principal.user_id,
@@ -198,7 +203,7 @@ def evaluate_local(cases, config, *, include_answer=False, save_traces=None, inc
                                         parent_selection_scope(scope=scope, session=session):
                                     record_context(builder.build(documents, question=case["question"]))
                                 response = None
-                        snapshot = dict(trace.to_dict(), id=case["id"], schema_version=1,
+                        snapshot: dict = dict(trace.to_dict(), id=case["id"], schema_version=1,
                                         origin="jwt_verified_local_backend_services", latency_scope="local_backend_services",
                                         latency_ms=round((time.perf_counter() - started) * 1000, 2),
                                         question_hash=hashlib.sha256(case["question"].encode()).hexdigest())
@@ -208,7 +213,7 @@ def evaluate_local(cases, config, *, include_answer=False, save_traces=None, inc
                             trace_stream.write(json.dumps(snapshot, ensure_ascii=False) + "\n")
                             trace_stream.flush()
                         records.append(score_trace(case, snapshot, include_answer=include_answer))
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001 - 单条失败回滚后保留评测记录。
                         session.rollback()
                         if trace_stream and trace is not None:
                             trace_stream.write(json.dumps(dict(trace.to_dict(), id=case["id"], schema_version=1,
@@ -224,18 +229,18 @@ def evaluate_local(cases, config, *, include_answer=False, save_traces=None, inc
         if trace_stream:
             trace_stream.close()
         engine.dispose()
-    return dict(status="completed", evaluation_type="authenticated_local_backend_not_http_endpoint",
-                runtime=dict(tenant_id=str(principal.tenant_id), user_id=str(principal.user_id),
-                             agentic_rag_mode=getattr(settings, "agentic_rag_mode", "off"),
-                             rag_planner_mode=getattr(settings, "rag_planner_mode", "off"),
-                             rag_repair_enabled=getattr(settings, "rag_repair_enabled", False),
-                             rag_feedback_enabled=getattr(settings, "rag_feedback_enabled", False),
-                             rag_rerank_top_k=getattr(settings, 'rag_rerank_top_k', 8),
-                             rag_parent_context_enabled=getattr(settings, 'rag_parent_context_enabled', False),
-                             embedding_model=settings.embedding_model, rerank_model=settings.rerank_model,
-                             answer_model=settings.chat_model),
-                summary=summarize_records(records), stages=summarize_stages(records), records=records,
-                index=dict(status="completed" if include_index else "skipped",
-                           summary=summarize_records(index_records), records=index_records),
-                limitations=["Local execution bypasses HTTP rate limiting/audit; use separate HTTP security and Locust tests.",
-                             "Index checks compare corpus hashes with DB metadata, not stored-upload bytes or update/delete convergence."])
+    return {"status": "completed", "evaluation_type": "authenticated_local_backend_not_http_endpoint",
+                "runtime": {"tenant_id": str(principal.tenant_id), "user_id": str(principal.user_id),
+                             "agentic_rag_mode": getattr(settings, "agentic_rag_mode", "off"),
+                             "rag_planner_mode": getattr(settings, "rag_planner_mode", "off"),
+                             "rag_repair_enabled": getattr(settings, "rag_repair_enabled", False),
+                             "rag_feedback_enabled": getattr(settings, "rag_feedback_enabled", False),
+                             "rag_rerank_top_k": getattr(settings, 'rag_rerank_top_k', 8),
+                             "rag_parent_context_enabled": getattr(settings, 'rag_parent_context_enabled', False),
+                             "embedding_model": settings.embedding_model, "rerank_model": settings.rerank_model,
+                             "answer_model": settings.chat_model},
+                "summary": summarize_records(records), "stages": summarize_stages(records), "records": records,
+                "index": {"status": "completed" if include_index else "skipped",
+                           "summary": summarize_records(index_records), "records": index_records},
+                "limitations": ["Local execution bypasses HTTP rate limiting/audit; use separate HTTP security and Locust tests.",
+                             "Index checks compare corpus hashes with DB metadata, not stored-upload bytes or update/delete convergence."]}

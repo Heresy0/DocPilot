@@ -7,8 +7,8 @@ import json
 import re
 from dataclasses import dataclass
 
-from .models import EvidenceCoverage, GenerationAnswerDraft
 from .condition_requirements import condition_requirements
+from .models import EvidenceCoverage, GeneratedDraft
 
 
 @dataclass(frozen=True)
@@ -53,7 +53,7 @@ def requirement_prompt(question: str, context=None) -> str:
                       ensure_ascii=False)
 
 
-def _coverage_issues(draft: GenerationAnswerDraft, question: str, context=None):
+def _coverage_issues(draft: GeneratedDraft, question: str, context=None):
     requirements = {row.id: row for row in question_requirements(question, context)}
     planned = {key for key in requirements if key.startswith('P')}
     expected = set(requirements) - planned
@@ -95,11 +95,11 @@ def _coverage_issues(draft: GenerationAnswerDraft, question: str, context=None):
     return errors, warnings
 
 
-def coverage_errors(draft: GenerationAnswerDraft, question: str, context=None) -> list[str]:
+def coverage_errors(draft: GeneratedDraft, question: str, context=None) -> list[str]:
     return _coverage_issues(draft, question, context)[0]
 
 
-def _quote_warnings(draft: GenerationAnswerDraft, context=None) -> list[str]:
+def _quote_warnings(draft: GeneratedDraft, context=None) -> list[str]:
     """Diagnostic metadata only; never reject claims or trigger model repair."""
     warnings = []
     for row in draft.coverage:
@@ -118,10 +118,10 @@ def _quote_warnings(draft: GenerationAnswerDraft, context=None) -> list[str]:
     return warnings
 
 
-def coverage_snapshot(draft: GenerationAnswerDraft, question: str, context=None) -> dict:
+def coverage_snapshot(draft: GeneratedDraft, question: str, context=None) -> dict:
     errors, warnings = _coverage_issues(draft, question, context)
-    return dict(requirements=json.loads(requirement_prompt(question, context)),
-                coverage=[row.model_dump() for row in draft.coverage], errors=errors,
-                plan_warnings=warnings, quote_warnings=_quote_warnings(draft, context),
-                structurally_complete=draft.answerable and not errors,
-                limitation="Quote diagnostics are non-blocking; required-point selection and semantic completeness still need independent review.")
+    return {"requirements": json.loads(requirement_prompt(question, context)),
+                "coverage": [row.model_dump() for row in draft.coverage], "errors": errors,
+                "plan_warnings": warnings, "quote_warnings": _quote_warnings(draft, context),
+                "structurally_complete": draft.answerable and not errors,
+                "limitation": "Quote diagnostics are non-blocking; required-point selection and semantic completeness still need independent review."}

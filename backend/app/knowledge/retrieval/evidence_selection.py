@@ -4,10 +4,14 @@ import re
 from langchain_core.documents import Document
 
 from ...documents.policy_metadata import extract_policy, parse_date, policy_label
-from .evidence_quality import evidence_role, prefer_content
 from ..temporal import query_period
-from .evidence_expansion import (incident_identifiers, incident_source_matches,
-                                 asks_incident_cause, incident_cause_quote)
+from .evidence_expansion import (
+    asks_incident_cause,
+    incident_cause_quote,
+    incident_identifiers,
+    incident_source_matches,
+)
+from .evidence_quality import evidence_role, prefer_content
 
 
 def select_evidence(question, documents):
@@ -70,8 +74,8 @@ def select_evidence(question, documents):
     indices = {identity(doc): i for i, doc in enumerate(documents)}
     # 查询具体事件时，即便用户询问 Webhook 是否为原因，
     # 也要保留事件范围，避免退化为通用政策查询。
-    webhook_only = (bool(re.search("Webhook", question, re.I))
-                    and not re.search(r"API|开放平台", question, re.I)
+    webhook_only = (bool(re.search("Webhook", question, re.IGNORECASE))
+                    and not re.search(r"API|开放平台", question, re.IGNORECASE)
                     and not incident_identifiers(question))
     content_first = prefer_content(question)
     def priority(doc):

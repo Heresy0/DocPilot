@@ -15,7 +15,6 @@ from ..knowledge.retrieval.rerank_retriever import RerankRetriever
 from ..security.retrieval_scope import RetrievalScope
 from .models import select_version_chunks
 
-
 FETCH_LIMIT = 12
 EVIDENCE_LIMIT = 4
 _PAYMENT = re.compile(
@@ -242,7 +241,7 @@ _PENALTY_ONLY = re.compile(
 _PAYMENT_BREACH = re.compile(
     r"(?:迟延|逾期|拖欠|未按(?:时|期|约)|未及时)(?:履行)?(?:付款|支付|结算)(?:义务)?|"
     r"(?:payment|pay)\s+(?:of\s+)?(?:a\s+|the\s+)?(?:penalt(?:y|ies)|liquidated damages|damages|late fees?)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _LIABILITY_ONLY = re.compile(r"违约金|滞纳金|罚息|迟延利息|赔偿金|违约责任|罚款")
 _PRINCIPAL_DUE = re.compile(r"(?:付清|结清|补付|汇付|支付|付款)[^,，。；;\n]{0,14}(?:余款|尾款|本金|货款|欠款|应付款|价款|服务费)")
@@ -262,12 +261,12 @@ def _has_payment_clause(text: str) -> bool:
             if _TRANSFER.search(part) and not _CONSIDERATION.search(part):
                 continue
             part = _PAYMENT_BREACH.sub(" ", part)
-            if _LIABILITY_ONLY.search(part) and not _PRINCIPAL_DUE.search(part):
-                # A deadline that triggers a default is not a promise to pay principal.
-                if not any(_PAYMENT.search(piece) and _PAYMENT_DETAIL.search(piece)
-                           and not _LIABILITY_ONLY.search(piece) and not _PAYMENT_BREACH.search(piece)
-                           for piece in re.split("[,，]", part)):
-                    continue
+            # A deadline that triggers a default is not a promise to pay principal.
+            if (_LIABILITY_ONLY.search(part) and not _PRINCIPAL_DUE.search(part)
+                    and not any(_PAYMENT.search(piece) and _PAYMENT_DETAIL.search(piece)
+                                and not _LIABILITY_ONLY.search(piece) and not _PAYMENT_BREACH.search(piece)
+                                for piece in re.split("[,，]", part))):
+                continue
             part = _PENALTY_ONLY.sub(" ", part)
             if (_PAYMENT.search(part) and _PAYMENT_DETAIL.search(part)
                     and not _ABSENCE.search(part) and not _NON_COMMITMENT.search(part)):
@@ -405,7 +404,7 @@ def _vector_candidates(vector_store, vector, version, documents, generation):
         chunk_id = match.get("chunk_id")
         score = match.get("distance")
         if (not isinstance(chunk_id, str) or chunk_id in seen or chunk_id not in documents
-                or type(score) not in (int, float) or not isfinite(score)):
+                or not (type(score) is int or type(score) is float) or not isfinite(score)):
             continue
         ranked.append(documents[chunk_id])
         seen.add(chunk_id)
@@ -438,9 +437,7 @@ def find_evidence(session, version, question, *, topic="payment", query_vector=N
             metadata={"source_id": str(version.id), "chunk_content_hash": chunk.id},
         )
         source = {"chunk_id": chunk.id, "text": quote, "page": chunk.page}
-        if chunk.source_kind == "docx":
-            source.update(source_kind=chunk.source_kind, source_anchor=chunk.source_anchor)
-        elif chunk.source_anchor:
+        if chunk.source_kind == "docx" or chunk.source_anchor:
             source.update(source_kind=chunk.source_kind, source_anchor=chunk.source_anchor)
         elif chunk.source_kind == "pdf_ocr":
             source.update(source_kind=chunk.source_kind)

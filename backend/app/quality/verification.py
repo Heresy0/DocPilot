@@ -1,21 +1,24 @@
 """Evaluation authorization, immutable observations and release-check decisions."""
 import json
+import platform
+from datetime import UTC, datetime
 from decimal import Decimal
+from functools import lru_cache
+from importlib.metadata import PackageNotFoundError, version
 from types import SimpleNamespace
 from uuid import UUID
-from datetime import datetime, timezone
-from functools import lru_cache
-from importlib.metadata import version, PackageNotFoundError
-import platform
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from ..db.models import User
-from ..db.verification_models import QualityEvaluationJob as Job, QualityEvaluationReview as AnswerReview, QualityImprovement as Improvement, QualityImprovementEvent as ImprovementEvent
+from ..db.verification_models import QualityEvaluationJob as Job
+from ..db.verification_models import QualityEvaluationReview as AnswerReview
+from ..db.verification_models import QualityImprovement as Improvement
+from ..db.verification_models import QualityImprovementEvent as ImprovementEvent
 from ..evaluation.metrics import SCORER_VERSION
 from ..security.principal import Principal
-from .reviews import ReviewStore, ReviewConflict, digest, utc
+from .reviews import ReviewConflict, ReviewStore, digest, utc
 from .service import ObservationNotFound, pipeline_fingerprint
 
 VERIFICATION_SCORER = SCORER_VERSION + ":quality-verification-v1"
@@ -23,7 +26,7 @@ VERIFICATION_SCORER = SCORER_VERSION + ":quality-verification-v1"
 
 @lru_cache(maxsize=1)
 def dependency_versions():
-    result = {"python": platform.python_version()}
+    result: dict[str, str | None] = {"python": platform.python_version()}
     for package in ("langchain-core", "langchain-openai", "openai", "pydantic", "SQLAlchemy", "requests"):
         try: result[package] = version(package)
         except PackageNotFoundError: result[package] = None
@@ -44,7 +47,7 @@ def runtime_config(settings):
     values["endpoint_hashes"] = {key: digest(getattr(settings, key, None)) for key in ("chat_base_url", "rerank_url")}
     values["pricing_hash"] = digest(json.dumps(getattr(settings, "model_usage_prices", {}), sort_keys=True, default=str))
     values.update(pipeline=pipeline_fingerprint(), scorer=VERIFICATION_SCORER, dependencies=dependency_versions())
-    return dict(values=values, fingerprint=digest(values))
+    return {"values": values, "fingerprint": digest(values)}
 
 
 # 负责评测任务登记、候选答案人工复核和改进记录的发布检查。实际逐题执行由 QualityEvaluationWorker 负责。
@@ -64,8 +67,8 @@ class VerificationStore:
                 continue
             rows = [json.loads(line) for line in content.decode().splitlines() if line]
             groups.append({row["group_key"] for row in rows})
-            bindings[role] = dict(dataset_id=str(dataset.id), sha256=dataset.manifest_json["samples_sha256"],
-                                  sample_ids=[row["id"] for row in rows])
+            bindings[role] = {"dataset_id": str(dataset.id), "sha256": dataset.manifest_json["samples_sha256"],
+                                  "sample_ids": [row["id"] for row in rows]}
             samples.extend(dict(row, role=role) for row in rows)
         # 分组键按会话或独立问题生成，同组样本只参与一侧的统计。
         if current and groups[0] & groups[1]:
@@ -111,16 +114,16 @@ class VerificationStore:
             AnswerReview.job_id == job.id).order_by(AnswerReview.revision.desc()))
         for row in rows:
             if row.sample_id not in result:
-                result[row.sample_id] = dict(revision=row.revision, verdict=row.verdict, reason=row.reason,
-                    response_binding=row.response_binding, reviewer_user_id=str(row.reviewer_user_id), created_at=utc(row.created_at).isoformat())
+                result[row.sample_id] = {"revision": row.revision, "verdict": row.verdict, "reason": row.reason,
+                    "response_binding": row.response_binding, "reviewer_user_id": str(row.reviewer_user_id), "created_at": utc(row.created_at).isoformat()}
         return result
 
     def job_data(self, job, current=True, *, detail=False):
-        result = dict(id=job.id, status=job.status, current=current, requested_by_user_id=job.requested_by_user_id,
-            fixed_dataset_id=job.fixed_dataset_id, feedback_dataset_id=job.feedback_dataset_id,
-            created_at=utc(job.created_at), completed_cases=len(job.records_json),
-            expected_cases=sum(len(job.inputs_json.get(role, {}).get("sample_ids", [])) for role in ("fixed", "feedback")),
-            error_type=job.error_type, runtime=job.runtime_json, budget=job.budget_json, summary=job.summary_json)
+        result = {"id": job.id, "status": job.status, "current": current, "requested_by_user_id": job.requested_by_user_id,
+            "fixed_dataset_id": job.fixed_dataset_id, "feedback_dataset_id": job.feedback_dataset_id,
+            "created_at": utc(job.created_at), "completed_cases": len(job.records_json),
+            "expected_cases": sum(len(job.inputs_json.get(role, {}).get("sample_ids", [])) for role in ("fixed", "feedback")),
+            "error_type": job.error_type, "runtime": job.runtime_json, "budget": job.budget_json, "summary": job.summary_json}
         if detail:
             reviews = self.latest_reviews(job)
             result["records"] = [dict(row, human_review=reviews.get(row["sample"]["id"])) for row in job.records_json]
@@ -130,7 +133,7 @@ class VerificationStore:
         job, _ = self.get_job(job_id, lock=True)
         if job.status not in {"queued", "running"}: raise ReviewConflict("只有活动评测任务可以取消。")
         job.status, job.active_slot, job.lease_token, job.lease_expires_at = "cancelled", None, None, None
-        job.finished_at = datetime.now(timezone.utc)
+        job.finished_at = datetime.now(UTC)
         self.reviews.audit("quality.evaluation_cancelled", job.id)
         return job
 
@@ -173,15 +176,15 @@ class VerificationStore:
         return row
 
     def improvement_data(self, row):
-        return dict(id=row.id, case_id=row.case_id, regression_case_id=row.regression_case_id, revision=row.revision, status=row.status,
-            owner_user_id=row.owner_user_id, description=row.description, change_ref=row.change_ref,
-            policy=row.policy_json, verification=row.verification_json, updated_at=utc(row.updated_at))
+        return {"id": row.id, "case_id": row.case_id, "regression_case_id": row.regression_case_id, "revision": row.revision, "status": row.status,
+            "owner_user_id": row.owner_user_id, "description": row.description, "change_ref": row.change_ref,
+            "policy": row.policy_json, "verification": row.verification_json, "updated_at": utc(row.updated_at)}
 
     def event(self, row, note):
         self.session.add(ImprovementEvent(tenant_id=row.tenant_id, improvement_id=row.id,
             revision=row.revision, actor_user_id=self.principal.user_id,
-            payload_json=dict(status=row.status, description=row.description, change_ref=row.change_ref, regression_case_id=str(row.regression_case_id),
-                owner_user_id=str(row.owner_user_id), policy=row.policy_json, verification=row.verification_json, note=note)))
+            payload_json={"status": row.status, "description": row.description, "change_ref": row.change_ref, "regression_case_id": str(row.regression_case_id),
+                "owner_user_id": str(row.owner_user_id), "policy": row.policy_json, "verification": row.verification_json, "note": note}))
         self.reviews.audit("quality.improvement_updated", row.id)
 
     def save_improvement(self, payload, row=None):
@@ -206,8 +209,8 @@ class VerificationStore:
             row.revision += 1
         row.description, row.change_ref, row.owner_user_id = payload.description, payload.change_ref, owner_id
         row.regression_case_id = regression_id
-        row.policy_json = dict(max_latency_ratio=payload.max_latency_ratio, max_token_ratio=payload.max_token_ratio)
-        row.status, row.verification_json, row.updated_at = "open", None, datetime.now(timezone.utc)
+        row.policy_json = {"max_latency_ratio": payload.max_latency_ratio, "max_token_ratio": payload.max_token_ratio}
+        row.status, row.verification_json, row.updated_at = "open", None, datetime.now(UTC)
         self.session.flush(); self.event(row, "保存改进记录并等待验证")
         return row
 
@@ -219,7 +222,7 @@ class VerificationStore:
         if baseline.status != "succeeded" or candidate.status != "succeeded": raise ReviewConflict("两个任务都须完整执行成功。")
         if baseline.inputs_json != candidate.inputs_json or baseline.runtime_json.get("values", {}).get("scorer") != candidate.runtime_json.get("values", {}).get("scorer"):
             raise ReviewConflict("样本、语料、范围或评分口径不同，不能比较。")
-        policy = policy or dict(max_latency_ratio=1.5, max_token_ratio=1.3)
+        policy = policy or {"max_latency_ratio": 1.5, "max_token_ratio": 1.3}
         failures, partitions = [], {}
         if (any(row.get("sample", {}).get("input_kind") == "manufacturing" for row in candidate.records_json)
                 and baseline.runtime_json.get("fingerprint") == candidate.runtime_json.get("fingerprint")):
@@ -234,9 +237,9 @@ class VerificationStore:
             regressions = [key for key in ids if before[key]["proxy_pass"] and not after[key]["proxy_pass"]]
             if regressions: failures.append(role + "_regression")
             if role == "feedback" and any(not after[key]["proxy_pass"] for key in ids): failures.append("feedback_not_fixed")
-            partitions[role] = dict(total=len(ids), baseline_passed=sum(before[key]["proxy_pass"] for key in ids),
-                candidate_passed=sum(after[key]["proxy_pass"] for key in ids), regressed_ids=regressions,
-                improved_ids=[key for key in ids if not before[key]["proxy_pass"] and after[key]["proxy_pass"]])
+            partitions[role] = {"total": len(ids), "baseline_passed": sum(before[key]["proxy_pass"] for key in ids),
+                "candidate_passed": sum(after[key]["proxy_pass"] for key in ids), "regressed_ids": regressions,
+                "improved_ids": [key for key in ids if not before[key]["proxy_pass"] and after[key]["proxy_pass"]]}
         reviews = self.latest_reviews(candidate)
         unreviewed = [key for key in expected if reviews.get(key, {}).get("verdict") != "passed"
                       or reviews[key]["response_binding"] != after[key]["response_binding"]]
@@ -254,19 +257,20 @@ class VerificationStore:
         cost_unknown = any(row["usage"]["unpriced_calls"] for row in (b, c))
         usage_unknown = tokens_unknown or cost_unknown
         if usage_unknown and not acknowledge_unknown: failures.append("unknown_usage_requires_acknowledgement")
-        if not tokens_unknown:
-            if c["usage"]["reported_total_tokens"] > b["usage"]["reported_total_tokens"] * policy["max_token_ratio"]: failures.append("token_growth")
+        if (not tokens_unknown
+                and c["usage"]["reported_total_tokens"] > b["usage"]["reported_total_tokens"] * policy["max_token_ratio"]):
+            failures.append("token_growth")
         if not cost_unknown:
             for currency, cost in c["usage"]["estimated_cost_by_currency"].items():
                 old = Decimal(b["usage"]["estimated_cost_by_currency"].get(currency, "0"))
                 if Decimal(cost) > old * Decimal(str(policy["max_token_ratio"])): failures.append("estimated_cost_growth:" + currency)
-        bindings = dict(baseline_id=str(baseline.id), candidate_id=str(candidate.id), input_fingerprint=baseline.inputs_json["fingerprint"],
-            target_case_id=str(target_case_id) if target_case_id else None,
-            baseline_result=digest(baseline.records_json), candidate_result=digest(candidate.records_json),
-            reviews=reviews, runtime=candidate.runtime_json, policy=policy, acknowledge_unknown=acknowledge_unknown)
-        return dict(passed=not failures, failures=failures, partitions=partitions, unreviewed_ids=unreviewed,
-            baseline_summary=b, candidate_summary=c, usage_unknown=bool(usage_unknown), binding=digest(bindings),
-            limitation="自动事实/引用代理与人工复核；单次样本运行不代表生产泛化或容量。")
+        bindings = {"baseline_id": str(baseline.id), "candidate_id": str(candidate.id), "input_fingerprint": baseline.inputs_json["fingerprint"],
+            "target_case_id": str(target_case_id) if target_case_id else None,
+            "baseline_result": digest(baseline.records_json), "candidate_result": digest(candidate.records_json),
+            "reviews": reviews, "runtime": candidate.runtime_json, "policy": policy, "acknowledge_unknown": acknowledge_unknown}
+        return {"passed": not failures, "failures": failures, "partitions": partitions, "unreviewed_ids": unreviewed,
+            "baseline_summary": b, "candidate_summary": c, "usage_unknown": bool(usage_unknown), "binding": digest(bindings),
+            "limitation": "自动事实/引用代理与人工复核；单次样本运行不代表生产泛化或容量。"}
 
     def verify(self, row, payload):
         if row.status == "closed": raise ReviewConflict("关闭的问题须先更新改进记录重新开启。")
@@ -275,9 +279,9 @@ class VerificationStore:
             target_case_id=row.regression_case_id, policy=row.policy_json, acknowledge_unknown=payload.acknowledge_unknown_usage)
         if not comparison["passed"]: raise ReviewConflict("发布检查未通过：" + ", ".join(comparison["failures"]))
         row.revision += 1; row.status = "verified"
-        row.verification_json = dict(baseline_job_id=str(payload.baseline_job_id), candidate_job_id=str(payload.candidate_job_id),
-            binding=comparison["binding"], acknowledge_unknown_usage=payload.acknowledge_unknown_usage, note=payload.note)
-        row.updated_at = datetime.now(timezone.utc); self.event(row, payload.note)
+        row.verification_json = {"baseline_job_id": str(payload.baseline_job_id), "candidate_job_id": str(payload.candidate_job_id),
+            "binding": comparison["binding"], "acknowledge_unknown_usage": payload.acknowledge_unknown_usage, "note": payload.note}
+        row.updated_at = datetime.now(UTC); self.event(row, payload.note)
         return row
 
     def close(self, row, payload):
@@ -288,6 +292,6 @@ class VerificationStore:
             target_case_id=row.regression_case_id, policy=row.policy_json, acknowledge_unknown=verification["acknowledge_unknown_usage"])
         if not comparison["passed"] or comparison["binding"] != verification["binding"]:
             raise ReviewConflict("验证依据已变化，请重新执行发布检查。")
-        row.revision += 1; row.status = "closed"; row.updated_at = datetime.now(timezone.utc)
+        row.revision += 1; row.status = "closed"; row.updated_at = datetime.now(UTC)
         self.event(row, payload.note)
         return row

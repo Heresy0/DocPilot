@@ -1,7 +1,6 @@
 # 索引 Worker 的单任务执行单元。外层轮询脚本调用 run_once，协调队列登记、文件替换与索引写入。
 import logging
-from ..documents.pdf_splitter import PdfTextExtractionError
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from time import perf_counter
 from uuid import UUID
 
@@ -9,27 +8,27 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import Settings
-from ..model_usage import usage_context
 from ..db.models import (
     DocumentIndexingJob,
     KnowledgeDocument,
-)
-from .document_indexing_job_service import (
-    DocumentIndexingJobService,
 )
 from ..documents.managed_document_files import (
     CandidateFileSwap,
     ManagedDocumentFileService,
 )
-from ..monitoring.observability import event_message
-from ..monitoring.metrics import record_indexing_job
 from ..documents.orphan_file_cleanup import cleanup_orphan_files
+from ..documents.pdf_splitter import PdfTextExtractionError
+from ..model_usage import usage_context
+from ..monitoring.metrics import record_indexing_job
+from ..monitoring.observability import event_message
+from ..security.retrieval_scope import RetrievalScope
+from ..worker_routes import worker_scope_filter
+from .document_indexing_job_service import (
+    DocumentIndexingJobService,
+)
 from .document_indexing_service import (
     DocumentIndexingService,
 )
-from ..security.retrieval_scope import RetrievalScope
-from ..worker_routes import worker_scope_filter
-
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +143,7 @@ class DocumentIndexingWorker:
                     manufacturing_review_required=job.manufacturing_review_required,
                 )
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - 队列消费边界统一处理任务故障。
             self._handle_failure(
                 job=job,
                 scope=scope,
@@ -244,7 +243,7 @@ class DocumentIndexingWorker:
         if not 1 <= limit <= 1000:
             raise ValueError("limit 必须介于 1 和 1000 之间")
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         cutoff = now - timedelta(
             hours=(
                 self._settings

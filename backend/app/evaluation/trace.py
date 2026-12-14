@@ -3,9 +3,11 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
-from pathlib import PurePosixPath
 from math import isfinite
+from pathlib import PurePosixPath
+
 from prometheus_client import Counter
+
 from ..quality import capture as observation
 
 RAG_ROUTES = Counter("enterprise_rag_routes", "RAG strategy selections by phase", ["phase", "strategy"])
@@ -24,10 +26,10 @@ class EvaluationTrace:
     query: str = ""
 
     def to_dict(self):
-        return deepcopy(dict(query=self.query, scope=self.scope, stages=self.stages))
+        return deepcopy({"query": self.query, "scope": self.scope, "stages": self.stages})
 
 
-_current = ContextVar("evaluation_trace", default=None)
+_current: ContextVar["EvaluationTrace | None"] = ContextVar("evaluation_trace", default=None)
 
 
 # 给一次评测执行开启阶段轨迹，调用方在结束后读取轨迹评分或保存，用于离线复盘。
@@ -58,8 +60,8 @@ def record_scope(query, scope):
     trace = _current.get()
     if trace is not None:
         trace.query = query
-        trace.scope = dict(tenant_id=str(scope.tenant_id),
-                           knowledge_base_ids=sorted(map(str, scope.knowledge_base_ids)))
+        trace.scope = {"tenant_id": str(scope.tenant_id),
+                           "knowledge_base_ids": sorted(map(str, scope.knowledge_base_ids))}
 
 
 def _in_scope(trace, metadata):
@@ -79,25 +81,25 @@ def record_documents(stage, documents):
         metadata = document.metadata
         # 即使检索器返回错误范围的数据，诊断文件也要遵守原有授权边界。
         if not _in_scope(trace, metadata):
-            rows.append(dict(rank=rank, scope_violation=True, content="", document_name=""))
+            rows.append({"rank": rank, "scope_violation": True, "content": "", "document_name": ""})
             continue
         name = metadata.get("document_name") or PurePosixPath(str(metadata.get("source", "")).replace("\\", "/")).name
-        rows.append(dict(rank=rank, document_name=str(name), content=document.page_content,
-                         chunk_id=str(getattr(document, "id", None) or metadata.get("chunk_id") or ""),
-                         document_id=str(metadata.get("document_id") or ""),
-                         tenant_id=str(metadata.get("tenant_id")),
-                         knowledge_base_id=str(metadata.get("knowledge_base_id")),
-                         rerank_status=metadata.get("rerank_status"),
-                         policy=metadata.get("policy"),
-                         policy_selection=metadata.get("policy_selection"),
-                         matched_incident_ids=metadata.get('matched_incident_ids', []),
-                         evidence_role=metadata.get("evidence_role"),
-                         quality=metadata.get("quality"),
-                         vector_generation=metadata.get("vector_generation"),
-                         cleaning_version=metadata.get("cleaning_version"),
-                         chunk_type=metadata.get("chunk_type"),
-                         parser=metadata.get("parser"),
-                         section_path=metadata.get("section_path")))
+        rows.append({"rank": rank, "document_name": str(name), "content": document.page_content,
+                         "chunk_id": str(getattr(document, "id", None) or metadata.get("chunk_id") or ""),
+                         "document_id": str(metadata.get("document_id") or ""),
+                         "tenant_id": str(metadata.get("tenant_id")),
+                         "knowledge_base_id": str(metadata.get("knowledge_base_id")),
+                         "rerank_status": metadata.get("rerank_status"),
+                         "policy": metadata.get("policy"),
+                         "policy_selection": metadata.get("policy_selection"),
+                         "matched_incident_ids": metadata.get('matched_incident_ids', []),
+                         "evidence_role": metadata.get("evidence_role"),
+                         "quality": metadata.get("quality"),
+                         "vector_generation": metadata.get("vector_generation"),
+                         "cleaning_version": metadata.get("cleaning_version"),
+                         "chunk_type": metadata.get("chunk_type"),
+                         "parser": metadata.get("parser"),
+                         "section_path": metadata.get("section_path")})
         if metadata.get('parent_id'):
             rows[-1]['parent_id'] = metadata['parent_id']
         for key in ("rrf_rank", "rrf_score", "rerank_score", "model_rank", "final_rank"):
@@ -116,21 +118,21 @@ def record_context(context, *, stage="context"):
     rows = []
     for item in context.items:
         if str(item.knowledge_base_id) not in trace.scope.get("knowledge_base_ids", []):
-            rows.append(dict(scope_violation=True, content="", document_name=""))
+            rows.append({"scope_violation": True, "content": "", "document_name": ""})
         else:
-            rows.append(dict(document_name=item.document_name, content=item.content,
-                             chunk_id=item.chunk_id, citation_id=item.citation_id,
-                             policy=item.policy,
-                             evidence_role=item.evidence_role,
-                             quality=item.quality,
-                             parser=item.parser,
-                             cleaning_version=item.cleaning_version,
-                             matched_incident_ids=list(item.matched_incident_ids),
-                             knowledge_base_id=str(item.knowledge_base_id)))
+            rows.append({"document_name": item.document_name, "content": item.content,
+                             "chunk_id": item.chunk_id, "citation_id": item.citation_id,
+                             "policy": item.policy,
+                             "evidence_role": item.evidence_role,
+                             "quality": item.quality,
+                             "parser": item.parser,
+                             "cleaning_version": item.cleaning_version,
+                             "matched_incident_ids": list(item.matched_incident_ids),
+                             "knowledge_base_id": str(item.knowledge_base_id)})
             if item.parent_id:
                 rows[-1]['parent_id'] = item.parent_id
     trace.stages[stage] = rows
-    trace.stages[stage + "_status"] = [dict(incomplete_reason=context.incomplete_reason)]
+    trace.stages[stage + "_status"] = [{"incomplete_reason": context.incomplete_reason}]
 
 
 def record_calculations(records):
@@ -149,7 +151,7 @@ def record_answer_decision(*, stage, answerable, reason=None, temporal=None):
     """Structured outcome only; never collect hidden model reasoning."""
     if stage in {'pre_generation', 'generation_error', 'validation', 'final'} and type(answerable) is bool:
         RAG_TERMINAL_RESULTS.labels(stage, str(answerable).lower()).inc()
-    decision = dict(stage=stage, answerable=answerable, reason=reason, temporal=deepcopy(temporal))
+    decision = {"stage": stage, "answerable": answerable, "reason": reason, "temporal": deepcopy(temporal)}
     observation.observe_diagnostic('answer_decisions', decision)
     trace = _current.get()
     if trace is not None:
@@ -157,7 +159,7 @@ def record_answer_decision(*, stage, answerable, reason=None, temporal=None):
 
 
 def record_answer_completion(records):
-    observation.observe_diagnostic('answer_completion', dict(decisions=records))
+    observation.observe_diagnostic('answer_completion', {"decisions": records})
     trace = _current.get()
     if trace is not None:
         trace.stages['answer_completion'] = deepcopy(records)
@@ -165,9 +167,9 @@ def record_answer_completion(records):
 
 def record_answer_generation(response, claims, coverage, *, changed, validation_errors, stage="answer_generation"):
     """Opt-in visible first answer/coverage only, never hidden reasoning or public API fields."""
-    data = dict(response=response.model_dump(mode='json'), claims=deepcopy(claims),
-                coverage=deepcopy(coverage), completion_changed=changed,
-                validation_errors=list(validation_errors))
+    data = {"response": response.model_dump(mode='json'), "claims": deepcopy(claims),
+                "coverage": deepcopy(coverage), "completion_changed": changed,
+                "validation_errors": list(validation_errors)}
     observation.observe_diagnostic(stage, data)
     trace = _current.get()
     if trace is not None:
@@ -177,16 +179,16 @@ def record_answer_generation(response, claims, coverage, *, changed, validation_
 def record_conversation_resolution(question, resolved, history_count):
     trace = _current.get()
     if trace is not None:
-        trace.stages['conversation_resolution'] = [dict(
-            question=question, retrieval_question=resolved, history_count=history_count,
-        )]
+        trace.stages['conversation_resolution'] = [{
+            "question": question, "retrieval_question": resolved, "history_count": history_count,
+        }]
 
 
 def record_memory_event(outcome, item_count, conflict_count):
     """Counts only: never copy summary values, quotes or model reasoning to diagnostics."""
     trace = _current.get()
     if trace is not None:
-        trace.stages['conversation_memory'] = [dict(outcome=outcome, item_count=item_count, conflict_count=conflict_count)]
+        trace.stages['conversation_memory'] = [{"outcome": outcome, "item_count": item_count, "conflict_count": conflict_count}]
 
 
 def record_agent_event(event):

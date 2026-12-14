@@ -4,10 +4,10 @@ from time import perf_counter
 from fastapi import Request, Response
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
+    REGISTRY,
     Counter,
     Gauge,
     Histogram,
-    REGISTRY,
     generate_latest,
 )
 
@@ -15,7 +15,6 @@ from ..knowledge.answer.models import AnswerTimings
 from .indexing_observability_service import (
     IndexingHealthSnapshot,
 )
-
 
 DURATION_BUCKETS = (
     0.05,
@@ -107,6 +106,7 @@ VECTOR_STORE_UP = Gauge("enterprise_vector_store_up", "Milvus 集合是否可用
 
 def refresh_vector_metrics(session, store):
     from sqlalchemy import func, select
+
     from ..db.models import VectorSyncJob
     counts = dict(session.execute(select(VectorSyncJob.status, func.count()).group_by(VectorSyncJob.status)).all())
     for state in ("queued", "succeeded", "failed"):
@@ -114,7 +114,7 @@ def refresh_vector_metrics(session, store):
     try:
         store.verify()
         VECTOR_STORE_UP.set(1)
-    except Exception:
+    except Exception:  # noqa: BLE001 - 探针异常一律标为不可用。
         VECTOR_STORE_UP.set(0)
 
 

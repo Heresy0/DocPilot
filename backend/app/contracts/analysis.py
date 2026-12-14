@@ -1,10 +1,10 @@
 """Bounded, read-only contract analysis. Every tool inherits the same scope."""
 
+import re
 from collections import defaultdict
 from dataclasses import replace
 from decimal import Decimal
 from hashlib import sha256
-import re
 from time import monotonic
 from typing import TypedDict
 from uuid import UUID
@@ -17,15 +17,14 @@ from sqlalchemy import func, select
 from ..security.authorization import AuthorizationService
 from . import api
 from .amendments import amendments_for_comparison
+from .intent import infer_topics
 from .models import Contract, ContractVersion, select_version_chunks
-from .terms import read_reviews
 from .query_plan import ComparisonPlan, QueryPlanError, parse_comparison
-from .search import candidate_matches, _quote_body, is_nonoperative
+from .search import _quote_body, candidate_matches, is_nonoperative
 from .structured import category_of
 from .synthesis import QwenSynthesis, synthesize
-from .intent import infer_topics
+from .terms import read_reviews
 from .version_diff import VersionDiffError, compare_versions
-
 
 _NAMES = {"payment": "付款", "breach": "违约责任", "renewal": "续约", "termination": "解除"}
 _STATISTICS = re.compile(r"合计|总计|总金额|总额|统计|总共|一共|有多少份|累计|金额之和|金额汇总")
@@ -124,7 +123,7 @@ def totals(database, matching):
 
 
 def _topic_rows(row, topics):
-    return row["topics"] if "topics" in row else [row] if topics else []
+    return row.get("topics", [row] if topics else [])
 
 
 def _plan_fingerprint(payload):
@@ -158,8 +157,15 @@ class Research:
         self.terms = {}
         self.additional_reads = 0
         self.version_state = {}
-        self.lookup_topics = set()
+        self.lookup_topics: set[str] = set()
         self.result = None
+
+    @property
+    def comparison(self) -> dict:
+        """后续节点只读取已完成检索的结果。"""
+        if self.result is None:
+            raise RuntimeError("尚未完成合同检索。")
+        return self.result
 
     def record(self, tool, **summary):
         self.events.append({"tool": tool, "elapsed_ms": round((monotonic() - self.start) * 1000), **summary})
@@ -270,7 +276,7 @@ class Research:
 
     def read(self, _):
         parents = {}
-        for (record, version), row in zip(self.candidates, self.result["rows"], strict=True):
+        for (record, version), row in zip(self.candidates, self.comparison["rows"], strict=True):
             if not version or not self.query.topics:
                 continue
             raw = list(self.db.scalars(select_version_chunks(version)))
@@ -303,7 +309,7 @@ class Research:
         self.lookup_topics = set(self.query.topics)
         if _SUPPLEMENT.search(self.payload.question):
             self.lookup_topics.add("other")
-        for (record, version), row in zip(self.candidates, self.result["rows"], strict=True):
+        for (record, version), row in zip(self.candidates, self.comparison["rows"], strict=True):
             if not version:
                 continue
             links = [link for item in _topic_rows(row, self.query.topics) for link in item.get("amendments", [])]
@@ -349,13 +355,13 @@ class Research:
 
     def summarize(self, _):
         groups = defaultdict(list)
-        for row in self.result["rows"]:
+        for row in self.comparison["rows"]:
             for decision in row.get("reviewed_terms", []):
                 term = decision["clause"]
                 if term["topic"] == "payment" and term.get("period") is not None:
                     groups[(term["period_unit"], term.get("stage"))].append(
                         (term["period"], decision["citation"], row["contract_id"]))
-                    self.terms[decision["citation"]] = {"contract": self.result["rows"].index(row) + 1,
+                    self.terms[decision["citation"]] = {"contract": self.comparison["rows"].index(row) + 1,
                                                        "period": term["period"], "unit": term["period_unit"],
                                                        "stage": term.get("stage")}
                 if term["topic"] == "renewal" and term.get("renewal_mode"):
@@ -405,7 +411,7 @@ class Research:
         if current_links != {link["link_id"] for link in self.links}:
             raise HTTPException(409, "补充协议关联已变化，请重新分析。")
         count = self.db.scalar(select(func.count()).select_from(self.tools["matching"].order_by(None).subquery()))
-        if count != self.result["count"]:
+        if count != self.comparison["count"]:
             raise HTTPException(409, "分析期间匹配数量发生变化。")
         if self.stats is not None and self.stats != totals(self.db, self.tools["matching"]):
             raise HTTPException(409, "分析期间统计范围发生变化。")
@@ -423,9 +429,9 @@ class Research:
         if self.plan_key:
             extra["plan_key"] = self.plan_key
         trace = api._save_query_trace(self.db, self.identity, self.payload.question, self.query.topics, "analysis",
-                                      self.candidates, self.tools["findings"], self.result["count"],
+                                      self.candidates, self.tools["findings"], self.comparison["count"],
                                       self.payload.offset, elapsed, extra, scope=self.tools["scope"])
-        self.result.update(trace_id=trace, analysis={
+        self.comparison.update(trace_id=trace, analysis={
             "steps": self.events, "citations": self.evidence, "parents": self.parents, "summary": self.claims,
             "missing": self.gaps, "changes": self.changes, "amendments": self.links, "totals": self.stats,
             "model": self.model_status, "lines": self.lines, "comparisons": self.comparisons, "page_count": len(self.candidates),

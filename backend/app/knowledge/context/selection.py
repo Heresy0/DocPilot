@@ -91,9 +91,9 @@ def select_context_chunks(documents, *, question, max_per_source):
                 witness = max(indices, key=lambda index: (_support(documents[index], facet), -index))
                 if _support(documents[witness], facet) and witness not in witnesses:
                     witnesses.append(witness)
-                    reservations.append(dict(chunk_id=str(getattr(documents[witness], "id", None)
+                    reservations.append({"chunk_id": str(getattr(documents[witness], "id", None)
                                                          or documents[witness].metadata.get("chunk_id") or ""),
-                                             facet=facet))
+                                             "facet": facet})
         required = ([indices[0]] if max_per_source > 1 else []) + witnesses
         chosen = list(dict.fromkeys(required + indices))[:max_per_source]
         selected.update(chosen)

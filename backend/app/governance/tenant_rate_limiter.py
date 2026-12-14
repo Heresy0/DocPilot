@@ -4,7 +4,6 @@ from uuid import UUID, uuid4
 from redis import Redis
 from redis.exceptions import RedisError
 
-
 # 以 Redis 时间统一多个实例的计量窗口，清理、判额和记账在同一个脚本中原子执行。
 SLIDING_WINDOW_SCRIPT = """
 local window_ms = tonumber(ARGV[1])

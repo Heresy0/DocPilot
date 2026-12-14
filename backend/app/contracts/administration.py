@@ -7,12 +7,25 @@ from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import and_, func, or_, select
 
 from ..db.models import User
-from ..security.authorization import AuthorizationService, PERMISSION_LEVELS
-from .api import Database, Identity, _fulltext_source, _task_response, query_trace, trace_visible
+from ..security.authorization import PERMISSION_LEVELS, AuthorizationService
+from .api import (
+    Database,
+    Identity,
+    _fulltext_source,
+    _task_response,
+    query_trace,
+    trace_visible,
+)
 from .grants import router as grants
-from .models import (Contract, ContractAudit, ContractChunk, ContractQueryTrace, ContractStageRun,
-                     ContractTask, ContractVersion)
-
+from .models import (
+    Contract,
+    ContractAudit,
+    ContractChunk,
+    ContractQueryTrace,
+    ContractStageRun,
+    ContractTask,
+    ContractVersion,
+)
 
 router = APIRouter(prefix="/api")
 router.include_router(grants)
@@ -61,7 +74,10 @@ def tasks(database: Database, identity: Identity, library_id: UUID | None = None
     rows, page = _page(database, statement.order_by(ContractVersion.created_at.desc(), ContractTask.id), offset, limit)
     jobs = {}
     for task, version, record in rows:
-        item = {**_task_response(task), **_document(record, version), "created_at": version.created_at,
+        task_data = _task_response(task)
+        if task_data is None:
+            raise RuntimeError("任务查询缺少对应任务。")
+        item = {**task_data, **_document(record, version), "created_at": version.created_at,
                 "retryable": task.status == "failed" and record.knowledge_base_id in editable, "runs": []}
         jobs[task.id] = item
         page["items"].append(item)

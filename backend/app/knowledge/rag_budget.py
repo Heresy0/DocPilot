@@ -3,11 +3,11 @@
 The original retrieval/generation remain separately accounted. Unknown provider
 usage consumes the conservative reservation; this is not a billing estimate.
 """
+import re
+import unicodedata
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-import re
-import unicodedata
 from time import monotonic
 
 from ..model_usage import current_usage_context
@@ -17,7 +17,7 @@ class RagBudgetExceeded(RuntimeError):
     pass
 
 
-_current = ContextVar("optional_rag_budget", default=None)
+_current: ContextVar["RagBudget | None"] = ContextVar("optional_rag_budget", default=None)
 
 
 def query_key(query):
@@ -132,14 +132,21 @@ class RagBudget:
             self.seconds += max(0, monotonic() - started)
 
     def snapshot(self):
-        return dict(calls=self.calls, charged_tokens=self.charged_tokens,
-                    optional_seconds=round(self.seconds, 3), searches=self.searches, reads=self.reads,
-                    feedback_attempts=self.feedback_attempts, regenerations=self.regenerations,
-                    limited_by=self.limited_by)
+        return {"calls": self.calls, "charged_tokens": self.charged_tokens,
+                    "optional_seconds": round(self.seconds, 3), "searches": self.searches, "reads": self.reads,
+                    "feedback_attempts": self.feedback_attempts, "regenerations": self.regenerations,
+                    "limited_by": self.limited_by}
 
 
-def current_rag_budget():
+def current_rag_budget() -> RagBudget | None:
     return _current.get()
+
+
+def require_rag_budget() -> RagBudget:
+    budget = current_rag_budget()
+    if budget is None:
+        raise RuntimeError("重新生成回答需要当前请求的预算。")
+    return budget
 
 
 @contextmanager

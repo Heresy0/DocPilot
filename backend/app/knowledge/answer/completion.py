@@ -5,9 +5,12 @@ untouched, and normal citation/numeric validation still runs afterwards.
 """
 import re
 
+from ..retrieval.evidence_expansion import (
+    asks_incident_cause,
+    incident_cause_quote,
+    incident_identifiers,
+)
 from .models import AnswerClaim
-from ..retrieval.evidence_expansion import asks_incident_cause, incident_identifiers, incident_cause_quote
-
 
 _STAGES = {
     'vector': ('向量候选', '向量检索'),
@@ -22,6 +25,14 @@ _STAGE_MENTIONS = re.compile('|'.join(sorted(
 
 def _normalize(text):
     return re.sub(r'\s+', '', text)
+
+
+def _row_capacity(row: str) -> str:
+    # _stage_tables 只保留第二列含明确容量的行。
+    match = _CAPACITY.search(row.split("|")[1])
+    if match is None:
+        raise ValueError("阶段表缺少容量。")
+    return match.group(1)
 
 
 def _budget_coverage(draft, citation, rows):
@@ -49,7 +60,7 @@ def _budget_coverage(draft, citation, rows):
             values = set(_CAPACITY.findall(region))
             if len(values) == 1:
                 observed[stage].update(int(value) for value in values)
-    expected = {key: int(_CAPACITY.search(row.split('|')[1]).group(1)) for key, row in rows.items()}
+    expected = {key: int(_row_capacity(row)) for key, row in rows.items()}
     if any(values - {expected[key]} for key, values in observed.items()):
         return 'conflict'
     shared = '共享' in rows['fusion'] and not re.search(r'不共享|并非共享|不是共享', rows['fusion'])
@@ -159,18 +170,18 @@ def complete_cited_stage_budgets(question, draft, context):
                  for citation in claim.citations}
     cited = [table for table in tables if table[0].citation_id in citations]
     if not cited:
-        return dict(kind='stage_budgets', status='skipped_no_cited_complete_table')
+        return {'kind': 'stage_budgets', 'status': 'skipped_no_cited_complete_table'}
     signatures = {tuple(_normalize(rows[key]) for key in _STAGES) for _, _, rows in tables}
     if len(signatures) != 1:
-        return dict(kind='stage_budgets', status='skipped_conflicting_tables')
+        return {'kind': 'stage_budgets', 'status': 'skipped_conflicting_tables'}
     item, header, rows = cited[0]
     coverage = _budget_coverage(draft, item.citation_id, rows)
     if coverage == 'conflict':
         draft.answerable, draft.claims = False, []
         draft.refusal_reason = '生成的阶段预算或跨库口径与已引用表格存在明确矛盾。'
-        return dict(kind='stage_budgets', status='refused_conflicting_value')
+        return {'kind': 'stage_budgets', 'status': 'refused_conflicting_value'}
     if coverage == 'complete':
-        return dict(kind='stage_budgets', status='already_present_verified_stages')
+        return {'kind': 'stage_budgets', 'status': 'already_present_verified_stages'}
     for claim in draft.claims:
         if claim.calculation is not None or item.citation_id not in claim.citations:
             continue
@@ -179,19 +190,19 @@ def complete_cited_stage_budgets(question, draft, context):
                          if any(label in sentence for label in labels)]
             values = _CAPACITY.findall(sentence)
             if len(mentioned) == 1 and len(values) == 1:
-                expected = _CAPACITY.search(rows[mentioned[0]].split('|')[1]).group(1)
+                expected = _row_capacity(rows[mentioned[0]])
                 if int(values[0]) != int(expected):
                     draft.answerable, draft.claims = False, []
                     draft.refusal_reason = '生成的阶段预算与已引用表格对应阶段存在明确矛盾。'
-                    return dict(kind='stage_budgets', status='refused_conflicting_value')
+                    return {'kind': 'stage_budgets', 'status': 'refused_conflicting_value'}
     quote = header + '\n' + '\n'.join(rows[key] for key in _STAGES)
     text = '\n'.join(claim.text for claim in draft.claims
                      if claim.calculation is None and item.citation_id in claim.citations)
     if all(_normalize(row) in _normalize(text) for row in rows.values()):
-        return dict(kind='stage_budgets', status='already_present')
+        return {'kind': 'stage_budgets', 'status': 'already_present'}
     draft.claims.append(AnswerClaim(text='原文检索阶段配置：\n' + quote,
                                     citations=[item.citation_id]))
-    return dict(kind='stage_budgets', status='appended', citation_id=item.citation_id)
+    return {'kind': 'stage_budgets', 'status': 'appended', 'citation_id': item.citation_id}
 
 
 def incident_cause_items(question, context):
@@ -208,9 +219,9 @@ def complete_cited_incident_cause(question, draft, context):
         return None
     roots = incident_cause_items(question, context)
     if not roots:
-        return dict(kind='incident_cause', status='skipped_no_linked_cause')
+        return {'kind': 'incident_cause', 'status': 'skipped_no_linked_cause'}
     if len({_normalize(quote) for _, quote in roots}) != 1:
-        return dict(kind='incident_cause', status='skipped_ambiguous_causes')
+        return {'kind': 'incident_cause', 'status': 'skipped_ambiguous_causes'}
     cited_ids = {citation for claim in draft.claims if claim.calculation is None
                  for citation in claim.citations}
     cited_documents = {item.document_id for item in context.items
@@ -218,19 +229,19 @@ def complete_cited_incident_cause(question, draft, context):
     root = next(((item, quote) for item, quote in roots
                  if item.document_id and item.document_id in cited_documents), None)
     if root is None:
-        return dict(kind='incident_cause', status='skipped_uncited_incident_document')
+        return {'kind': 'incident_cause', 'status': 'skipped_uncited_incident_document'}
     item, quote = root
     quote = _cause_only_quote(question, quote)
     if _cause_is_covered(quote, draft, item.citation_id):
-        return dict(kind='incident_cause', status='already_present_verified_mechanism')
+        return {'kind': 'incident_cause', 'status': 'already_present_verified_mechanism'}
     if any(item.citation_id in claim.citations and claim.calculation is None
            and _normalize(claim.text) in {_normalize(quote), _normalize('事件复盘原文的根因说明：' + quote)}
            for claim in draft.claims):
-        return dict(kind='incident_cause', status='already_present')
+        return {'kind': 'incident_cause', 'status': 'already_present'}
     # 说明段落的来源，并引用包含该原文的实际分块。
     draft.claims.append(AnswerClaim(text='事件复盘原文的根因说明：' + quote,
                                     citations=[item.citation_id]))
-    return dict(kind='incident_cause', status='appended', citation_id=item.citation_id)
+    return {'kind': 'incident_cause', 'status': 'appended', 'citation_id': item.citation_id}
 
 
 def complete_answer(question, draft, context):
@@ -248,7 +259,7 @@ def complete_explicit_cause(question, draft, context):
     if not draft.answerable or not re.search(r'为什么|为何|原因|根因', question):
         return None
     pattern = r'(?<![A-Za-z0-9_-])[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+(?![A-Za-z0-9_-])'
-    identifiers = set(re.findall(pattern, question, re.I))
+    identifiers = set(re.findall(pattern, question, re.IGNORECASE))
     if len(identifiers) != 1:
         return None
     identifier = next(iter(identifiers)).casefold()
@@ -256,11 +267,11 @@ def complete_explicit_cause(question, draft, context):
     roots = []
     for item in context.items:
         for paragraph in item.content.splitlines():
-            ids = {value.casefold() for value in re.findall(pattern, paragraph, re.I)}
+            ids = {value.casefold() for value in re.findall(pattern, paragraph, re.IGNORECASE)}
             if identifier not in ids or re.search(r'可能|假设|待核实|未确认|尚未确认|参见|详见', paragraph):
                 continue
             for match in re.finditer(r'(?:根因|原因)(?:是|为|[:：])([^。；\n]{2,180})', paragraph):
-                preceding_ids = {value.casefold() for value in re.findall(pattern, paragraph[:match.start()], re.I)}
+                preceding_ids = {value.casefold() for value in re.findall(pattern, paragraph[:match.start()], re.IGNORECASE)}
                 if preceding_ids != {identifier}:
                     continue
                 prefix = paragraph[max(0, match.start() - 8):match.start()]
@@ -270,14 +281,14 @@ def complete_explicit_cause(question, draft, context):
     if not roots:
         return None
     if len({_normalize(quote) for _, quote in roots}) != 1:
-        return dict(kind='explicit_cause', status='skipped_ambiguous_causes')
+        return {'kind': 'explicit_cause', 'status': 'skipped_ambiguous_causes'}
     eligible = [(item, quote) for item, quote in roots if item.citation_id in cited]
     if not eligible:
-        return dict(kind='explicit_cause', status='skipped_uncited_cause')
+        return {'kind': 'explicit_cause', 'status': 'skipped_uncited_cause'}
     item, quote = eligible[0]
     mechanism = re.sub(r'^(?:根因|原因)(?:是|为|[:：])', '', quote)
     if any(item.citation_id in claim.citations and _normalize(mechanism) in _normalize(claim.text)
            for claim in draft.claims if claim.calculation is None):
-        return dict(kind='explicit_cause', status='already_present')
+        return {'kind': 'explicit_cause', 'status': 'already_present'}
     draft.claims.append(AnswerClaim(text='资料原文原因说明：' + quote, citations=[item.citation_id]))
-    return dict(kind='explicit_cause', status='appended', citation_id=item.citation_id)
+    return {'kind': 'explicit_cause', 'status': 'appended', 'citation_id': item.citation_id}

@@ -1,10 +1,9 @@
 """Versioned additional checks; never rewrite questions, archived gold or r10 scores."""
-from copy import deepcopy
 import hashlib
 import json
+from copy import deepcopy
 
 from .semantics import validate_assertions
-
 
 EVALUATOR_VERSION = "2026-10-21-quality-v1"
 

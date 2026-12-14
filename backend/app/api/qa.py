@@ -14,34 +14,8 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 
-from ..knowledge.answer_service import AnswerService
-from ..knowledge.conversation.store import ConversationBusy, ConversationNotFound, invalidate_owned_context
 from ..audit_service import AuditService
-from ..model_usage import usage_context
-from ..quality.capture import capture_snapshot, QA_SNAPSHOTS
-from ..quality.service import save_run
 from ..db.dependencies import get_database_session
-from ..schemas import (
-    KnowledgeQuestionRequest,
-    KnowledgeQuestionResponse,
-)
-from ..monitoring.observability import event_message
-from ..monitoring.metrics import record_qa_request
-from ..security.authorization import (
-    AuthorizationDenied,
-    AuthorizationService,
-)
-from ..security.dependencies import (
-    get_current_principal,
-)
-from ..security.principal import Principal
-
-from ..governance.tenant_rate_limiter import (
-    RateLimitDecision,
-    RateLimiterUnavailable,
-    TenantRateLimiter,
-    TenantRateLimitExceeded,
-)
 from ..governance.tenant_concurrency_limiter import (
     ConcurrencyDecision,
     ConcurrencyLease,
@@ -50,8 +24,36 @@ from ..governance.tenant_concurrency_limiter import (
     TenantConcurrencyLimiter,
     maintain_concurrency_lease,
 )
+from ..governance.tenant_rate_limiter import (
+    RateLimitDecision,
+    RateLimiterUnavailable,
+    TenantRateLimiter,
+    TenantRateLimitExceeded,
+)
+from ..knowledge.answer_service import AnswerService
+from ..knowledge.conversation.store import (
+    ConversationBusy,
+    ConversationNotFound,
+    invalidate_owned_context,
+)
+from ..model_usage import usage_context
+from ..monitoring.metrics import record_qa_request
+from ..monitoring.observability import event_message
+from ..quality.capture import QA_SNAPSHOTS, capture_snapshot
+from ..quality.service import save_run
+from ..schemas import (
+    KnowledgeQuestionRequest,
+    KnowledgeQuestionResponse,
+)
+from ..security.authorization import (
+    AuthorizationDenied,
+    AuthorizationService,
+)
+from ..security.dependencies import (
+    get_current_principal,
+)
+from ..security.principal import Principal
 from .shared_manufacturing_library import refresh_shared_library
-
 
 logger = logging.getLogger(__name__)
 
@@ -69,8 +71,11 @@ def get_answer_service(
     return request.app.state.answer_service
 
 
+_DATABASE_SESSION_DEPENDENCY = Depends(get_database_session)
+
+
 def get_audit_service(
-    session: Session = Depends(get_database_session),
+    session: Session = _DATABASE_SESSION_DEPENDENCY,
 ) -> AuditService:
     return AuditService(session)
 
@@ -117,6 +122,13 @@ def concurrency_headers(
     }
 
 
+_TENANT_CONCURRENCY_LIMITER_DEPENDENCY = Depends(get_tenant_concurrency_limiter)
+_TENANT_RATE_LIMITER_DEPENDENCY = Depends(get_tenant_rate_limiter)
+_AUDIT_SERVICE_DEPENDENCY = Depends(get_audit_service)
+_ANSWER_SERVICE_DEPENDENCY = Depends(get_answer_service)
+_CURRENT_PRINCIPAL_DEPENDENCY = Depends(get_current_principal)
+
+
 @router.post(
     "",
     response_model=KnowledgeQuestionResponse,
@@ -126,24 +138,12 @@ def answer_question(
     payload: KnowledgeQuestionRequest,
     request: Request,
     response: Response,
-    principal: Principal = Depends(
-        get_current_principal
-    ),
-    session: Session = Depends(
-        get_database_session
-    ),
-    answer_service: AnswerService = Depends(
-        get_answer_service
-    ),
-    audit_service: AuditService = Depends(
-        get_audit_service
-    ),
-    rate_limiter: TenantRateLimiter = Depends(
-        get_tenant_rate_limiter
-    ),
-    concurrency_limiter: TenantConcurrencyLimiter = Depends(
-        get_tenant_concurrency_limiter
-    ),
+    principal: Principal = _CURRENT_PRINCIPAL_DEPENDENCY,
+    session: Session = _DATABASE_SESSION_DEPENDENCY,
+    answer_service: AnswerService = _ANSWER_SERVICE_DEPENDENCY,
+    audit_service: AuditService = _AUDIT_SERVICE_DEPENDENCY,
+    rate_limiter: TenantRateLimiter = _TENANT_RATE_LIMITER_DEPENDENCY,
+    concurrency_limiter: TenantConcurrencyLimiter = _TENANT_CONCURRENCY_LIMITER_DEPENDENCY,
 ) -> KnowledgeQuestionResponse:
     """在授权知识库范围内执行问答。"""
     request_id = uuid4().hex
@@ -273,7 +273,7 @@ def answer_question(
                         capture=observation, settings=request.app.state.settings, conversation_id=payload.conversation_id,
                         model_usage=usage.events)
                     run_fields.update(run_id=run.id, snapshot_status=run.snapshot_status)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - 快照失败不影响已完成的问答。
                     logger.warning(event_message("qa.snapshot_failed", **common_fields, error_type=type(exc).__name__))
                     run_fields.update(snapshot_status="unavailable")
             commit_audit(outcome="success", details={
@@ -285,25 +285,34 @@ def answer_question(
                 QA_SNAPSHOTS.labels(run_fields["snapshot_status"]).inc()
 
         conversation_fields = {}
-        with maintain_concurrency_lease(concurrency_limiter, concurrency_lease,
-                                       lease_seconds=request.app.state.settings.qa_concurrency_lease_seconds) as check_lease:
-            with usage_context(scope=scope, session=session, settings=request.app.state.settings,
-                               request_id=request_id, actor_user_id=principal.user_id,
-                               actor_external_subject=principal.external_subject,
-                               conversation_id=payload.conversation_id) as usage, capture_snapshot(
-                                   scope, payload.question, enabled=getattr(request.app.state.settings, "qa_snapshots_enabled", False)) as observation:
-                if payload.conversation_id is not None:
-                    result, context_ms = request.app.state.conversation_answer_service.answer(
-                        payload.question, conversation_id=payload.conversation_id,
-                        principal=principal, scope=scope, session=session, commit_success=record_answer_success,
-                    )
-                    conversation_fields = {
-                        "conversation_id": payload.conversation_id,
-                        "conversation_context_ms": context_ms,
-                    }
-                else:
-                    result = answer_service.answer(payload.question, scope=scope, session=session)
-                    record_answer_success(result)
+        with (
+            maintain_concurrency_lease(
+                concurrency_limiter, concurrency_lease,
+                lease_seconds=request.app.state.settings.qa_concurrency_lease_seconds,
+            ) as check_lease,
+            usage_context(
+                scope=scope, session=session, settings=request.app.state.settings,
+                request_id=request_id, actor_user_id=principal.user_id,
+                actor_external_subject=principal.external_subject,
+                conversation_id=payload.conversation_id,
+            ) as usage,
+            capture_snapshot(
+                scope, payload.question,
+                enabled=getattr(request.app.state.settings, "qa_snapshots_enabled", False),
+            ) as observation,
+        ):
+            if payload.conversation_id is not None:
+                result, context_ms = request.app.state.conversation_answer_service.answer(
+                    payload.question, conversation_id=payload.conversation_id,
+                    principal=principal, scope=scope, session=session, commit_success=record_answer_success,
+                )
+                conversation_fields = {
+                    "conversation_id": payload.conversation_id,
+                    "conversation_context_ms": context_ms,
+                }
+            else:
+                result = answer_service.answer(payload.question, scope=scope, session=session)
+                record_answer_success(result)
 
         timing_fields = (
             result.timings.model_dump()

@@ -3,8 +3,8 @@ import re
 import unicodedata
 from pathlib import PurePosixPath
 from urllib.parse import unquote
-from .assertions import fact_assertion_match
 
+from .assertions import fact_assertion_match
 
 SCORER_VERSION = "2026-10-29-r13"
 
@@ -15,7 +15,7 @@ def normalize(value):
 
 def document_key(value):
     name = PurePosixPath(unquote(str(value)).replace("\\", "/")).name
-    return re.sub(r"\.(docx|pdf|md|txt)$", "", name, flags=re.I)
+    return re.sub(r"\.(docx|pdf|md|txt)$", "", name, flags=re.IGNORECASE)
 
 
 def contains_fact(text, fact):
@@ -36,7 +36,7 @@ def evidence_metrics(evidence, rows, *, alternative_sets=()):
             result = max(results, key=lambda value: (value['all_evidence_present'], value['evidence_recall'], value['reciprocal_rank']))
             return dict(result, matched_evidence_set=results.index(result))
     if not evidence:
-        return dict(scored=False, reason="no_positive_evidence_labels")
+        return {"scored": False, "reason": "no_positive_evidence_labels"}
     matched, first_rank, evidence_ranks = set(), None, {}
     for rank, row in enumerate(rows, 1):
         for index, item in enumerate(evidence):
@@ -46,22 +46,22 @@ def evidence_metrics(evidence, rows, *, alternative_sets=()):
                 evidence_ranks.setdefault(str(index), rank)
                 if first_rank is None:
                     first_rank = rank
-    return dict(scored=True, hit=bool(matched), first_relevant_rank=first_rank,
-                reciprocal_rank=1 / first_rank if first_rank else 0,
-                evidence_recall=len(matched) / len(evidence),
-                all_evidence_present=len(matched) == len(evidence),
-                 hit_at_1=first_rank == 1,
-                 hit_at_3=first_rank is not None and first_rank <= 3,
-                 hit_at_5=first_rank is not None and first_rank <= 5,
-                 evidence_ranks=evidence_ranks,
-                expected_evidence_count=len(evidence), matched_evidence_count=len(matched))
+    return {"scored": True, "hit": bool(matched), "first_relevant_rank": first_rank,
+                "reciprocal_rank": 1 / first_rank if first_rank else 0,
+                "evidence_recall": len(matched) / len(evidence),
+                "all_evidence_present": len(matched) == len(evidence),
+                 "hit_at_1": first_rank == 1,
+                 "hit_at_3": first_rank is not None and first_rank <= 3,
+                 "hit_at_5": first_rank is not None and first_rank <= 5,
+                 "evidence_ranks": evidence_ranks,
+                "expected_evidence_count": len(evidence), "matched_evidence_count": len(matched)}
 
 
 def score_answer(case, response, context=None):
     if not isinstance(response, dict) or type(response.get("answerable")) is not bool:
         raise ValueError("Response requires boolean answerable")
     if not isinstance(response.get("answer"), str) or not isinstance(response.get("citations"), list):
-        raise ValueError("Response requires answer and citations")
+        raise ValueError("Response requires answer and citations")  # noqa: TRY004 - 保留输入校验的 ValueError 契约。
     facts = case.get("required_facts", [])
     alternatives = case.get("fact_alternatives", {})
     missing, contradictions = [], {}
@@ -125,17 +125,17 @@ def score_answer(case, response, context=None):
         proxy_pass = answerability_correct and not response["citations"]
     if behavior_correct is not None:
         proxy_pass = proxy_pass and behavior_correct
-    return dict(answerability_correct=answerability_correct, missing_facts=missing,
-                behavior_contract_version="response-type-v1", behavior_correct=behavior_correct,
-                contradictory_facts=contradictions,
-                fact_coverage=(len(facts) - len(missing)) / len(facts) if facts else None,
-                all_required_sources_cited=expected.issubset(cited) if expected else None,
-                citation_source_recall=len(expected & cited) / len(expected) if expected else None,
-                citation_integrity=integrity, cited_evidence_recall=supported,
-                automatic_proxy_pass=proxy_pass,
-                semantic_correctness="requires_manual_review",
-                faithfulness="requires_manual_review",
-                known_issue=case.get("known_issue"))
+    return {"answerability_correct": answerability_correct, "missing_facts": missing,
+                "behavior_contract_version": "response-type-v1", "behavior_correct": behavior_correct,
+                "contradictory_facts": contradictions,
+                "fact_coverage": (len(facts) - len(missing)) / len(facts) if facts else None,
+                "all_required_sources_cited": expected.issubset(cited) if expected else None,
+                "citation_source_recall": len(expected & cited) / len(expected) if expected else None,
+                "citation_integrity": integrity, "cited_evidence_recall": supported,
+                "automatic_proxy_pass": proxy_pass,
+                "semantic_correctness": "requires_manual_review",
+                "faithfulness": "requires_manual_review",
+                "known_issue": case.get("known_issue")}
 
 
 def summarize_records(records):
@@ -151,7 +151,7 @@ def score_generation(case, trace):
     stages = trace.get("stages", {})
     rows = stages.get("answer_generation", [])
     if not rows:
-        return dict(observed=False, reason="no_first_pass_observation")
+        return {"observed": False, "reason": "no_first_pass_observation"}
     row = rows[0]
     first = score_answer(case, row["response"], stages.get("context"))
     # A safety refusal after an invalid generation is not a successful first
@@ -160,29 +160,29 @@ def score_generation(case, trace):
         first["automatic_proxy_pass"] = False
     complete = (row["response"]["answerable"] and not first["missing_facts"]
                 if case["answerable"] and case.get("required_facts") else None)
-    return dict(observed=True, first_pass=first, first_pass_response=row["response"],
-                first_pass_fact_complete=complete,
-                structurally_complete=row.get("coverage", {}).get("structurally_complete"),
-                first_pass_validation_errors=row.get("validation_errors", []),
-                completion_changed=row["completion_changed"],
-                supplement_appended=any(item.get("status") == "appended"
+    return {"observed": True, "first_pass": first, "first_pass_response": row["response"],
+                "first_pass_fact_complete": complete,
+                "structurally_complete": row.get("coverage", {}).get("structurally_complete"),
+                "first_pass_validation_errors": row.get("validation_errors", []),
+                "completion_changed": row["completion_changed"],
+                "supplement_appended": any(item.get("status") == "appended"
                                        for item in stages.get("answer_completion", [])),
-                limitation="Fact/structure proxies only; model-declared coverage is not independent semantic review.")
+                "limitation": "Fact/structure proxies only; model-declared coverage is not independent semantic review."}
 
 
 def summarize_generation(records):
     observations = [row.get("metrics", {}).get("generation", {}) for row in records]
     observed = [row for row in observations if row.get("observed")]
     labelled = [row for row in observed if row.get("first_pass_fact_complete") is not None]
-    return dict(observed_cases=len(observed), unobserved_cases=len(records) - len(observed),
-                fact_labelled_positive_cases=len(labelled),
-                first_pass_proxy_pass_rate=sum(row["first_pass"]["automatic_proxy_pass"] for row in observed) / len(observed)
+    return {"observed_cases": len(observed), "unobserved_cases": len(records) - len(observed),
+                "fact_labelled_positive_cases": len(labelled),
+                "first_pass_proxy_pass_rate": sum(row["first_pass"]["automatic_proxy_pass"] for row in observed) / len(observed)
                     if observed else None,
-                first_pass_fact_complete_rate=sum(row["first_pass_fact_complete"] for row in labelled) / len(labelled)
+                "first_pass_fact_complete_rate": sum(row["first_pass_fact_complete"] for row in labelled) / len(labelled)
                     if labelled else None,
-                completion_change_rate=sum(row["completion_changed"] for row in observed) / len(observed) if observed else None,
-                supplement_append_rate=sum(row["supplement_appended"] for row in observed) / len(observed) if observed else None,
-                limitation="Observed generations only; pre-generation refusals, errors, old traces and HTTP-only turns are unobserved.")
+                "completion_change_rate": sum(row["completion_changed"] for row in observed) / len(observed) if observed else None,
+                "supplement_append_rate": sum(row["supplement_appended"] for row in observed) / len(observed) if observed else None,
+                "limitation": "Observed generations only; pre-generation refusals, errors, old traces and HTTP-only turns are unobserved."}
 
 
 def summarize_stages(records):

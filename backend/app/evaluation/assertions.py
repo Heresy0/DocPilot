@@ -5,7 +5,6 @@ rewrite Chinese negations or accept any answer containing the word '不'.
 """
 import re
 
-
 _REVERSED = re.compile(r"(?:并非|不是|不能说|不能认为|不代表|并不意味着|否认).{0,4}$")
 _NEGATED = re.compile(r"(?:不|未|没有|并非|不是|不能|无法|不得|不应|未能|不代表|不意味着|不能说|不能认为|错误说法(?:是)?)$")
 _REMEDIATION_CONDITION = re.compile(

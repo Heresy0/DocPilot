@@ -1,17 +1,17 @@
 """Unified reports explicitly distinguish untested stages from passing checks."""
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
+from ..model_usage import summarize_usage
 from .metrics import summarize_generation
 from .ranking import ranking_layer
 from .semantics import semantics_layer
-from ..model_usage import summarize_usage
-
 
 LAYERS = ("parsing", "index", "retrieval", "rerank", "context", "answer", "ranking", "semantics", "conversations", "security", "performance")
 
 
 def skipped(reason):
-    return dict(status="skipped", reason=reason)
+    return {"status": "skipped", "reason": reason}
 
 
 def stage_report(quality, stage):
@@ -19,18 +19,18 @@ def stage_report(quality, stage):
     for record in quality.get("records", []):
         metric = record.get("metrics", {}).get(stage)
         if record["status"] == "error":
-            records.append(dict(id=record["id"], status="error", error_type=record.get("error_type")))
+            records.append({"id": record["id"], "status": "error", "error_type": record.get("error_type")})
         elif metric is not None and metric.get("reason") == "no_positive_evidence_labels":
-            records.append(dict(id=record["id"], status="not_applicable", reason="negative_case_has_no_positive_retrieval_labels"))
+            records.append({"id": record["id"], "status": "not_applicable", "reason": "negative_case_has_no_positive_retrieval_labels"})
         elif metric is None or not metric.get("scored"):
-            records.append(dict(id=record["id"], status="skipped", reason="no_observation_or_positive_labels"))
+            records.append({"id": record["id"], "status": "skipped", "reason": "no_observation_or_positive_labels"})
         else:
-            records.append(dict(id=record["id"], status="passed" if metric["all_evidence_present"]
-                                and not metric.get("incomplete_reason") else "failed", metrics=metric))
+            records.append({"id": record["id"], "status": "passed" if metric["all_evidence_present"]
+                                and not metric.get("incomplete_reason") else "failed", "metrics": metric})
         records[-1]["model_usage"] = record.get("metrics", {}).get("model_usage")
     from .metrics import summarize_records
-    return dict(status="completed", summary=summarize_records(records), records=records,
-                metrics=quality.get("stages", {}).get(stage), evaluation_type=quality.get("evaluation_type"))
+    return {"status": "completed", "summary": summarize_records(records), "records": records,
+                "metrics": quality.get("stages", {}).get(stage), "evaluation_type": quality.get("evaluation_type")}
 
 
 def quality_layers(quality):
@@ -38,19 +38,19 @@ def quality_layers(quality):
     for record in quality.get("records", []):
         metric = record.get("metrics", {}).get("answer")
         status = "error" if record["status"] == "error" else "skipped" if metric is None else "passed" if metric["automatic_proxy_pass"] else "failed"
-        answer_records.append(dict(id=record["id"], status=status, metrics=metric,
-                                   generation=record.get("metrics", {}).get("generation"),
-                                   model_usage=record.get("metrics", {}).get("model_usage"),
-                                   response=record.get("response"), error_type=record.get("error_type")))
+        answer_records.append({"id": record["id"], "status": status, "metrics": metric,
+                                   "generation": record.get("metrics", {}).get("generation"),
+                                   "model_usage": record.get("metrics", {}).get("model_usage"),
+                                   "response": record.get("response"), "error_type": record.get("error_type")})
     from .metrics import summarize_records
-    return dict(
-        retrieval=dict(status="completed", stages={key: quality.get("stages", {}).get(key) for key in ("vector", "keyword", "fusion")},
+    return {
+        "retrieval": dict(status="completed", stages={key: quality.get("stages", {}).get(key) for key in ("vector", "keyword", "fusion")},
                        **{key: value for key, value in stage_report(quality, "fusion").items() if key != "status"}),
-        rerank=stage_report(quality, "rerank"), context=stage_report(quality, "context"),
-        ranking=ranking_layer(quality), semantics=semantics_layer(quality),
-        answer=dict(status="completed", summary=summarize_records(answer_records), records=answer_records,
-                    generation_metrics=summarize_generation(quality.get("records", [])),
-                    limitation="Phrase/source proxies; semantic correctness and faithfulness require human review."))
+        "rerank": stage_report(quality, "rerank"), "context": stage_report(quality, "context"),
+        "ranking": ranking_layer(quality), "semantics": semantics_layer(quality),
+        "answer": {"status": "completed", "summary": summarize_records(answer_records), "records": answer_records,
+                    "generation_metrics": summarize_generation(quality.get("records", [])),
+                    "limitation": "Phrase/source proxies; semantic correctness and faithfulness require human review."}}
 
 
 def outcome(report):
@@ -76,7 +76,7 @@ def compare_baseline(report, baseline):
     if set(report["layers"]) != set(baseline.get("layers", {})):
         mismatches.append("selected_layers")
     if mismatches:
-        return dict(status="incompatible", mismatches=mismatches)
+        return {"status": "incompatible", "mismatches": mismatches}
     changes = []
     for name, layer in report["layers"].items():
         previous = baseline["layers"][name]
@@ -84,23 +84,23 @@ def compare_baseline(report, baseline):
         for metric in ("hit_rate", "hit_at_1", "hit_at_3", "hit_at_5", "mrr", "mean_evidence_recall", "all_evidence_rate"):
             current, old = metrics.get(metric), (previous.get("metrics", {}) or {}).get(metric)
             if isinstance(current, (int, float)) and isinstance(old, (int, float)):
-                changes.append(dict(layer=name, metric=metric, baseline=old, current=current, delta=current - old))
+                changes.append({"layer": name, "metric": metric, "baseline": old, "current": current, "delta": current - old})
         for metric in ("pass_rate",):
             current, old = layer.get("summary", {}).get(metric), previous.get("summary", {}).get(metric)
             if isinstance(current, (int, float)) and isinstance(old, (int, float)):
-                changes.append(dict(layer=name, metric=metric, baseline=old, current=current, delta=current - old))
+                changes.append({"layer": name, "metric": metric, "baseline": old, "current": current, "delta": current - old})
         for k, values in metrics.get("at_k", {}).items():
             old_values = (previous.get("metrics") or {}).get("at_k", {}).get(k, {})
             for metric in ("hit_rate", "mrr", "evidence_recall", "all_evidence_rate"):
                 current, old = values.get(metric), old_values.get(metric)
                 if isinstance(current, (int, float)) and isinstance(old, (int, float)):
-                    changes.append(dict(layer=name, metric=f"{metric}@{k}", baseline=old,
-                                        current=current, delta=current - old))
-    return dict(status="compared", changes=changes, limitation="Deltas are diagnostic, not an automatic deployment gate.")
+                    changes.append({"layer": name, "metric": f"{metric}@{k}", "baseline": old,
+                                        "current": current, "delta": current - old})
+    return {"status": "compared", "changes": changes, "limitation": "Deltas are diagnostic, not an automatic deployment gate."}
 
 
 def write_report(report, directory):
-    report["created_at"] = datetime.now(timezone.utc).isoformat()
+    report["created_at"] = datetime.now(UTC).isoformat()
     report["overall_status"] = outcome(report)
     # 各质量层共用同一份调用轨迹，汇总时每条回答记录只统计一次。
     quality_records = next((report["layers"][name].get("records", [])

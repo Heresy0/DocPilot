@@ -9,9 +9,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import Field, StringConstraints, field_validator, model_validator
 from sqlalchemy import select
 
-from ..db.models import DocumentChunk, DocumentParent
 from ..business_types import BusinessRecord, Identifier
-
+from ..db.models import DocumentChunk, DocumentParent
 
 Text = Annotated[str, StringConstraints(strict=True, min_length=1, max_length=80)]
 Digest = Annotated[str, StringConstraints(strict=True, pattern=r"^[a-f0-9]{64}$")]

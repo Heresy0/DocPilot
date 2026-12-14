@@ -3,6 +3,7 @@ import hashlib
 import re
 
 from sqlalchemy import delete
+
 from ..db.models import DocumentParent
 
 PARENT_CHUNKING_VERSION = 'section-parents-v1'

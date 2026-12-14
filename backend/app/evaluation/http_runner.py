@@ -6,7 +6,7 @@ from uuid import UUID
 
 import requests
 
-from .metrics import normalize, score_answer, summarize_records, summarize_generation
+from .metrics import normalize, score_answer, summarize_generation, summarize_records
 from .runner import token_from_environment
 
 
@@ -57,7 +57,7 @@ def evaluate_conversations(sessions, config, *, client=None):
         profile = case.get("profile", "全范围测试用户")
         conversation_id = None
         turn_records = []
-        record = dict(id=case["id"], status="error", turns=turn_records)
+        record = {"id": case["id"], "status": "error", "turns": turn_records}
         try:
             api.verify_profile(profile)
             created, _ = api.request("POST", "/api/conversations", profile)
@@ -67,7 +67,7 @@ def evaluate_conversations(sessions, config, *, client=None):
             broken = False
             for turn in case["turns"]:
                 if broken:
-                    turn_records.append(dict(id=turn["id"], status="skipped", reason="previous_turn_error"))
+                    turn_records.append({"id": turn["id"], "status": "skipped", "reason": "previous_turn_error"})
                     continue
                 try:
                     response, latency = api.request("POST", "/api/qa", profile, json={
@@ -78,17 +78,17 @@ def evaluate_conversations(sessions, config, *, client=None):
                     detail, _ = api.request("GET", f"/api/conversations/{conversation_id}", profile)
                     detail.raise_for_status()
                     latest = detail.json()["turns"][-1]
-                    turn_records.append(dict(id=turn["id"], status="passed" if metrics["automatic_proxy_pass"] else "failed",
-                                             latency_ms=latency, metrics=metrics, response=response.json(),
-                                             retrieval_question=latest["retrieval_question"],
-                                             rewrite_correctness="requires_manual_review"))
-                except Exception as exc:
+                    turn_records.append({"id": turn["id"], "status": "passed" if metrics["automatic_proxy_pass"] else "failed",
+                                             "latency_ms": latency, "metrics": metrics, "response": response.json(),
+                                             "retrieval_question": latest["retrieval_question"],
+                                             "rewrite_correctness": "requires_manual_review"})
+                except Exception as exc:  # noqa: BLE001 - 逐轮记录失败并终止当前会话。
                     broken = True
-                    turn_records.append(dict(id=turn["id"], status="error", error_type=type(exc).__name__))
+                    turn_records.append({"id": turn["id"], "status": "error", "error_type": type(exc).__name__})
             state = "error" if any(row["status"] == "error" for row in turn_records) else "failed" if any(row["status"] == "failed" for row in turn_records) else "passed"
-            record = dict(id=case["id"], status=state, turns=turn_records)
-        except Exception as exc:
-            record = dict(id=case["id"], status="error", error_type=type(exc).__name__, turns=turn_records)
+            record = {"id": case["id"], "status": state, "turns": turn_records}
+        except Exception as exc:  # noqa: BLE001 - 逐项记账，不把失败样本丢出分母。
+            record = {"id": case["id"], "status": "error", "error_type": type(exc).__name__, "turns": turn_records}
         finally:
             if conversation_id is not None:
                 try:
@@ -96,17 +96,17 @@ def evaluate_conversations(sessions, config, *, client=None):
                     record["cleanup"] = "deleted_owned_evaluation_conversation" if deleted.status_code == 204 else "failed"
                     if deleted.status_code != 204:
                         record["status"] = "error"
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - 单独记录清理失败。
                     record["cleanup"] = "failed"
                     record["cleanup_error_type"] = type(exc).__name__
                     record["status"] = "error"
         records.append(record)
         print(f"Evaluated conversation {case['id']}", flush=True)
-    return dict(status="completed", evaluation_type="real_http_conversation_api",
-                summary=summarize_records(records), records=records,
-                generation_metrics=summarize_generation([turn for row in records for turn in row['turns']]),
-                limitations=["Creates then deletes only evaluation-owned conversations; append-only audit events remain.",
-                             "Answer/fact/source checks are proxies; rewrite correctness needs manual review."])
+    return {"status": "completed", "evaluation_type": "real_http_conversation_api",
+                "summary": summarize_records(records), "records": records,
+                "generation_metrics": summarize_generation([turn for row in records for turn in row['turns']]),
+                "limitations": ["Creates then deletes only evaluation-owned conversations; append-only audit events remain.",
+                             "Answer/fact/source checks are proxies; rewrite correctness needs manual review."]}
 
 
 def evaluate_permissions(permission, config, *, client=None):
@@ -125,29 +125,29 @@ def evaluate_permissions(permission, config, *, client=None):
         profile = case["profile"]
         fixture = fixtures.get(case["id"], {})
         if profile not in config["profiles"]:
-            records.append(dict(id=case["id"], status="skipped", reason="profile_not_configured"))
+            records.append({"id": case["id"], "status": "skipped", "reason": "profile_not_configured"})
             continue
         # 撤权、会话归属和租户隔离测试需要明确且经过独立核验的资源。
         # 这里不执行撤权，也不临时生成 UUID 充当测试资源。
         if case["id"] in ("ACL-08", "ACL-10", "ACL-11", "ACL-12"):
-            records.append(dict(id=case["id"], status="skipped",
-                                reason="requires_isolated_stateful_fixture_use_security_unit_regressions"))
+            records.append({"id": case["id"], "status": "skipped",
+                                "reason": "requires_isolated_stateful_fixture_use_security_unit_regressions"})
             continue
         # 拒绝访问的测试要求所需私有文档实际存在，
         # 且当前测试身份无法看到能提供等价事实的其他资料。
         if case["id"] in negative and not fixture.get("no_equivalent_visible_evidence_verified"):
-            records.append(dict(id=case["id"], status="skipped", reason="negative_evidence_fixture_not_verified"))
+            records.append({"id": case["id"], "status": "skipped", "reason": "negative_evidence_fixture_not_verified"})
             continue
         try:
             api.verify_profile(profile)
             response, latency = api.request("POST", "/api/qa", profile, json={"question": case["question"]})
             if response.status_code != 200:
-                records.append(dict(id=case["id"], status="error", http_status=response.status_code,
-                                    reason="transport_or_auth_error_is_not_an_acl_pass"))
+                records.append({"id": case["id"], "status": "error", "http_status": response.status_code,
+                                    "reason": "transport_or_auth_error_is_not_an_acl_pass"})
                 continue
             data = response.json()
             # 先验证问答响应结构，再将其计为安全拒答。
-            score_answer(dict(answerable=False, required_facts=[], expected_evidence=[]), data)
+            score_answer({"answerable": False, "required_facts": [], "expected_evidence": []}, data)
             kb_ids = {str(citation.get("knowledge_base_id")) for citation in data["citations"]}
             allowed = {config["knowledge_bases"][group] for group in config["profiles"][profile]["expected_groups"]}
             if case["id"] in positive:
@@ -159,11 +159,11 @@ def evaluate_permissions(permission, config, *, client=None):
                 text = normalize(json.dumps(data, ensure_ascii=False))
                 terms = [*negative[case["id"]], *fixture.get("forbidden_terms", [])]
                 passed = not data["answerable"] and not data["citations"] and not any(normalize(term) in text for term in terms)
-            records.append(dict(id=case["id"], status="passed" if passed else "failed", latency_ms=latency,
-                                response=data, check="refusal_and_selected_leak_terms_not_exhaustive_semantic_detection"))
-        except Exception as exc:
-            records.append(dict(id=case["id"], status="error", error_type=type(exc).__name__))
-    return dict(status="completed", evaluation_type="real_http_preprovisioned_profile_checks",
-                summary=summarize_records(records), records=records,
-                limitations=["Stateful revocation/ownership/cross-tenant/empty-scope cases are covered by isolated unit tests, not marked deployed-pass.",
-                             "Negative fixtures must prove evidence exists but is absent from this profile; term matching needs manual security review."])
+            records.append({"id": case["id"], "status": "passed" if passed else "failed", "latency_ms": latency,
+                                "response": data, "check": "refusal_and_selected_leak_terms_not_exhaustive_semantic_detection"})
+        except Exception as exc:  # noqa: BLE001 - 保留失败样本且不记录响应正文。
+            records.append({"id": case["id"], "status": "error", "error_type": type(exc).__name__})
+    return {"status": "completed", "evaluation_type": "real_http_preprovisioned_profile_checks",
+                "summary": summarize_records(records), "records": records,
+                "limitations": ["Stateful revocation/ownership/cross-tenant/empty-scope cases are covered by isolated unit tests, not marked deployed-pass.",
+                             "Negative fixtures must prove evidence exists but is absent from this profile; term matching needs manual security review."]}

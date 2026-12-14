@@ -9,10 +9,9 @@ from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 from pydantic import Field
 
-from .reranker import BaseReranker, RerankError
-from .evidence_selection import render_for_rerank
 from ...evaluation.trace import record_documents
-
+from .evidence_selection import render_for_rerank
+from .reranker import BaseReranker, RerankError
 
 logger = logging.getLogger(__name__)
 

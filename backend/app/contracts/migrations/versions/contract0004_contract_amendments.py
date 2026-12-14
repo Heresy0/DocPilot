@@ -1,8 +1,7 @@
 """Add version-bound sources for contract amendment links."""
 
-from alembic import op
 import sqlalchemy as sa
-
+from alembic import op
 
 revision = "contract0004"
 down_revision = "contract0003"

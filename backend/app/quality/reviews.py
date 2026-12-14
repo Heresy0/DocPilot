@@ -1,14 +1,14 @@
 """Human-reviewed cases and tenant-private, versioned regression exports."""
-from datetime import datetime, timezone
 import hashlib
 import json
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
 from ..audit_service import AuditService
 from ..db.models import KnowledgeDocument
-from ..db.quality_models import QARun, QARunScope, QAFeedback
+from ..db.quality_models import QAFeedback, QARun, QARunScope
 from ..db.review_models import QualityCase, QualityCaseRevision, QualityDatasetVersion
 from ..security.history_access import is_business_history
 from .service import FeedbackStore, ObservationNotFound
@@ -27,19 +27,19 @@ def digest(value):
 
 
 def utc(value):
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
 def feedback_snapshot(row):
-    return dict(id=str(row.id), rating=row.rating, reason=row.reason, comment=row.comment,
-                share_with_admins=row.share_with_admins, allow_dataset_export=row.allow_dataset_export,
-                updated_at=utc(row.updated_at).isoformat())
+    return {"id": str(row.id), "rating": row.rating, "reason": row.reason, "comment": row.comment,
+                "share_with_admins": row.share_with_admins, "allow_dataset_export": row.allow_dataset_export,
+                "updated_at": utc(row.updated_at).isoformat()}
 
 
 def source_binding(run, feedback):
-    return digest(dict(run_id=str(run.id), question=run.question, retrieval_question=run.retrieval_question,
-        response=run.response_json, snapshot=run.snapshot_json, config=run.config_json,
-        feedback=feedback_snapshot(feedback)))
+    return digest({"run_id": str(run.id), "question": run.question, "retrieval_question": run.retrieval_question,
+        "response": run.response_json, "snapshot": run.snapshot_json, "config": run.config_json,
+        "feedback": feedback_snapshot(feedback)})
 
 
 # 从用户同意共享的问答建立审核记录，管理证据摘录、人工判定和可用于回归评测的样本版本。
@@ -110,10 +110,10 @@ class ReviewStore:
         self.require_editable(run)
         case = QualityCase(tenant_id=run.tenant_id, run_id=run.id, source_binding=source_binding(run, feedback))
         self.session.add(case); self.session.flush()
-        payload = dict(review_status="pending", sample_status="draft", root_cause=None, review_reason="新建审核",
-                       expected_answerable=None, reference_answer=None, required_facts=[], forbidden_claims=[], evidence=[],
-                       evaluation_question=run.retrieval_question,
-                       feedback_snapshot=feedback_snapshot(feedback))
+        payload = {"review_status": "pending", "sample_status": "draft", "root_cause": None, "review_reason": "新建审核",
+                       "expected_answerable": None, "reference_answer": None, "required_facts": [], "forbidden_claims": [], "evidence": [],
+                       "evaluation_question": run.retrieval_question,
+                       "feedback_snapshot": feedback_snapshot(feedback)}
         self.session.add(QualityCaseRevision(tenant_id=run.tenant_id, case_id=case.id, revision=case.revision,
             reviewer_user_id=self.principal.user_id, payload_json=payload, source_binding=case.source_binding))
         self.audit("quality.case_opened", case.id)
@@ -137,11 +137,11 @@ class ReviewStore:
                 KnowledgeDocument.id == document_id, KnowledgeDocument.tenant_id == run.tenant_id))
             if document is None or require_current and (document.status != "ready" or document.version != item.get("document_version")):
                 raise ReviewConflict("证据来源版本已变化或尚未就绪，请补充新快照后审核。")
-            result.append(dict(citation_id=chosen.citation_id, quote=chosen.quote,
-                document=item["document_name"], document_id=item["document_id"], knowledge_base_id=item["knowledge_base_id"],
-                document_version=item.get("document_version"), vector_generation=item.get("vector_generation"),
-                chunk_id=item.get("chunk_id"), parent_id=item.get("parent_id"),
-                quote_sha256=hashlib.sha256(chosen.quote.encode()).hexdigest(), context_sha256=item["content_sha256"]))
+            result.append({"citation_id": chosen.citation_id, "quote": chosen.quote,
+                "document": item["document_name"], "document_id": item["document_id"], "knowledge_base_id": item["knowledge_base_id"],
+                "document_version": item.get("document_version"), "vector_generation": item.get("vector_generation"),
+                "chunk_id": item.get("chunk_id"), "parent_id": item.get("parent_id"),
+                "quote_sha256": hashlib.sha256(chosen.quote.encode()).hexdigest(), "context_sha256": item["content_sha256"]})
         return result
 
     def update_case(self, case_id, payload):
@@ -157,7 +157,7 @@ class ReviewStore:
         case.revision += 1
         case.review_status, case.sample_status, case.root_cause = payload.review_status, payload.sample_status, payload.root_cause
         case.source_binding = source_binding(run, feedback)
-        case.updated_at = datetime.now(timezone.utc)
+        case.updated_at = datetime.now(UTC)
         self.session.add(QualityCaseRevision(tenant_id=case.tenant_id, case_id=case.id, revision=case.revision,
             reviewer_user_id=self.principal.user_id, payload_json=values, source_binding=case.source_binding))
         self.audit("quality.case_reviewed", case.id)
@@ -181,10 +181,10 @@ class ReviewStore:
 
     def case_data(self, case, run, feedback):
         eligible, reason = self.eligibility(case, run, feedback)
-        return dict(id=case.id, run_id=run.id, revision=case.revision, review_status=case.review_status,
-            sample_status=case.sample_status, root_cause=case.root_cause,
-            source_changed=case.source_binding != source_binding(run, feedback),
-            export_eligible=eligible, export_blocked_reason=reason, updated_at=utc(case.updated_at))
+        return {"id": case.id, "run_id": run.id, "revision": case.revision, "review_status": case.review_status,
+            "sample_status": case.sample_status, "root_cause": case.root_cause,
+            "source_changed": case.source_binding != source_binding(run, feedback),
+            "export_eligible": eligible, "export_blocked_reason": reason, "updated_at": utc(case.updated_at)}
 
     def sample(self, case, run):
         payload = self.revision(case).payload_json
@@ -199,10 +199,10 @@ class ReviewStore:
             expected_evidence=[dict(item, text=item["quote"]) for item in payload["evidence"]],
             category=case.root_cause, split="regression", source_groups=self.scopes(run),
             group_key=digest([str(run.tenant_id), group]), annotation_version="feedback-review-v1",
-            provenance=dict(run_id=str(run.id), request_id=run.request_id, case_revision=case.revision,
-                observed_retrieval_question=run.retrieval_question,
-                reviewer_user_id=str(self.revision(case).reviewer_user_id), source_binding=case.source_binding,
-                corpus_sha256=payload["corpus_sha256"]))
+            provenance={"run_id": str(run.id), "request_id": run.request_id, "case_revision": case.revision,
+                "observed_retrieval_question": run.retrieval_question,
+                "reviewer_user_id": str(self.revision(case).reviewer_user_id), "source_binding": case.source_binding,
+                "corpus_sha256": payload["corpus_sha256"]})
 
     def create_dataset(self, payload):
         # 版本清单记录审核修订和样本指纹，导出时按同一顺序从审核记录还原内容。
@@ -211,14 +211,14 @@ class ReviewStore:
             case, run, feedback = self.get_case(case_id, lock=True)
             eligible, reason = self.eligibility(case, run, feedback)
             if not eligible:
-                raise ReviewConflict("所选样本尚不能导出：" + reason)
+                raise ReviewConflict(f"所选样本尚不能导出：{reason}")
             samples.append(self.sample(case, run))
-            members.append(dict(case_id=str(case.id), revision=case.revision, source_binding=case.source_binding))
+            members.append({"case_id": str(case.id), "revision": case.revision, "source_binding": case.source_binding})
         content = "".join(canonical(sample) + "\n" for sample in samples).encode()
         dataset = QualityDatasetVersion(id=uuid4(), tenant_id=self.principal.tenant_id,
             name=payload.name, created_by_user_id=self.principal.user_id,
-            manifest_json=dict(format_version=1, annotation_version="feedback-review-v1", split="regression",
-                members=members, sample_count=len(samples), samples_sha256=hashlib.sha256(content).hexdigest()))
+            manifest_json={"format_version": 1, "annotation_version": "feedback-review-v1", "split": "regression",
+                "members": members, "sample_count": len(samples), "samples_sha256": hashlib.sha256(content).hexdigest()})
         self.session.add(dataset); self.audit("quality.dataset_created", dataset.id); self.session.flush()
         return dataset
 

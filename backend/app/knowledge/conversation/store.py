@@ -1,14 +1,16 @@
 """Persist paired turns; serialize requests without holding a DB lock during LLM calls."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from ...db.conversation_models import Conversation, ConversationTurn
-from ...security.history_access import conversation_binding_exists
 from ...security.authorization import AuthorizationDenied, AuthorizationService
+from ...security.history_access import conversation_binding_exists
 from ...security.principal import Principal
 from ...security.retrieval_scope import RetrievalScope
 from ..answer.models import AnswerResult
@@ -84,10 +86,10 @@ class ConversationStore:
         """A privacy reset survives failed QA; it stores no new user/model content."""
         state = empty_state(self.principal, self.scope, cutoff=row.turn_count)
         expected_token = token if token is not None else row.lease_token
-        changed = self.session.execute(update(Conversation).where(
+        changed = cast(CursorResult, self.session.execute(update(Conversation).where(
             *self._owner(), Conversation.id == row.id, Conversation.turn_count == row.turn_count,
             Conversation.lease_token == expected_token,
-        ).values(memory_json=state.model_dump(mode='json')).execution_options(synchronize_session=False)).rowcount
+        ).values(memory_json=state.model_dump(mode='json')).execution_options(synchronize_session=False))).rowcount
         if changed != 1:
             self.session.rollback()
             raise ConversationBusy('对话已改变，请重新加载后重试。')
@@ -111,11 +113,11 @@ class ConversationStore:
                     raise ValueError('memory scope revoked')
                 # 对照用户原始输入复核已保存的引用，避免把改写后的问题当作原文。
                 indices = {i.source.turn for i in state.items}
-                originals = dict(self.session.execute(select(ConversationTurn.turn_index, ConversationTurn.question).where(
+                originals = {index: question for index, question in self.session.execute(select(ConversationTurn.turn_index, ConversationTurn.question).where(
                     ConversationTurn.tenant_id == self.scope.tenant_id,
                     ConversationTurn.conversation_id == conversation_id,
                     ConversationTurn.turn_index.in_(indices),
-                )).all())
+                )).all()}
                 if any(i.source.quote not in originals.get(i.source.turn, '') for i in state.items):
                     raise ValueError('memory source changed')
             except (ValueError, TypeError):
@@ -170,11 +172,11 @@ class ConversationStore:
         """原子抢占有超时的租约，模型调用期间不持有数据库行锁。"""
         self.get(conversation_id)
         token = uuid4().hex
-        now = datetime.now(timezone.utc)
-        changed = self.session.execute(update(Conversation).where(
+        now = datetime.now(UTC)
+        changed = cast(CursorResult, self.session.execute(update(Conversation).where(
             *self._owner(), Conversation.id == conversation_id,
             or_(Conversation.lease_token.is_(None), Conversation.lease_expires_at <= now),
-        ).values(lease_token=token, lease_expires_at=now + timedelta(seconds=LEASE_SECONDS)).execution_options(synchronize_session=False)).rowcount
+        ).values(lease_token=token, lease_expires_at=now + timedelta(seconds=LEASE_SECONDS)).execution_options(synchronize_session=False))).rowcount
         if changed != 1:
             self.session.rollback()
             raise ConversationBusy("这段对话正在回答另一个问题，请稍后重试。")
@@ -191,15 +193,15 @@ class ConversationStore:
         predicates = [] if expected_cutoff is None else [
             func.coalesce(Conversation.memory_json['cutoff'].as_integer(), 0) == expected_cutoff]
         values = {} if memory is None else {'memory_json': memory.model_dump(mode='json')}
-        changed = self.session.execute(update(Conversation).where(
+        changed = cast(CursorResult, self.session.execute(update(Conversation).where(
             *self._owner(), Conversation.id == conversation_id,
             Conversation.lease_token == token,
-            Conversation.lease_expires_at > datetime.now(timezone.utc),
+            Conversation.lease_expires_at > datetime.now(UTC),
             Conversation.turn_count == index - 1,
             *predicates,
         ).values(turn_count=index, title=question[:200] if index == 1 else row.title,
-                 lease_token=None, lease_expires_at=None, updated_at=datetime.now(timezone.utc), **values)
-            .execution_options(synchronize_session=False)).rowcount
+                 lease_token=None, lease_expires_at=None, updated_at=datetime.now(UTC), **values)
+            .execution_options(synchronize_session=False))).rowcount
         if changed != 1:
             self.session.rollback()
             raise ConversationBusy("对话已改变或处理超时，请重新加载后重试。")
@@ -223,9 +225,9 @@ class ConversationStore:
 
     def delete(self, conversation_id: UUID, *, commit=True):
         self.get(conversation_id)
-        changed = self.session.execute(delete(Conversation).where(*self._owner(), Conversation.id == conversation_id,
-            or_(Conversation.lease_token.is_(None), Conversation.lease_expires_at <= datetime.now(timezone.utc)))
-            .execution_options(synchronize_session=False)).rowcount
+        changed = cast(CursorResult, self.session.execute(delete(Conversation).where(*self._owner(), Conversation.id == conversation_id,
+            or_(Conversation.lease_token.is_(None), Conversation.lease_expires_at <= datetime.now(UTC)))
+            .execution_options(synchronize_session=False))).rowcount
         if changed != 1:
             self.session.rollback()
             raise ConversationBusy("对话正在生成答案，暂时不能删除。")

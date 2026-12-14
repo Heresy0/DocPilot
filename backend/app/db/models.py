@@ -2,6 +2,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -9,19 +10,19 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Integer,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
+    event,
     func,
-    Integer,
-    JSON,
-    Text,
     text,
 )
-from sqlalchemy import event
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
+
 EMBEDDING_DIMENSION = 1024
 DEFAULT_TENANT_MAX_DOCUMENT_COUNT = 1000
 DEFAULT_TENANT_MAX_STORAGE_BYTES = 10 * 1024 * 1024 * 1024

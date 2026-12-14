@@ -1,21 +1,40 @@
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
-    JSON, CheckConstraint, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Numeric,
-    String, Text, UniqueConstraint, Uuid, select,
+    JSON,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Numeric,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    select,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from ..db.models import (
-    Department, DepartmentMembership, KnowledgeBase, KnowledgeBaseDepartmentGrant,
-    KnowledgeBaseUserGrant, Tenant, User,
+    Department,
+    DepartmentMembership,
+    KnowledgeBase,
+    KnowledgeBaseDepartmentGrant,
+    KnowledgeBaseUserGrant,
+    Tenant,
+    User,
 )
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class ContractBase(DeclarativeBase):
@@ -25,7 +44,7 @@ class ContractBase(DeclarativeBase):
 # The contract deployment needs the existing identity and library ACL tables only.
 for access_model in (Tenant, User, Department, DepartmentMembership, KnowledgeBase,
                      KnowledgeBaseDepartmentGrant, KnowledgeBaseUserGrant):
-    access_model.__table__.to_metadata(ContractBase.metadata)
+    cast(Table, access_model.__table__).to_metadata(ContractBase.metadata)
 
 
 class Contract(ContractBase):

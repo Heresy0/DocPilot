@@ -3,7 +3,6 @@ import math
 
 from .metrics import contains_fact, document_key, summarize_records
 
-
 RANKING_VERSION = "2026-10-21-ranking-v1"
 OBSERVED_STAGES = ("vector", "keyword", "fusion", "rerank_model", "rerank",
                    "parent_context", "agent_evidence", "authorized_final", "context", "citations")
@@ -16,9 +15,9 @@ TRANSITIONS = (("vector", "fusion"), ("keyword", "fusion"),
 def graded_ranking(judgments, rows, *, k=5):
     """NDCG needs explicit graded judgments; unjudged hits never become grade zero."""
     if not judgments:
-        return dict(ndcg_at_5=None, reason="no_graded_relevance_labels")
+        return {"ndcg_at_5": None, "reason": "no_graded_relevance_labels"}
     if judgments.get("complete") is not True or not judgments.get("items"):
-        return dict(ndcg_at_5=None, reason="incomplete_relevance_labels")
+        return {"ndcg_at_5": None, "reason": "incomplete_relevance_labels"}
     labels = judgments["items"]
     for label in labels:
         if (type(label.get("grade")) is not int or not 0 <= label["grade"] <= 3
@@ -32,7 +31,7 @@ def graded_ranking(judgments, rows, *, k=5):
                    if document_key(row.get("document_name", "")) == document_key(label["document"])
                    and contains_fact(row.get("content", ""), label["text"])]
         if not matches:
-            return dict(ndcg_at_5=None, reason="unjudged_displayed_result")
+            return {"ndcg_at_5": None, "reason": "unjudged_displayed_result"}
         fresh = [i for i in matches if i not in used_labels]
         # 同一已评分段落重复出现时，相关性收益只计一次。
         chosen = max(fresh, key=lambda i: labels[i]["grade"]) if fresh else None
@@ -42,10 +41,10 @@ def graded_ranking(judgments, rows, *, k=5):
     def dcg(values):
         return sum((2 ** value - 1) / math.log2(index + 2) for index, value in enumerate(values))
     ideal = dcg(sorted((label["grade"] for label in labels), reverse=True)[:k])
-    return dict(ndcg_at_5=dcg(grades) / ideal if ideal else None,
-                top1_grade=grades[0] if grades else None,
-                best_at_1=bool(grades) and grades[0] == max(label["grade"] for label in labels) if ideal else None,
-                reason=None if ideal else "no_positive_relevance_labels")
+    return {"ndcg_at_5": dcg(grades) / ideal if ideal else None,
+                "top1_grade": grades[0] if grades else None,
+                "best_at_1": bool(grades) and grades[0] == max(label["grade"] for label in labels) if ideal else None,
+                "reason": None if ideal else "no_positive_relevance_labels"}
 
 
 def citation_rows(response, context):
@@ -58,7 +57,7 @@ def citation_rows(response, context):
                    and (not citation.get("knowledge_base_id") or row.get("knowledge_base_id") == str(citation["knowledge_base_id"]))
                    and row.get("parent_id") == citation.get("parent_id")]
         # 无法解析的引用仍占据原显示位置。
-        rows.append(matches[0] if len(matches) == 1 else dict(document_name="", content=""))
+        rows.append(matches[0] if len(matches) == 1 else {"document_name": "", "content": ""})
     return rows
 
 
@@ -73,8 +72,8 @@ def rank_diagnostics(metrics):
         lost = sorted(set(left.get("evidence_ranks", {})) - set(right.get("evidence_ranks", {})))
         a, b = left.get("first_relevant_rank"), right.get("first_relevant_rank")
         if lost or (a is not None and (b is None or b > a)):
-            changes.append(dict(before=before, after=after, lost_evidence_indices=lost,
-                                first_rank_before=a, first_rank_after=b))
+            changes.append({"before": before, "after": after, "lost_evidence_indices": lost,
+                                "first_rank_before": a, "first_rank_after": b})
     return changes
 
 
@@ -117,25 +116,25 @@ def ranking_layer(quality):
                 state = "failed"
             elif state == "passed" and graded.get("reason") not in (None, "no_graded_relevance_labels"):
                 state = "partial"
-            checks.append(dict(stage=stage, status=state, max_first_relevant_rank=maximum,
-                               best_at_1=graded.get("best_at_1"),
-                               ndcg_at_5=graded.get("ndcg_at_5"),
-                               first_relevant_rank=metric.get("first_relevant_rank")))
+            checks.append({"stage": stage, "status": state, "max_first_relevant_rank": maximum,
+                               "best_at_1": graded.get("best_at_1"),
+                               "ndcg_at_5": graded.get("ndcg_at_5"),
+                               "first_relevant_rank": metric.get("first_relevant_rank")})
         if "citations" in metrics and (record.get("response") or {}).get("answerable"):
             metric = metrics["citations"]
             if metric.get("scored"):
                 rank = metric.get("first_relevant_rank")
-                checks.append(dict(stage="citations", status="passed" if rank == 1 else "failed",
-                                   first_relevant_rank=rank, max_first_relevant_rank=1))
+                checks.append({"stage": "citations", "status": "passed" if rank == 1 else "failed",
+                                   "first_relevant_rank": rank, "max_first_relevant_rank": 1})
         states = [row["status"] for row in checks]
         state = ("error" if record["status"] == "error" or record.get("scope_violation_count") else
                  "failed" if "failed" in states else "skipped" if "skipped" in states else "partial" if "partial" in states else
                  "not_applicable" if all(s == "not_applicable" for s in states) else "passed")
-        records.append(dict(id=record["id"], status=state, checks=checks,
-                            diagnostics=metrics.get("rank_diagnostics", []),
-                            model_usage=metrics.get("model_usage")))
-    return dict(status="completed", evaluation_type=quality.get("evaluation_type"),
-                summary=summarize_records(records), records=records, version=RANKING_VERSION,
-                stages=summarize_ranking(quality.get("records", [])),
-                limitation="Top-1 checks annotated supporting evidence, not the unique best answer. "
-                           "NDCG requires explicit graded labels. Citation order is checked only when observed.")
+        records.append({"id": record["id"], "status": state, "checks": checks,
+                            "diagnostics": metrics.get("rank_diagnostics", []),
+                            "model_usage": metrics.get("model_usage")})
+    return {"status": "completed", "evaluation_type": quality.get("evaluation_type"),
+                "summary": summarize_records(records), "records": records, "version": RANKING_VERSION,
+                "stages": summarize_ranking(quality.get("records", [])),
+                "limitation": "Top-1 checks annotated supporting evidence, not the unique best answer. "
+                           "NDCG requires explicit graded labels. Citation order is checked only when observed."}

@@ -7,14 +7,14 @@ from contextvars import ContextVar
 from typing import Annotated, Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ..config import Settings
 from ..evaluation.trace import record_rag_event
 from ..model_usage import invoke_structured
-from .generation_errors import RECOVERABLE_GENERATION_ERRORS, InvalidGenerationOutput
 from .evidence_coordinator import EvidenceAccess
+from .generation_errors import RECOVERABLE_GENERATION_ERRORS, InvalidGenerationOutput
+from .model_clients import ChatOpenAI
 from .rag_budget import current_rag_budget
 
 logger = logging.getLogger(__name__)
@@ -124,7 +124,7 @@ class QueryPlanner:
             try:
                 guard.require()
                 messages = [SystemMessage(content=PLANNER_PROMPT),
-                            HumanMessage(content=json.dumps(dict(question=question), ensure_ascii=False))]
+                            HumanMessage(content=json.dumps({"question": question}, ensure_ascii=False))]
                 prompt_bytes = sum(len(str(message.content).encode("utf-8")) for message in messages)
                 prompt_bytes += len(json.dumps(QueryPlan.model_json_schema()).encode("utf-8")) + 256
                 output = self.settings.rag_planner_output_tokens

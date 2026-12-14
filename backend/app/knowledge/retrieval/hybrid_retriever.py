@@ -6,8 +6,8 @@ from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 from pydantic import Field
 
-from ..keyword_tokenizer import tokenize_chinese
 from ...evaluation.trace import record_documents
+from ..keyword_tokenizer import tokenize_chinese
 
 
 def document_key(document: Document) -> str:
@@ -90,7 +90,7 @@ class HybridRetriever(BaseRetriever):
 
         sorted_keys = sorted(
             scores,
-            key=scores.get,
+            key=scores.__getitem__,
             reverse=True,
         )
 

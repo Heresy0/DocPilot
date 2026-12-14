@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from docx import Document as WordDocument
 from docx.document import Document as WordDocumentType
@@ -50,7 +51,8 @@ def get_heading_level(paragraph: Paragraph) -> int | None:
     if not text:
         return None
 
-    style_name = paragraph.style.name or ""
+    style = paragraph.style
+    style_name = (style.name or "") if style is not None else ""
 
     match = re.search(
         r"(?:Heading|标题)\s*(\d+)",
@@ -239,7 +241,8 @@ def collect_units(
             faq.append(text)
             continue
 
-        if block.style.name.startswith("List"):
+        style = block.style
+        if style is not None and (style.name or "").startswith("List"):
             flush_paragraphs()
             units.append(ContentUnit("list", f"-{text}", tuple(headings)))
             continue
@@ -258,7 +261,7 @@ def split_docx(
     document_name: str | None = None,
 ) -> list[Document]:
     path = Path(file_path).resolve()
-    word_document = WordDocument(path)
+    word_document = WordDocument(str(path))
 
     resolved_document_name = (
         document_name or path.stem
@@ -320,6 +323,8 @@ def split_content_units(
         )
 
         if unit.kind == "table":
+            if not isinstance(unit.content, list):
+                raise TypeError("表格内容必须是行列表。")
             parts = split_large_table(unit.content)
         elif unit.kind == "faq":
             parts = faq_splitter.split_text(str(unit.content))

@@ -6,10 +6,10 @@ from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from itertools import pairwise
 
 from .models import ContractChunk, ContractVersion, select_version_chunks
 from .structured import extract_structured
-
 
 _MAX_CHUNKS = 2_000
 _MAX_RAW_CHARACTERS = 100_000
@@ -121,7 +121,7 @@ def _version_text(chunks: list[ContractChunk]) -> _Text:
     boundaries.extend(match.end() for match in _SENTENCE_END.finditer(text))
     if boundaries[-1] != len(text):
         boundaries.append(len(text))
-    keys = [text[left:right] for left, right in zip(boundaries, boundaries[1:])]
+    keys = [text[left:right] for left, right in pairwise(boundaries)]
     return _Text(keys, boundaries, source_parts, [part.end for part in source_parts])
 
 

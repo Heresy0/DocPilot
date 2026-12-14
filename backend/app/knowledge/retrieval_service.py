@@ -1,31 +1,32 @@
 # 为问答取证提供统一入口，将混合检索结果收窄为当前授权且适用的证据。
 
+from uuid import UUID
+
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
+from pydantic import SecretStr
 from sqlalchemy.orm import Session
 
 from ..config import Settings
+from ..evaluation.trace import record_documents, record_scope
+from ..model_usage import audited_scope
+from ..security.retrieval_scope import RetrievalScope
+from .rag import create_embeddings
+from .retrieval.chunk_repository import ChunkRepository
+from .retrieval.evidence_expansion import expand_incident_candidates
+from .retrieval.evidence_selection import select_evidence
 from .retrieval.hybrid_retriever import (
     create_hybrid_retriever,
 )
+from .retrieval.keyword_repository import PgKeywordRepository
 from .retrieval.milvus_retriever import (
     MilvusRetriever,
     stored_chunk_to_document,
 )
-from .retrieval.keyword_repository import PgKeywordRepository
-from .retrieval.pg_bm25_retriever import PgBM25Retriever
-from .rag import create_embeddings
-from .retrieval.reranker import BaseReranker, QwenReranker
-from .retrieval.rerank_retriever import RerankRetriever
-from ..security.retrieval_scope import RetrievalScope
-from .retrieval.chunk_repository import ChunkRepository
 from .retrieval.milvus_store import MilvusVectorStore
-from .retrieval.evidence_selection import select_evidence
-from .retrieval.evidence_expansion import expand_incident_candidates
-from uuid import UUID
-from ..model_usage import audited_scope
-from ..evaluation.trace import record_documents, record_scope
-
+from .retrieval.pg_bm25_retriever import PgBM25Retriever
+from .retrieval.rerank_retriever import RerankRetriever
+from .retrieval.reranker import BaseReranker, QwenReranker
 
 FINAL_K = 8
 FETCH_K = 30
@@ -53,7 +54,7 @@ class RetrievalService:
             reranker
             or QwenReranker(
                 endpoint=settings.rerank_url,
-                api_key=settings.chat_api_key,
+                api_key=SecretStr(settings.chat_api_key),
                 model=settings.rerank_model,
                 timeout_seconds=(
                     settings.rerank_timeout_seconds
@@ -183,5 +184,6 @@ class RetrievalService:
             record_documents('parent_context', documents)
         names = {str(kb_id): name for kb_id, name in scope.knowledge_base_names}
         for document in documents:
-            document.metadata["knowledge_base_name"] = names.get(document.metadata.get("knowledge_base_id"))
+            kb_id = document.metadata.get("knowledge_base_id")
+            document.metadata["knowledge_base_name"] = names.get(kb_id) if kb_id is not None else None
         return documents

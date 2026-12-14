@@ -4,7 +4,7 @@ from uuid import UUID
 
 from langchain_core.documents import Document
 
-_INCIDENT = re.compile(r"(?<![A-Za-z0-9_-])INC-\d{4}-\d{3,8}(?![A-Za-z0-9_-])", re.I)
+_INCIDENT = re.compile(r"(?<![A-Za-z0-9_-])INC-\d{4}-\d{3,8}(?![A-Za-z0-9_-])", re.IGNORECASE)
 
 
 def incident_identifiers(question):

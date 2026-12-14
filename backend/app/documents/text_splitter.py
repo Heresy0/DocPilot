@@ -5,15 +5,14 @@ from pathlib import Path
 
 from langchain_core.documents import Document
 
-from .document_splitter import ContentUnit, split_content_units
 from .document_cleaning import clean_text
-
+from .document_splitter import ContentUnit, split_content_units
 
 _TXT_HEADING = re.compile(
     r"^(?:第[一二三四五六七八九十百0-9]+[章节篇部].*|"
     r"\d+(?:\.\d+)*\s+\S.*)$"
 )
-_QUESTION = re.compile(r"^(?:Q\d+(?!\d)|Q\s*[:：]|问\s*[:：])", re.I)
+_QUESTION = re.compile(r"^(?:Q\d+(?!\d)|Q\s*[:：]|问\s*[:：])", re.IGNORECASE)
 _MD_HEADING = re.compile(r"^ {0,3}(#{1,6})(?:\s+(.+?)\s*|\s*)$")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _LIST = re.compile(r"^\s*(?:[-+*]|\d+[.)])\s+")
@@ -210,8 +209,7 @@ def _set_heading(headings: dict[int, str], level: int, title: str) -> None:
 def _table_cells(line: str) -> list[str]:
     """分隔单元格时保留转义竖线与行内代码中的竖线。"""
     line = line.strip()
-    if line.startswith("|"):
-        line = line[1:]
+    line = line.removeprefix("|")
     if line.endswith("|") and not line.endswith("\\|"):
         line = line[:-1]
     cells: list[str] = []
