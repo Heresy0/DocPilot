@@ -21,7 +21,7 @@ from backend.app.contracts.search import _has_payment_clause
 from backend.app.contracts.worker import DocumentWorker, RejectedDocument
 from backend.app.db.models import KnowledgeBase, KnowledgeBaseUserGrant, Tenant, User
 from backend.app.db.session import create_session_factory
-from backend.app.knowledge.retrieval.reranker import BaseReranker, RerankResult
+from backend.app.retrieval.reranker import BaseReranker, RerankResult
 from backend.app.security.oidc import OidcClaims, TokenVerificationError
 from scripts.contract_demo import pdf
 

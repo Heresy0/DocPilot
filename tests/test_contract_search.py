@@ -13,7 +13,7 @@ from backend.app.contracts.vector_backfill import BackfillResult, backfill_vecto
 from backend.app.contracts.vectors import ContractVectors
 from backend.app.db.models import KnowledgeBase, Tenant
 from backend.app.db.session import create_session_factory
-from backend.app.knowledge.retrieval.milvus_store import VectorStoreUnavailable, vector_record_id
+from backend.app.retrieval.milvus_store import VectorStoreUnavailable, vector_record_id
 
 
 def _make_versions(session, states=("ready", "ready")):

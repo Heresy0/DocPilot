@@ -1,84 +1,8 @@
+# Preserve binary fixtures and stable text checkouts across platforms.
 *.pdf binary
 *.docx binary
-
-# Corpus hashes and generated artifact checks must survive checkout on Windows.
-sample_docs/xinghai_base/** -text whitespace=cr-at-eol
-sample_docs/xinghai_expansion/** -text
-sample_docs/xinghai_nanqi/** -text
-evals/archive/** -text whitespace=cr-at-eol
-evals/current/** -text whitespace=cr-at-eol
-evals/quality_policy.json -text
-# These source files are byte-hashed by their frozen generated views/profiles.
-evals/scoring_rules.json -text whitespace=cr-at-eol
-evals/manufacturing_zh_lite_v1/profile.json -text whitespace=cr-at-eol
-evals/manufacturing_zh_lite_v1/scoring_rules.json -text whitespace=cr-at-eol
-evals/manufacturing_zh_lite_v1/demo_release.json -text whitespace=cr-at-eol
-evals/manufacturing_zh_lite_v1/*/single_turn.jsonl -text whitespace=cr-at-eol
-sample_docs/manufacturing_lite/** -text whitespace=cr-at-eol
-evals/manufacturing_lite/** -text whitespace=cr-at-eol
-scripts/manufacturing_corpus_data.py text eol=lf
-sample_docs/manufacturing_public_v2/** -text whitespace=cr-at-eol
-# Original/source asset whitespace is frozen by SHA256, including HTML tails.
-sample_docs/manufacturing_public_v2/documents/** -text -whitespace
-sample_docs/manufacturing_public_v2/originals/** -text -whitespace
-sample_docs/manufacturing_public_v2.sources.json -text
-evals/manufacturing_public_v2/** -text whitespace=cr-at-eol
-scripts/manufacturing_public_sources.py text eol=lf
-scripts/manufacturing_public_questions.py text eol=lf
-sample_docs/manufacturing_zh_v3/** -text whitespace=cr-at-eol
-sample_docs/manufacturing_zh_v3/documents/** -text -whitespace
-sample_docs/manufacturing_zh_v3/originals/** -text -whitespace
-sample_docs/manufacturing_zh_v3.sources.json -text
-evals/manufacturing_zh_v3/** -text whitespace=cr-at-eol
-scripts/*manufacturing_zh*.py text eol=lf
-sample_docs/ocr_independent_v1/** -text whitespace=cr-at-eol
-sample_docs/ocr_independent_v1/documents/** -text -whitespace
-evals/ocr_small_experiment_v1/** -text whitespace=cr-at-eol
-scripts/run_ocr_small_experiment.py text eol=lf
-evals/document_cleaning_v1/** -text whitespace=cr-at-eol
-
-# M0's new work-order pack is byte-hashed independently of historical suites.
-sample_docs/manufacturing_workorder_v1/** -text whitespace=cr-at-eol
-evals/manufacturing_workorder_v1/** -text whitespace=cr-at-eol
-evals/erpnext_zh_v1/** text eol=lf
-scripts/accept_erpnext_development.py text eol=lf
-# Deployment guard is recorded by its exact image SHA-256.
-deploy/isolated_demo/zero_runtime.py text eol=lf
-# Independent candidate dataset artifacts are byte-hashed.
-evals/manufacturing_gold_v1/** text eol=lf
-scripts/check_manufacturing_gold.py text eol=lf
-# New Chinese-only corpus references historical assets without rewriting them.
-sample_docs/manufacturing_zh_expansion_v1/** text eol=lf
-sample_docs/manufacturing_zh_expansion_v1/**/*.pdf binary
-docs/reports/manufacturing-zh-expansion-20261112-r1.json text eol=lf
-evals/manufacturing_gold_100_v1/** text eol=lf
-scripts/*manufacturing_gold_100*.py text eol=lf
-docs/reports/manufacturing-gold-100-20261112-r1.json text eol=lf
-evals/manufacturing_gold_100_live_v1/** text eol=lf
-scripts/*manufacturing_gold_live*.py text eol=lf
-scripts/manufacturing_gold_fixture_plan.py text eol=lf
-scripts/prepare_manufacturing_gold_runtime.py text eol=lf
-scripts/run_manufacturing_gold100_isolated.py text eol=lf
-sample_docs/manufacturing_zh_corrections_v2/** text eol=lf
-evals/manufacturing_gold_100_v2/** text eol=lf
-evals/manufacturing_gold_100_live_v2/** text eol=lf
-scripts/report_manufacturing_gold_v2_live.py text eol=lf
-evals/manufacturing_gold_100_v3/** text eol=lf
-evals/manufacturing_gold_7_live_v3/** text eol=lf
-scripts/manufacturing_gold_v3_seven_live.py text eol=lf
-scripts/report_manufacturing_gold_v3_seven.py text eol=lf
-scripts/manufacturing_gold_v3_live.py text eol=lf
-scripts/run_manufacturing_gold100_v3_isolated.py text eol=lf
-scripts/report_manufacturing_gold_v3_live.py text eol=lf
-evals/manufacturing_gold_100_live_v3/** text eol=lf
-tests/test_manufacturing_gold_v3_seven_live.py text eol=lf
-evals/manufacturing_gold_100_v4/** text eol=lf
-evals/manufacturing_gold_100_live_v4/** text eol=lf
-scripts/*manufacturing_gold*v4*.py text eol=lf
-evals/manufacturing_answer_contract_full_live_v1/** -text whitespace=cr-at-eol
-evals/manufacturing_generation_stability_v1/** -text whitespace=cr-at-eol
-
-# Contract-only text fixtures and deployment templates are checked as LF.
+*.sh text eol=lf
 deploy/contracts/** text eol=lf
 backend/app/contracts/static/** text eol=lf
+backend/app/static/** text eol=lf
 tests/fixtures/contract_*.json text eol=lf

@@ -9,8 +9,8 @@ from uuid import UUID
 
 from ..config import read_milvus_token_file, required_env
 from ..db.models import EMBEDDING_DIMENSION
-from ..knowledge.rag import create_embeddings
-from ..knowledge.retrieval.milvus_store import MilvusVectorStore, make_vector_records
+from ..retrieval.embeddings import create_embeddings
+from ..retrieval.milvus_store import MilvusVectorStore, make_vector_records
 
 
 @dataclass(slots=True)

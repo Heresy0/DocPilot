@@ -1,4 +1,2 @@
 -r requirements-contracts.txt
 pytest
-jsonschema==4.26.0
-locust==2.46.6

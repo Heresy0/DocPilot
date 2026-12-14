@@ -5,9 +5,9 @@ from time import monotonic
 
 from openai import OpenAI, OpenAIError
 
-from ..knowledge.request_budget import evidence_deadline
-from ..knowledge.retrieval.reranker import RerankError
 from ..model_usage import ModelCall
+from ..retrieval.request_budget import evidence_deadline
+from ..retrieval.reranker import RerankError
 from .search import candidate_matches
 
 _FIELD_LABELS = {

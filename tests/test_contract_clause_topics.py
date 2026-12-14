@@ -7,7 +7,7 @@ import pytest
 from backend.app.contracts.evidence import GroundedPaymentSummary, RankedPaymentSummary, clause_excerpt
 from backend.app.contracts.models import ContractChunk
 from backend.app.contracts.search import find_evidence, is_breach_question, is_termination_question
-from backend.app.knowledge.retrieval.reranker import RerankResult
+from backend.app.retrieval.reranker import RerankResult
 from scripts.contract_clause_holdout import generate_corpus
 
 

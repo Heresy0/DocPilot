@@ -8,10 +8,10 @@ from math import isfinite
 from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 
-from ..knowledge.keyword_tokenizer import tokenize_chinese
-from ..knowledge.retrieval.hybrid_retriever import create_hybrid_retriever
-from ..knowledge.retrieval.milvus_store import VectorStoreUnavailable
-from ..knowledge.retrieval.rerank_retriever import RerankRetriever
+from ..retrieval.hybrid_retriever import create_hybrid_retriever
+from ..retrieval.keyword_tokenizer import tokenize_chinese
+from ..retrieval.milvus_store import VectorStoreUnavailable
+from ..retrieval.rerank_retriever import RerankRetriever
 from ..security.retrieval_scope import RetrievalScope
 from .models import select_version_chunks
 

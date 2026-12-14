@@ -13,7 +13,7 @@ from sqlalchemy import MetaData, create_engine, event, inspect, select
 from backend.app.contracts.__main__ import upgrade
 from backend.app.contracts.config import ContractSettings
 from backend.app.contracts.evidence import GroundedPaymentSummary, RankedPaymentSummary, field_clues, payment_excerpt
-from backend.app.knowledge.retrieval.reranker import RerankError, RerankResult
+from backend.app.retrieval.reranker import RerankError, RerankResult
 from backend.app.contracts.main import create_app
 from backend.app.contracts.models import utcnow
 from backend.app.contracts.search import _has_payment_clause

@@ -17,7 +17,7 @@ from prometheus_client import (
 from pydantic import PrivateAttr
 from sqlalchemy import select
 
-from ..knowledge.retrieval.reranker import QwenReranker
+from ..retrieval.reranker import QwenReranker
 from .models import ContractTask
 
 _SECONDS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 15, 30, 60)

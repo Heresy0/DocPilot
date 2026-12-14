@@ -1,22 +1,10 @@
-"""Request-local, opt-in pipeline snapshots. No global logs or API debug fields."""
+"""仅在调用方显式开启时记录合同检索和模型用量。检索正文须通过授权范围检查。"""
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
 from math import isfinite
 from pathlib import PurePosixPath
-
-from prometheus_client import Counter
-
-from ..quality import capture as observation
-
-RAG_ROUTES = Counter("enterprise_rag_routes", "RAG strategy selections by phase", ["phase", "strategy"])
-RAG_REPAIRS = Counter("enterprise_rag_repairs", "Bounded answer repair outcomes", ["outcome"])
-RAG_FEEDBACK = Counter("enterprise_rag_feedback", "One evidence feedback round outcomes", ["outcome"])
-RAG_SCHEMA_REPAIRS = Counter("enterprise_rag_schema_repairs", "Structured output recovery generation outcomes", ["outcome"])
-RAG_BUDGET_REQUESTS = Counter("enterprise_rag_budget_requests", "One shared optional budget outcome per answer request", ["outcome", "reason"])
-RAG_FEEDBACK_FINAL = Counter("enterprise_rag_feedback_final", "Final answerability after accepted feedback regeneration; not semantic accuracy", ["answerable"])
-RAG_TERMINAL_RESULTS = Counter("enterprise_rag_terminal_results", "Terminal answer results before HTTP commit; not semantic accuracy", ["stage", "answerable"])
 
 
 @dataclass
@@ -27,12 +15,9 @@ class EvaluationTrace:
 
     def to_dict(self):
         return deepcopy({"query": self.query, "scope": self.scope, "stages": self.stages})
-
-
 _current: ContextVar["EvaluationTrace | None"] = ContextVar("evaluation_trace", default=None)
 
 
-# 给一次评测执行开启阶段轨迹，调用方在结束后读取轨迹评分或保存，用于离线复盘。
 @contextmanager
 def capture_trace():
     trace = EvaluationTrace()
@@ -56,7 +41,6 @@ def start_model_usage():
 
 
 def record_scope(query, scope):
-    observation.observe_resolution(query)
     trace = _current.get()
     if trace is not None:
         trace.query = query
@@ -70,9 +54,6 @@ def _in_scope(trace, metadata):
 
 
 def record_documents(stage, documents):
-    observation.observe_stage(stage, documents)
-    if stage in {"authorized_final", "feedback_evidence"}:
-        observation.observe_documents(documents)
     trace = _current.get()
     if trace is None:
         return
@@ -107,134 +88,3 @@ def record_documents(stage, documents):
             if type(value) in (int, float) and isfinite(value):
                 rows[-1][key] = value
     trace.stages[stage] = rows
-
-
-def record_context(context, *, stage="context"):
-    if stage == "context":
-        observation.observe_context(context)
-    trace = _current.get()
-    if trace is None:
-        return
-    rows = []
-    for item in context.items:
-        if str(item.knowledge_base_id) not in trace.scope.get("knowledge_base_ids", []):
-            rows.append({"scope_violation": True, "content": "", "document_name": ""})
-        else:
-            rows.append({"document_name": item.document_name, "content": item.content,
-                             "chunk_id": item.chunk_id, "citation_id": item.citation_id,
-                             "policy": item.policy,
-                             "evidence_role": item.evidence_role,
-                             "quality": item.quality,
-                             "parser": item.parser,
-                             "cleaning_version": item.cleaning_version,
-                             "matched_incident_ids": list(item.matched_incident_ids),
-                             "knowledge_base_id": str(item.knowledge_base_id)})
-            if item.parent_id:
-                rows[-1]['parent_id'] = item.parent_id
-    trace.stages[stage] = rows
-    trace.stages[stage + "_status"] = [{"incomplete_reason": context.incomplete_reason}]
-
-
-def record_calculations(records):
-    trace = _current.get()
-    if trace is not None:
-        trace.stages["calculations"] = deepcopy(records)
-
-
-def record_context_selection(decision):
-    trace = _current.get()
-    if trace is not None:
-        trace.stages["context_selection"] = [deepcopy(decision)]
-
-
-def record_answer_decision(*, stage, answerable, reason=None, temporal=None):
-    """Structured outcome only; never collect hidden model reasoning."""
-    if stage in {'pre_generation', 'generation_error', 'validation', 'final'} and type(answerable) is bool:
-        RAG_TERMINAL_RESULTS.labels(stage, str(answerable).lower()).inc()
-    decision = {"stage": stage, "answerable": answerable, "reason": reason, "temporal": deepcopy(temporal)}
-    observation.observe_diagnostic('answer_decisions', decision)
-    trace = _current.get()
-    if trace is not None:
-        trace.stages.setdefault("answer_decisions", []).append(decision)
-
-
-def record_answer_completion(records):
-    observation.observe_diagnostic('answer_completion', {"decisions": records})
-    trace = _current.get()
-    if trace is not None:
-        trace.stages['answer_completion'] = deepcopy(records)
-
-
-def record_answer_generation(response, claims, coverage, *, changed, validation_errors, stage="answer_generation"):
-    """Opt-in visible first answer/coverage only, never hidden reasoning or public API fields."""
-    data = {"response": response.model_dump(mode='json'), "claims": deepcopy(claims),
-                "coverage": deepcopy(coverage), "completion_changed": changed,
-                "validation_errors": list(validation_errors)}
-    observation.observe_diagnostic(stage, data)
-    trace = _current.get()
-    if trace is not None:
-        trace.stages[stage] = [data]
-
-
-def record_conversation_resolution(question, resolved, history_count):
-    trace = _current.get()
-    if trace is not None:
-        trace.stages['conversation_resolution'] = [{
-            "question": question, "retrieval_question": resolved, "history_count": history_count,
-        }]
-
-
-def record_memory_event(outcome, item_count, conflict_count):
-    """Counts only: never copy summary values, quotes or model reasoning to diagnostics."""
-    trace = _current.get()
-    if trace is not None:
-        trace.stages['conversation_memory'] = [{"outcome": outcome, "item_count": item_count, "conflict_count": conflict_count}]
-
-
-def record_agent_event(event):
-    """Visible actions/limits only; no hidden reasoning or credentials."""
-    trace = _current.get()
-    if trace is not None:
-        trace.stages.setdefault("agent_decisions", []).append(deepcopy(event))
-
-
-def record_rag_event(event):
-    """Visible plans, strategy transitions and repair outcomes, opt-in only."""
-    observation.observe_diagnostic('rag_routing', event)
-    kind = event.get("kind")
-    if kind in {"plan", "retrieval_route", "strategy_transition"}:
-        strategy = event.get("selected_strategy", event.get("strategy"))
-        if strategy in {"standard", "reflective", "agentic"}:
-            RAG_ROUTES.labels(kind, strategy).inc()
-    if kind == "repair":
-        RAG_REPAIRS.labels(event["outcome"]).inc()
-    if kind == "feedback":
-        RAG_FEEDBACK.labels(event["outcome"]).inc()
-    if kind == 'schema_repair':
-        RAG_SCHEMA_REPAIRS.labels(event['outcome']).inc()
-    if kind == 'feedback_final' and type(event.get('answerable')) is bool:
-        RAG_FEEDBACK_FINAL.labels(str(event['answerable']).lower()).inc()
-    if kind == 'budget':
-        limited_by = event.get('limited_by')
-        reason = limited_by if limited_by in {'calls', 'tokens', 'time', 'searches', 'reads'} else 'none'
-        used = bool(event.get('calls') or event.get('reads') or event.get('searches', 1) > 1)
-        RAG_BUDGET_REQUESTS.labels('limited' if reason != 'none' else 'used' if used else 'unused', reason).inc()
-    trace = _current.get()
-    if trace is not None:
-        trace.stages.setdefault("rag_routing", []).append(deepcopy(event))
-
-
-def record_agent_retrieval(snapshot):
-    trace = _current.get()
-    if trace is not None:
-        trace.stages.setdefault("agent_retrieval", []).append(deepcopy(snapshot))
-        for row in snapshot.get("stages", {}).get("model_usage", []):
-            record_model_usage(row)
-
-
-def record_feedback_retrieval(snapshot):
-    trace = _current.get()
-    if trace is not None:
-        trace.stages.setdefault("feedback_retrieval", []).append(deepcopy(snapshot))
-        for row in snapshot.get("stages", {}).get("model_usage", []):
-            record_model_usage(row)

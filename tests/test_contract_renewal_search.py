@@ -10,7 +10,7 @@ from backend.app.contracts.evidence import GroundedPaymentSummary, RankedPayment
 from backend.app.contracts.models import ContractChunk
 from backend.app.contracts.search import _has_renewal_clause, find_evidence, is_payment_question, is_renewal_question
 from backend.app.contracts.structured import extract_structured
-from backend.app.knowledge.retrieval.reranker import RerankResult
+from backend.app.retrieval.reranker import RerankResult
 
 
 @pytest.mark.parametrize("text", [

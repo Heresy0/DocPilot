@@ -52,6 +52,8 @@ def test_qwen_requires_separate_consent_on_every_submission(workspace, qwen, mon
 
     monkeypatch.setattr(httpx, "post", stub)
     config = client.get("/ui/config")
+    assert config.headers["cache-control"] == "no-store"
+    assert config.json()["workspaces"] == []
     assert config.json()["analysis_provider"] == "qwen" and ORIGIN not in config.text
     assert "synthetic-test-only" not in config.text
     client.get("/health/dependencies")

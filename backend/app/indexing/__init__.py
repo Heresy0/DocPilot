@@ -1,2 +1,0 @@
-# document_indexing_job_service 管理队列和任务状态。document_indexing_worker 负责文件交接、执行与恢复。
-# document_indexing_service 建立当前分块和向量索引。vector_sync_service 处理向量导入及过期数据清理。

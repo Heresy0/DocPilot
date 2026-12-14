@@ -5,8 +5,9 @@ on:
     paths:
       - 'backend/app/**'
       - 'deploy/contracts/**'
-      - 'tests/test_contract*.py'
-      - 'tests/fixtures/**'
+      - 'tests/**'
+      - '.dockerignore'
+      - 'pytest.ini'
       - 'scripts/contract_*.py'
       - 'requirements*.txt'
       - '.github/workflows/contracts-ci.yml'
@@ -61,7 +62,7 @@ jobs:
         env:
           CONTRACT_TEST_DATABASE_URL: postgresql+psycopg://contracts_test:ephemeral_ci_postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/contracts_test
           CONTRACT_TEST_AMQP_URL: amqp://contracts_test:ephemeral_ci_rabbitmq@127.0.0.1:${{ job.services.rabbitmq.ports[5672] }}/contracts_test
-        run: python -m pytest -q tests/test_contract*.py
+        run: python -m pytest -q tests
 
   mobile-layout:
     runs-on: ubuntu-latest
@@ -70,6 +71,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check contract login and refresh
+        run: node --test tests/frontend/auth.test.mjs
       - name: Check archive filters and mobile layouts
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.62.1

@@ -5,9 +5,9 @@ from langchain_core.callbacks import (
 from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 
-from backend.app.knowledge.retrieval import reranker as reranker_module
-from backend.app.knowledge.retrieval.rerank_retriever import RerankRetriever
-from backend.app.knowledge.retrieval.reranker import QwenReranker
+from backend.app.retrieval import reranker as reranker_module
+from backend.app.retrieval.rerank_retriever import RerankRetriever
+from backend.app.retrieval.reranker import QwenReranker
 
 
 class StaticRetriever(BaseRetriever):
