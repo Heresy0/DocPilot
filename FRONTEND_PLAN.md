@@ -1,17 +1,17 @@
 # DocPilot 前后端分离与前端重构方案
 
-2026-12-14 · 第一阶段设计评审 · 基线 `main@c695f74` · 本地分支 `codex/docpilot-frontend`
+2026-12-14 · 独立工程、功能迁移与隔离验收 · 基线 `main@c695f74` · 本地分支 `codex/docpilot-frontend`
 
 [桌面交互原型](design/docpilot/index.html) · [手机交互预览](design/docpilot/mobile.html) · [并排查看截图](design/docpilot/review.html) · [体验路径与验证方法](design/docpilot/README.md)
 
-本次交付到原型为止。合成样例与正式数据隔离，设计确认后才建立正式前端工程。上线 8012 另需明确批准。保留 8000、8001、8012、Alice 身份绑定、现有部署配置、数据、卷、索引及原件。只做本地分阶段提交，不推送、不建 PR、不合并。
+设计已经确认。第二至五阶段的实现位于 [frontend](frontend/README.md)，[隔离验收记录](deploy/contracts/frontend-acceptance.md)与[切换及回退手册](deploy/contracts/frontend.md)分别说明实测结果和发布操作。正式 8012 尚未切换，需单独确认。保留 8000、8001、8012、Alice 身份绑定、现有配置、数据、卷、索引及原件。仅本地分阶段提交。
 
 ## 1. 迁移基线
 
 - [项目入口](README.md)、[现平台架构](CONTRACT_PLATFORM_V1.md)、[部署](deploy/contracts/README.md)、[分析](deploy/contracts/analysis.md)、[运维](deploy/contracts/operations.md) 描述的是独立合同平台。项目旧记录中的通用知识库启动方式、端口和工作区切换不适用。这里的五阶段指前端迁移，与合同平台已完成的五阶段分开跟踪。
-- [当前工作台](backend/app/contracts/static/index.html) 登录后进入档案，横向切换档案、智能检索、任务与记录。[交互代码](backend/app/contracts/static/workspace.js) 负责会话、列表、详情、上传复核、检索及原件，[管理代码](backend/app/contracts/static/operations.js) 负责五类任务与记录视图。[原 CSS](backend/app/contracts/static/workspace.css) 包含移动表格、抽屉和窄屏表单。
-- [服务入口](backend/app/contracts/main.py) 同时托管 HTML、四个静态资源、公开运行时配置和业务路由。[浏览器配置](backend/app/api/frontend.py) 和[登录模块](backend/app/static/auth.js) 以当前合同版本为准。仅从标签 `sopilot-final` 指向的 `67e28b1` 读取设计资源，不切换标签或恢复历史应用。
-- 业务依据为 [api.py](backend/app/contracts/api.py)、[schemas.py](backend/app/contracts/schemas.py)、[analysis.py](backend/app/contracts/analysis.py)、[terms.py](backend/app/contracts/terms.py)、[amendments.py](backend/app/contracts/amendments.py)、[administration.py](backend/app/contracts/administration.py)、[grants.py](backend/app/contracts/grants.py)。下表核对了 21 + 4 + 4 + 3 个业务路由。清单编号供后续测试追踪，列出目标和验收条件，不代表已经接入。
+- 基线 `c695f74` 的内嵌工作台由 `backend/app/contracts/static/` 的 HTML、CSS、workspace.js、operations.js 和共享 auth.js 组成。登录先进入档案，横向切换检索、任务与记录。旧资源随基线提交保留，分离版改由 [Caddy](frontend/Caddyfile) 托管构建结果，登录进入智能分析。
+- [服务入口](backend/app/contracts/main.py)继续提供公开配置和业务路由。浏览器按[公开配置](backend/app/api/frontend.py)完成 [OIDC 登录](frontend/src/auth/session.ts)。仅从标签 `sopilot-final` 指向的 `67e28b1` 读取设计资源，不切换标签或恢复历史应用。
+- 业务依据为 [api.py](backend/app/contracts/api.py)、[schemas.py](backend/app/contracts/schemas.py)、[analysis.py](backend/app/contracts/analysis.py)、[terms.py](backend/app/contracts/terms.py)、[amendments.py](backend/app/contracts/amendments.py)、[administration.py](backend/app/contracts/administration.py)、[grants.py](backend/app/contracts/grants.py)。下表核对了 21 + 4 + 4 + 3 个业务路由。清单编号与第 8 节的验收记录对应。[测试](tests/test_contract_boundary.py)将清单与后端 OpenAPI 的请求方法、路径逐一比对。
 
 ## 2. 用户路径与界面约定
 
@@ -100,14 +100,14 @@
 ## 4. 分离方案与不可破坏的边界
 
 ```text
-浏览器 ── 同源 Caddy（未来继续在回环 8012 对外）
+浏览器 ── 同源 Caddy（默认回环 8012）
             ├─ / 和带哈希的静态资源 → 独立前端镜像内的 Vite dist
             └─ /api/*、/ui/config → 内网 FastAPI
 浏览器 ── 公开 issuer 的授权、令牌、退出端点 → Keycloak
 ```
 
-- **工程**。设计确认后建 `frontend/`，Vite + 严格 TypeScript + HTML/CSS + ES Modules + Fetch + SVG，不引入框架。用 `src/api` 处理请求与响应校验，`auth` 管理会话，`layouts`/ `components` 管理壳和公共控件，`pages` 按分析、档案、任务、历史、管理拆分，`types`、`styles` 和 `utils` 只提取共享内容。原型的样本与模拟逻辑不进入正式包。
-- **开发与生产**。Vite 仅代理到隔离 API，独立测试 realm、client、回调和 Web Origins。正式拟用 Node 多阶段构建，Caddy 镜像只含静态产物和配置。保留路径、请求头、multipart、响应码、文件流与下载头，API 和资源不存在时不能回退到 HTML。网关和 API 上传限制兼容 multipart 额外 64 KiB。健康检查和指标限内部用途。
+- `frontend/` 使用 Vite + 严格 TypeScript + HTML/CSS + ES Modules + Fetch + SVG，不引入框架。用 `src/api` 处理请求与响应校验，`auth` 管理会话，`layouts`/ `components` 管理壳和公共控件，`pages` 按分析、档案、任务、历史、管理拆分，`types`、`styles` 和 `utils` 只提取共享内容。原型的样本与模拟逻辑不进入正式包。
+- Vite 仅代理到隔离回环地址，使用独立测试 realm、client、回调和 Web Origins。部署采用 Node 多阶段构建，Caddy 镜像只含静态产物和配置。保留路径、请求头、multipart、响应码、文件流与下载头，API 和资源不存在时不能回退到 HTML。网关和 API 上传限制兼容 multipart 额外 64 KiB。网关透传 `/health/ready`，依赖详情和指标保留在内部。
 - **配置和响应头**。`GET /ui/config` 继续由 FastAPI 返回 issuer、client_id、max_upload_bytes、base_path、workspaces、analysis_provider，不嵌入密钥。HTML 与配置 no-store，API private, no-store，哈希资产才长缓存。按部署校验 issuer 的协议与主机，网关 HTML 的 CSP 只允许同源脚本、样式、字体，connect-src 额外允许精确 issuer 源，img-src 允许同源和 data，frame-src 允许 blob，base-uri 和 frame-ancestors 为 none，form-action 同源。保留 no-referrer、nosniff，不放宽跨域。
 - **身份**。授权码 + PKCE S256，随机 state 和 verifier 按 base_path 写入短期 sessionStorage，10 分钟内一次消费。先移除回调参数，再核对 state、有效期、可选 iss。令牌只在内存，展示用声明不能授权。到期前 45 秒内并发复用一次刷新，保留令牌轮换。退出先清本地状态再用 id_token_hint 回到本前缀，刷新或旧请求不得恢复已结束会话。保留既有 issuer、受众、JWKS 服务端验证与绑定。
 - **请求与错误**。GET 与令牌交换沿用 20 秒，配置 15 秒，POST 和下载 60 秒作为迁移基线。以会话代次、请求序号和 AbortController 防串页。401 清会话，403 提示绑定或权限，404 统一不可用并清敏感内容，409 重取后再确认，413 提醒上限，422 就地纠错，429 和 5xx 说明稍后重试。写入、上传和可能涉及模型的请求不自动重放。切换原件、关闭浮层、撤权或退出都清 iframe、摘录和对象 URL。问题、原文和令牌不进入地址、日志或持久缓存。
@@ -125,17 +125,17 @@
 | 自动版本差异、字形级高亮 | 已支持指定版本对比和分析查询上一发布版，无持续预计算、PDF 字形坐标或 DOCX 在线排版服务 | 按需取差异，片段高亮、PDF 页码和 DOCX 锚点定位，提供授权原件下载。若需字形级定位再评估解析产物 |
 | 自由对话、多库任意组合 | 仅支持受限的合同查询、上一分析页限定追问，library_id 为单库 | 全部可读、单库、指定合同、单历史版本四种范围。其他问题明确告知限制，不扩大业务或更改检索逻辑 |
 
-## 6. 后续阶段与验收门槛
+## 6. 阶段与验收条件
 
 | 阶段 | 交付和依赖 | 退出条件 |
 | --- | --- | --- |
-| 一 · 当前 | 本方案、合成原型、桌面与手机截图、浏览器检查 | 确认首页、结果证据、档案、详情和任务中心设计。此处暂停 |
+| 一 · 原型 | 本方案、合成原型、桌面与手机截图、浏览器检查 | 首页、结果证据、档案、详情和任务中心设计已确认 |
 | 二 · 工程与认证 | 搭建 frontend、类型与组件、运行时配置、开发代理、登录退出、加载与错误状态 | 严格类型检查、配置失败、PKCE、并发刷新、401、退出竞态和空权限测试通过 |
 | 三 · 核心路径 | D01–D09、Q01–Q04，档案版本、检索分析、原件和追问 | 合成 PDF 和 DOCX 贯通，逐条核验引用、缺项、分页、版本、金额口径及授权矩阵 |
 | 四 · 完整迁移 | R01–R09、T01–T03、Q05–Q07、A01–A04，补齐可访问性与错误路径 | 按 32 项清单逐项记录正反例。复核冲突、失败恢复、部门继承、撤权及跨租户拒绝通过 |
 | 五 · 隔离验收与切换准备 | 独立前端镜像、Caddy、Compose、CI、回退手册；保留现行前端可回退版本后才清理旧资源 | 隔离环境全量测试、双版本回退演练与证据齐全，另行确认后才可切换 8012 |
 
-- 在现有 [CI](.github/workflows/contracts-ci.yml) 增加 frontend 和网关路径触发、锁文件安装、类型检查、单测、构建、浏览器端到端与 Compose 校验。保留 [认证用例](tests/frontend/auth.test.mjs)、[15 档宽度检查](tests/contract_layout.cjs) 的行为保证，迁移其静态路径依赖。保留 Python 离线和 PostgreSQL、RabbitMQ 集成测试、词法与 Milvus 替身冒烟。
+- [CI](.github/workflows/contracts-ci.yml) 已增加前端路径触发、锁文件安装、类型检查、单测、构建、浏览器端到端与网关校验。[认证用例](frontend/tests/auth.test.mjs)和[15 档宽度检查](frontend/tests/browser.mjs)现使用独立工程。保留 Python 离线和 PostgreSQL、RabbitMQ 集成测试、词法与 Milvus 替身冒烟。
 - 在全新项目名、端口、网络、数据库、向量集合、对象命名空间、卷及 Keycloak 域中验证登录、回调、退出、真实上传到发布、OCR、失败重试、索引、历史原件、证据撤权和跨租户访问。验证授权全关、分别开启、同时开启、翻页、追问、回退、失败与超时均无授权重放。仅用合成文件和本地替身，不接触正式数据。
 - 发布前记录旧前端及 API 镜像摘要、Compose 组合、配置和健康基线，演练同一套 API 契约下旧入口恢复。新入口异常时恢复原入口、镜像与端口映射，不自动回滚 SQL、重建索引或覆盖卷。不得把隔离验收当作正式发布批准。
 
@@ -150,4 +150,13 @@
 | 原界面基线 | 既有 10 项 Node 认证测试和 15 档档案静态布局检查通过。未使用真实用户或合同，未做正式环境登录、业务接口、模型、容器或部署验收 |
 | 预览隔离 | 可以直接打开本地文件。另提供回环 18742 的可选静态预览，27 个公开文件与磁盘一致，无 API 转发。该端口与未来正式入口相互独立 |
 
-待确认的设计重点是首页输入与授权入口、三栏证据阅读、手机逐份对照、合同详情的版本与复核入口，以及任务状态表达。确认视觉后再启动第二阶段。
+## 8. 第二至五阶段交付
+
+| 部分 | 源码和验证 |
+| --- | --- |
+| 工程与认证 | [会话](frontend/src/auth/session.ts)、[API 封装](frontend/src/api/client.ts)、[布局](frontend/src/layouts/workspace.ts)，覆盖登录、回调、刷新、退出和失权清理 |
+| 核心业务 | [分析与原文](frontend/src/pages/analysis/)、[档案与版本](frontend/src/pages/archive/)，沿用全部已发布接口及现有模型授权语义 |
+| 完整迁移 | [任务中心](frontend/src/pages/tasks.ts)、[历史](frontend/src/pages/history.ts)、[系统管理](frontend/src/pages/admin.ts)、[复核和协议](frontend/src/pages/archive/)，按角色开放操作 |
+| 验收与发布准备 | [逐项实测](deploy/contracts/frontend-acceptance.md)、[独立镜像](frontend/Dockerfile)、[Compose](deploy/contracts/compose.yaml)、[发布与回退](deploy/contracts/frontend.md) |
+
+第 5 节记录的接口缺口保持原状。历史回看按当前权限重读证据，档案保持服务端创建倒序，任务显示真实阶段。

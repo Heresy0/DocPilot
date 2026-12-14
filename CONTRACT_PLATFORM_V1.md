@@ -14,10 +14,14 @@
 
 ## 组件和信任边界
 
+[前端工程](frontend/README.md)单独构建和发布。浏览器向同源 `/api/*` 发送访问令牌，`/ui/config` 仅包含公开运行参数。默认 8012 端口由 Caddy 持有，API 与监控通信保留在 Compose 网络。详见[迁移和回退步骤](deploy/contracts/frontend.md)。
+
 ```mermaid
 flowchart LR
-  U["合同档案 · 智能检索 · 任务与记录"] -->|"授权码 + PKCE"| K[Keycloak]
-  U -->|Bearer| A[FastAPI]
+  U["浏览器 · DocPilot"] -->|"授权码 + PKCE"| K[Keycloak]
+  U -->|"同源入口"| UI["Caddy · 前端镜像"]
+  UI -->|"HTML / CSS / JS / 字体"| F["Vite 静态产物"]
+  UI -->|"业务 API 和公开配置"| A[FastAPI]
   A -->|验签| K
   A -->|权限、版本、筛选、审计| P[(PostgreSQL)]
   A --> G[LangGraph]

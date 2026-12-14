@@ -1,4 +1,4 @@
-// Run with the same playwright-core package and CHROME_BIN as tests/contract_layout.cjs.
+// Run with the same playwright-core package and CHROME_BIN as frontend/tests/browser.mjs.
 // Every navigation uses an offline file. Screenshots are opt-in with --capture.
 const { strict: assert } = require('node:assert');
 const { join } = require('node:path');

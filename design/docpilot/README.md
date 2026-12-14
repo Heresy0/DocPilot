@@ -36,4 +36,4 @@
 
 2026-12-14 在本机 Chrome 158、Playwright Core 1.62.1 上检查了 7 个视图和 27 档宽度（320–1920 px），共 189 组。另测引用与高亮、合成下载、逐次授权、精确原文、筛选、历史追问、跨页比较、版本差异、只读入口、模拟建档、OCR、失败重试、手机导航、截图尺寸和评审页链接。截图是桌面 1440 × 900 和手机视口 390 × 844 的浏览器实际输出，未做实体手机或生产环境验收。
 
-`check.cjs` 复用仓库 [静态布局用例](../../tests/contract_layout.cjs) 的 Node、`playwright-core`、`CHROME_BIN` 和 `NODE_PATH` 设置。运行 `node design/docpilot/check.cjs` 检查，不启动服务。加 `--capture` 会重新生成 `shots/` 下的 15 张截图。加 `--quick` 仅运行关键交互。此测试脚本不进入正式前端。
+`check.cjs` 与[前端浏览器用例](../../frontend/tests/browser.mjs)共用 Node、`playwright-core` 和 `CHROME_BIN`。在仓库根目录安装前端依赖后，可在 PowerShell 设置 `$env:NODE_PATH = (Resolve-Path frontend/node_modules).Path`。运行 `node design/docpilot/check.cjs` 检查，不启动服务。加 `--capture` 会重新生成 `shots/` 下的 15 张截图。加 `--quick` 仅运行关键交互。此测试脚本不进入正式前端。

@@ -2,11 +2,11 @@
 
 ## 部署选择
 
-[一键演示和基础部署](README.md)说明从零配置的方法。已有实例升级时沿用原项目名、环境文件、网络、持久卷、身份客户端和密钥。下列文件按表中顺序叠加。
+[一键演示和基础部署](README.md)说明从零配置的方法。由单镜像切换到双镜像时，先阅读[入口切换与回退手册](frontend.md)。已有实例升级时沿用原项目名、环境文件、网络、持久卷、身份客户端和密钥。下列文件按表中顺序叠加。
 
 | 文件 | 服务和作用 |
 | --- | --- |
-| `compose.yaml` | API、迁移、Outbox、文档 Worker、PostgreSQL、RabbitMQ。可选 `local-oidc` 和 `local-redis` |
+| `compose.yaml` | 前端 Caddy、API、迁移、Outbox、文档 Worker、PostgreSQL、RabbitMQ。可选 `local-oidc` 和 `local-redis` |
 | `compose.options.yaml` | 新开发环境的 OCR、本地分析和缓存参数。一键演示自动加载，现有发布沿用原启动文件组合 |
 | `compose.local-models.yaml` | 本机混合模式的 Milvus、重排和模型网络。预先准备[模型及私有参数](local-models.md) |
 | `compose.services.yaml` | 独立的索引 Worker、加密缓存 Redis、合同 MinIO 与初始化任务 |
@@ -26,7 +26,7 @@ compose_contracts() {
     --profile local-oidc "$@"
 }
 compose_contracts config --quiet
-compose_contracts build api
+compose_contracts build api frontend
 compose_contracts up -d --no-build --wait
 compose_contracts ps -a
 ```
@@ -35,9 +35,9 @@ compose_contracts ps -a
 
 ## 任务与权限
 
-- 「处理任务」按合同库、版本和状态核对进度，展开每次解析或索引执行。先解决文件、依赖或索引异常，再由有权限的编辑者重试。等待 OCR 复核的版本须先完成逐页确认。
-- 「我的查询」按发起人和当前可读范围返回历史记录。打开依据前重新核对版本、片段和权限。追问保留上次查看的版本范围。
-- 「操作记录」提供档案变更轨迹。「权限管理」支持直接授权、部门继承和撤销。管理员确认目标对象及当前权限后保存。遇到 HTTP 409 先刷新复核，避免覆盖另一位管理员的修改。「授权记录」保存修改前后权限。不得仅依靠前端隐藏按钮控制访问。
+- 「任务中心」按合同库、版本和状态核对进度，展开每次解析或索引执行。先解决文件、依赖或索引异常，再由有权限的编辑者重试。等待 OCR 复核的版本须先完成逐页确认。
+- 「最近分析」按发起人和当前可读范围返回历史记录。打开依据前重新核对版本、片段和权限。追问保留上次查看的版本范围。
+- 「操作审计」提供档案变更轨迹。「系统管理」支持直接授权、部门继承和撤销。管理员确认目标对象及当前权限后保存。遇到 HTTP 409 先刷新复核，避免覆盖另一位管理员的修改。「权限变更」保存修改前后权限。不得仅依靠前端隐藏按钮控制访问。
 - 令牌校验要求正确的签发方、受众、签名和有效时间。若刚登录即返回 401，先核对主机、虚拟机及身份服务时钟和签发时间，再检查 JWKS 可达性。403 可检查本地用户绑定和启用状态。不要将令牌、完整凭据、真实合同或私有配置写入日志和仓库。
 
 ## 原件、解析结果和缓存
@@ -55,7 +55,7 @@ compose_contracts exec -T contract-artifacts python /opt/contracts/contract_arti
 
 ## 监控与故障处理
 
-- `/health/ready` 用于就绪检查。`/health/dependencies` 检查已配置依赖。`/metrics` 提供任务、阶段、缓存和请求性能指标。对外部署时限制健康详情和指标端点的访问。
+- `/health/ready` 用于就绪检查。`/health/dependencies` 检查已配置依赖。`/metrics` 提供任务、阶段、缓存和请求性能指标。Caddy 只代理 `/health/ready`。依赖详情和指标通过内部 `api:8000` 访问，Prometheus 仍使用原采集目标。
 - Grafana 默认仅监听 [127.0.0.1:8312](http://127.0.0.1:8312/d/contract-ops)。登录账号 `admin`，初始密码取自生成的 `dashboard_password.key`。快速部署使用其单独的端口和密钥。
 - [八条规则](monitor/alerts.yml)覆盖服务不可用、死信、积压、租约超时、失败任务、HTTP 错误、慢检索和嵌入失败。Alertmanager 默认只保留本地状态，未配置外部接收人。失败任务告警包括历史失败记录，调查后再决定是否重试。
 - 先查失败阶段、队列和租约，再核验当前版本的索引覆盖。修复索引前先运行 `python -m backend.app.contracts backfill-vectors --verify-existing` 检查计划，在具备写权限的进程中加 `--apply` 执行。任务仍在处理时避免手动重复发布。
