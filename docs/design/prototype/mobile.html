@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DocPilot · 手机交互预览</title>
+  <link rel="icon" href="./assets/ribbon.svg">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eef0f5; color: #475467; font: 13px "Segoe UI","Microsoft YaHei UI",sans-serif; }
+    main { min-height: 100dvh; display: grid; place-content: center; gap: 14px; padding: 14px; }
+    nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    a { color: #5753c8; text-decoration: none; }
+    iframe { display: block; width: 390px; height: min(844px, calc(100dvh - 76px)); border: 0; border-radius: 20px; background: #fff; box-shadow: 0 0 0 1px #d9dce8,0 12px 40px #30345612; }
+    @media (max-width: 470px) {
+      main { display: block; padding: 0; }
+      nav { display: none; }
+      iframe { width: 100%; height: 100dvh; border-radius: 0; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <nav>DocPilot · 390 px 手机预览 <a id="desktop" href="./index.html">桌面版 ↗</a></nav>
+    <iframe title="DocPilot 手机交互原型"></iframe>
+  </main>
+  <script>
+    const pages = ['home','result','archive','detail','tasks','admin','history','consent','evidence','versions'];
+    const hash = pages.includes(location.hash.slice(1)) ? location.hash : '';
+    document.getElementById('desktop').href = './index.html'+hash;
+    document.querySelector('iframe').src = './index.html'+hash;
+  </script>
+</body>
+</html>

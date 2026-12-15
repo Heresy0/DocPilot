@@ -1,0 +1,15 @@
+-r base.txt
+pika==1.3.2
+
+# 有界的合同证据检索与分析图
+langgraph==1.2.11
+langgraph-checkpoint==4.2.0
+langgraph-prebuilt==1.1.0
+langgraph-sdk==0.4.4
+websockets==16.0
+
+# 合同原件专用的 S3 客户端
+boto3==1.42.30
+botocore==1.42.30
+s3transfer==0.16.0
+jmespath==1.0.1

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file:; font-src 'self' file:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>DocPilot · 设计预览</title>
+  <link rel="icon" href="./assets/ribbon.svg">
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./icons.js"></script>
+  <script defer src="./samples.js"></script>
+  <script defer src="./analysis.js"></script>
+  <script defer src="./records.js"></script>
+  <script defer src="./prototype.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到主内容</a>
+  <div id="app">
+    <aside id="sidebar" aria-label="工作区导航"></aside>
+    <button type="button" id="nav-shade" tabindex="-1" data-do="nav" aria-label="关闭导航" hidden></button>
+    <div id="workspace">
+      <header id="bar"></header>
+      <main id="main" tabindex="-1"></main>
+    </div>
+  </div>
+  <div id="popup" hidden></div>
+  <dialog id="layer" aria-labelledby="layer-title"></dialog>
+  <dialog id="overlay" aria-labelledby="overlay-title"></dialog>
+  <div id="message" role="status" aria-live="polite"></div>
+  <noscript>请启用 JavaScript 查看离线交互原型。此预览仅含合成资料。</noscript>
+</body>
+</html>

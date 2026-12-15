@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 from sqlalchemy import Numeric, and_, cast, func, select
 
-from .models import ContractFieldReview, ContractVersion
+from ..db.contracts import ContractFieldReview, ContractVersion
 from .schemas import Label, RequestModel
 
 

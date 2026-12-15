@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from itertools import pairwise
 
-from .models import ContractChunk, ContractVersion, select_version_chunks
+from ..db.contracts import ContractChunk, ContractVersion, select_version_chunks
 from .structured import extract_structured
 
 _MAX_CHUNKS = 2_000

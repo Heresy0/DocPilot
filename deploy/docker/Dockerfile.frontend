@@ -1,0 +1,15 @@
+FROM node:24-alpine AS build
+WORKDIR /ui
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY frontend/tsconfig.json frontend/vite.config.ts frontend/index.html ./
+COPY frontend/src ./src
+COPY frontend/public ./public
+RUN npm run build
+
+FROM caddy:2-alpine
+COPY --from=build /ui/dist/ /srv/
+COPY deploy/caddy/Caddyfile deploy/caddy/start.sh /etc/docpilot/
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT ["/bin/sh", "/etc/docpilot/start.sh"]

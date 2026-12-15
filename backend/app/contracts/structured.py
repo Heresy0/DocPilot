@@ -7,7 +7,7 @@ import unicodedata
 from datetime import date
 from decimal import Decimal
 
-from .search import _CLAUSE_MATCHERS, _quote_body, is_nonoperative
+from ..retrieval.search import _CLAUSE_MATCHERS, _quote_body, is_nonoperative
 
 EXTRACTION_VERSION = "contract-structured-v4"
 # Carry forward IDs for unchanged sources and values so earlier reviews still apply.

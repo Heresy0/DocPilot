@@ -8,8 +8,8 @@
 /ssh-config.local
 .env
 .env.*
-!deploy/contracts/.env.example
-!deploy/contracts/.env.local-models.example
+!deploy/compose/.env.example
+!deploy/compose/.env.local-models.example
 
 # Python and editors
 .venv/
@@ -31,17 +31,28 @@ Thumbs.db
 *.sqlite-wal
 /tmp/
 /data/
+/deploy/compose/models/
 /output/
 /evals/reports/
 /evals/system_config.local.json
 /.codex-remote-attachments/
 /prototypes/
-/docs/
+/notes/
+# Only version project documentation. Keep interview material and local drafts private.
+/docs/*
+!/docs/design/
+!/docs/architecture/
+!/docs/deployment/
+!/docs/evaluation/
+!/docs/DEVELOPMENT.md
 /MANUFACTURING_RAG_INTERVIEW_CHEATSHEET.md
 /项目面试问答.md
 /scripts/build_interview_handbook.py
 
-# Existing host-only deployment files. Use deploy/contracts for this application.
+# Existing host-only deployment files. Use deploy/compose for new deployments.
+# Preserve old local bind targets without publishing duplicates.
+/deploy/contracts/contracts-realm.json
+/deploy/contracts/model_fixture.py
 /compose.yaml
 /monitoring/
 /docker/postgres/Dockerfile

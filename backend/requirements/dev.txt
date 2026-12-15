@@ -1,0 +1,2 @@
+-r contracts.txt
+pytest
