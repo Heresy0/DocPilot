@@ -3,15 +3,15 @@ name: Contract platform CI
 on:
   pull_request:
     paths:
-      - 'backend/app/**'
+      - 'backend/**'
       - 'frontend/**'
-      - 'FRONTEND_PLAN.md'
-      - 'deploy/contracts/**'
-      - 'tests/**'
+      - 'docs/**'
+      - 'deploy/**'
+      - 'scripts/**'
+      - 'AGENTS.md'
+      - 'README.md'
       - '.dockerignore'
       - 'pytest.ini'
-      - 'scripts/contract_*.py'
-      - 'requirements*.txt'
       - '.github/workflows/contracts-ci.yml'
   push:
     branches: [main, 'codex/contract-*', 'codex/docpilot-*']
@@ -56,15 +56,15 @@ jobs:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: |
-            requirements.txt
-            requirements-contracts.txt
-            requirements-dev.txt
-      - run: python -m pip install -r requirements-dev.txt
+            backend/requirements/base.txt
+            backend/requirements/contracts.txt
+            backend/requirements/dev.txt
+      - run: python -m pip install -r backend/requirements/dev.txt
       - name: Run contract offline and integration tests
         env:
           CONTRACT_TEST_DATABASE_URL: postgresql+psycopg://contracts_test:ephemeral_ci_postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/contracts_test
           CONTRACT_TEST_AMQP_URL: amqp://contracts_test:ephemeral_ci_rabbitmq@127.0.0.1:${{ job.services.rabbitmq.ports[5672] }}/contracts_test
-        run: python -m pytest -q tests
+        run: python -m pytest -q backend/tests
 
   frontend:
     runs-on: ubuntu-latest
@@ -104,12 +104,12 @@ jobs:
         run: python -m pip install pypdf==6.19.0 requests==2.34.2
       - name: Verify isolated Compose, lexical seed, and real Milvus backfill and retrieval
         run: |
-          docker compose --env-file deploy/contracts/.env.example -f deploy/contracts/compose.yaml -f deploy/contracts/compose.options.yaml --profile local-oidc --profile local-redis config --quiet
-          docker compose --env-file deploy/contracts/.env.example -f deploy/contracts/compose.yaml -f deploy/contracts/compose.options.yaml -f deploy/contracts/compose.hybrid.yaml --profile local-oidc --profile hybrid-fixture config --quiet
-          docker compose --env-file deploy/contracts/.env.example --env-file deploy/contracts/.env.local-models.example -f deploy/contracts/compose.yaml -f deploy/contracts/compose.options.yaml -f deploy/contracts/compose.local-models.yaml config --quiet
-          python -m py_compile deploy/contracts/local_reranker.py
-          python -m scripts.contract_quickstart --action prepare --name ci
-          python -m deploy.contracts.hybrid_smoke
+          docker compose --env-file deploy/compose/.env.example -f deploy/compose/compose.yaml -f deploy/compose/compose.options.yaml --profile local-oidc --profile local-redis config --quiet
+          docker compose --env-file deploy/compose/.env.example -f deploy/compose/compose.yaml -f deploy/compose/compose.options.yaml -f deploy/compose/compose.hybrid.yaml --profile local-oidc --profile hybrid-fixture config --quiet
+          docker compose --env-file deploy/compose/.env.example --env-file deploy/compose/.env.local-models.example -f deploy/compose/compose.yaml -f deploy/compose/compose.options.yaml -f deploy/compose/compose.local-models.yaml config --quiet
+          python -m py_compile deploy/docker/local_reranker.py
+          python -m scripts.development.quickstart --action prepare --name ci
+          python -m scripts.evaluation.hybrid_smoke
       - name: Show isolated service status on failure
         if: failure()
-        run: docker compose --project-name enterprise-contracts-hybrid-ci --env-file deploy/contracts/.env.example -f deploy/contracts/compose.yaml -f deploy/contracts/compose.options.yaml -f deploy/contracts/compose.hybrid.yaml --profile local-oidc --profile hybrid-fixture ps -a
+        run: docker compose --project-name enterprise-contracts-hybrid-ci --env-file deploy/compose/.env.example -f deploy/compose/compose.yaml -f deploy/compose/compose.options.yaml -f deploy/compose/compose.hybrid.yaml --profile local-oidc --profile hybrid-fixture ps -a
