@@ -2,7 +2,7 @@
 
 在同一工作台里管理合同版本，按公司比较付款期限、违约责任、续约和解除条件。每个结论可以回到具体的合同、版本和原文位置。
 
-[架构与五阶段清单](CONTRACT_PLATFORM_V1.md) · [从空环境部署](deploy/contracts/README.md) · [运行维护](deploy/contracts/operations.md) · [评测与限制](deploy/contracts/quality.md) · [持续集成](.github/workflows/contracts-ci.yml)
+[开发指南](DEVELOPMENT.md) · [架构与五阶段清单](CONTRACT_PLATFORM_V1.md) · [从空环境部署](deploy/contracts/README.md) · [运行维护](deploy/contracts/operations.md) · [评测与限制](deploy/contracts/quality.md) · [持续集成](.github/workflows/contracts-ci.yml)
 
 [原生 Web 前端](frontend/README.md)使用 Vite、TypeScript 和 HTML/CSS 独立构建。Caddy 托管静态资源，将业务请求和登录配置转发到内网 FastAPI。合同权限、版本选择和原件读取由后端校验。见 [32 项功能对照](FRONTEND_PLAN.md)与[部署及回退](deploy/contracts/frontend.md)。
 
@@ -38,7 +38,7 @@ python -m scripts.contract_quickstart --action start
 
 ## 从哪里读源码
 
-建议跟着一份合同走一遍“上传 → 解析 → 复核发布 → 查询 → 回看原文”。
+建议跟着一份合同走一遍“上传 → 解析 → 复核发布 → 查询 → 回看原文”。可按[开发指南](DEVELOPMENT.md)中的示例运行测试，逐步核对授权、版本和证据。
 
 | 要跟踪的操作 | 源码入口 |
 | --- | --- |
