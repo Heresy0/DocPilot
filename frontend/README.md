@@ -49,6 +49,6 @@ npm.cmd --prefix frontend run test:browser
 - 嵌入模板的数据一律按文本转义。只有本地编写的模板和图标构造标记。对话框、页面、会话各自取消所属请求，旧响应不可在新页面绘制。关闭原件时回收 Blob URL。
 - 权限由 API 最终裁定。403 或 404 清除当前视图和最近记录，重新加载后按最新权限显示。历史追问绑定 trace，原件请求绑定合同和版本。下载后保存在用户设备的副本不受页面清理控制。
 - 主题解析与模型归纳各自授权，授权只出现在本次提交的请求体。修改输入或切换范围即清除。翻页只可复用已识别的主题，不能重放授权。错误或停止等待后不自动重发写入、上传和查询。
-- 新增契约时同步维护 [32 项功能清单](../FRONTEND_PLAN.md)、类型、浏览器夹具和[路由测试](../tests/test_contract_boundary.py)。模拟资料和截图位于 [design/docpilot](../design/docpilot/) 或测试目录，不会打入运行镜像。
+- 新增契约时同步维护 [32 项功能清单](../FRONTEND_PLAN.md)、类型、浏览器夹具和[路由测试](../tests/test_contract_boundary.py)。模拟资料和截图位于 [docs/design/prototype](../docs/design/prototype/) 或测试目录，不会打入运行镜像。
 
 本地字体 Noto Sans SC 随 [SIL Open Font License](public/FONT-OFL.txt) 分发。灰紫折带标志沿用项目已确认的视觉资产。

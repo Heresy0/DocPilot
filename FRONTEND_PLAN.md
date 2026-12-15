@@ -2,7 +2,7 @@
 
 2026-12-14 · 独立工程、功能迁移与隔离验收 · 基线 `main@c695f74` · 本地分支 `codex/docpilot-frontend`
 
-[桌面交互原型](design/docpilot/index.html) · [手机交互预览](design/docpilot/mobile.html) · [并排查看截图](design/docpilot/review.html) · [体验路径与验证方法](design/docpilot/README.md)
+[桌面交互原型](docs/design/prototype/index.html) · [手机交互预览](docs/design/prototype/mobile.html) · [并排查看截图](docs/design/prototype/review.html) · [体验路径与验证方法](docs/design/prototype/README.md)
 
 设计已经确认。第二至五阶段的实现位于 [frontend](frontend/README.md)，[隔离验收记录](deploy/contracts/frontend-acceptance.md)与[切换及回退手册](deploy/contracts/frontend.md)分别说明实测结果和发布操作。正式 8012 尚未切换，需单独确认。保留 8000、8001、8012、Alice 身份绑定、现有配置、数据、卷、索引及原件。仅本地分阶段提交。
 
@@ -27,7 +27,7 @@
 
 ### 视觉与交互
 
-- 从历史 `backend/app/static/index.html` 取灰紫折带和同组线性 SVG，保留图标与页标的一致性。独立带上 Noto Sans SC 可变字体和原 [SIL OFL](design/docpilot/assets/FONT-OFL.txt)。参考历史 `styles.css` 最后生效的简洁版、文档中心和 `app.js` 的引用预览、范围切换及过期响应处理。
+- 从历史 `backend/app/static/index.html` 取灰紫折带和同组线性 SVG，保留图标与页标的一致性。独立带上 Noto Sans SC 可变字体和原 [SIL OFL](docs/design/prototype/assets/FONT-OFL.txt)。参考历史 `styles.css` 最后生效的简洁版、文档中心和 `app.js` 的引用预览、范围切换及过期响应处理。
 - 主色 `#5753C8`，选中 `#EEEDFB`，工作区 `#F5F6F8`，侧栏 `#FAFBFC`，正文 `#253044`，边线 `#E1E5EC`，Ask DocPilot `#8B7CB5`，折带 `#B7B2DE`。仅输入框和浮层用轻阴影。标题约 34–38 px，页面标题 18–22 px，正文 14–15 px，辅助文字 12–13 px，间距以 4 px 的倍数为主。
 - 保留历史约 820 px 的问答内容区和留白，按本轮要求居中 Ask DocPilot。桌面侧栏约 228 px，可折叠。阅读与证据可独立滚动。空间不足时证据改用抽屉，手机导航改用菜单，表格转逐条信息组。窄屏不裁字段、不要求横向拖动整页。
 - 采用原生按钮、标签、表单、表格、对话框和可展开区域。键盘可操作，打开浮层移入焦点，Esc 关闭并返回触发处。输入法组合期间 Enter 不提交，Shift+Enter 换行。错误、缺项、异步完成使用可读文字与状态播报，不能仅依赖颜色。

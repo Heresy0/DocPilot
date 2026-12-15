@@ -1,6 +1,8 @@
 # DocPilot 设计评审
 
-[打开交互原型](index.html) · [手机交互预览](mobile.html) · [桌面与手机截图对照](review.html) · [实施方案与 32 项接口清单](../../FRONTEND_PLAN.md)
+> 这是前端分离前的交互原型，使用合成数据。运行中的工作台请从[前端工程](../../../frontend/README.md)进入。
+
+[打开交互原型](index.html) · [手机交互预览](mobile.html) · [桌面与手机截图对照](review.html) · [实施方案与 32 项接口清单](../../../FRONTEND_PLAN.md)
 
 第一阶段原型只使用本地合成资料，不请求业务接口、Keycloak 或模型。所有更改只存在于当前页，刷新恢复初始样例。请勿输入真实合同或账号信息。
 
@@ -8,7 +10,7 @@
 
 保留本目录结构，直接用 Chrome 或 Edge 打开 `index.html`、`mobile.html` 或 `review.html`。三个页面都能从本地文件运行，无需安装依赖。手机预览在桌面使用 390 px 宽的交互视窗，实际手机按屏幕宽度显示。评审页支持左右方向键切换、打开原尺寸图片和跳转原型。
 
-也可以在仓库根目录运行 `node design/docpilot/serve.cjs`，访问[本机预览](http://127.0.0.1:18742/)或[截图对照](http://127.0.0.1:18742/review.html)。这个可选进程只在回环地址 18742 提供列出的静态文件，不代理 API，不提供仓库目录。启动时将文件载入内存，改动后直接打开本地文件即可看到最新版。在前台运行时按 Ctrl+C 停止。
+也可以在仓库根目录运行 `node docs/design/prototype/serve.cjs`，访问[本机预览](http://127.0.0.1:18742/)或[截图对照](http://127.0.0.1:18742/review.html)。这个可选进程只在回环地址 18742 提供列出的静态文件，不代理 API，不提供仓库目录。启动时将文件载入内存，改动后直接打开本地文件即可看到最新版。在前台运行时按 Ctrl+C 停止。
 
 ## 建议体验路径
 
@@ -36,4 +38,4 @@
 
 2026-12-14 在本机 Chrome 158、Playwright Core 1.62.1 上检查了 7 个视图和 27 档宽度（320–1920 px），共 189 组。另测引用与高亮、合成下载、逐次授权、精确原文、筛选、历史追问、跨页比较、版本差异、只读入口、模拟建档、OCR、失败重试、手机导航、截图尺寸和评审页链接。截图是桌面 1440 × 900 和手机视口 390 × 844 的浏览器实际输出，未做实体手机或生产环境验收。
 
-`check.cjs` 与[前端浏览器用例](../../frontend/tests/browser.mjs)共用 Node、`playwright-core` 和 `CHROME_BIN`。在仓库根目录安装前端依赖后，可在 PowerShell 设置 `$env:NODE_PATH = (Resolve-Path frontend/node_modules).Path`。运行 `node design/docpilot/check.cjs` 检查，不启动服务。加 `--capture` 会重新生成 `shots/` 下的 15 张截图。加 `--quick` 仅运行关键交互。此测试脚本不进入正式前端。
+`check.cjs` 与[前端浏览器用例](../../../frontend/tests/browser.mjs)共用 Node、`playwright-core` 和 `CHROME_BIN`。在仓库根目录安装前端依赖后，可在 PowerShell 设置 `$env:NODE_PATH = (Resolve-Path frontend/node_modules).Path`。运行 `node docs/design/prototype/check.cjs` 检查，不启动服务。加 `--capture` 会重新生成 `shots/` 下的 15 张截图。加 `--quick` 仅运行关键交互。此测试脚本不进入正式前端。

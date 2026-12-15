@@ -36,7 +36,10 @@ Thumbs.db
 /evals/system_config.local.json
 /.codex-remote-attachments/
 /prototypes/
-/docs/
+/notes/
+# Only version project documentation. Keep interview material and local drafts private.
+/docs/*
+!/docs/design/
 /MANUFACTURING_RAG_INTERVIEW_CHEATSHEET.md
 /项目面试问答.md
 /scripts/build_interview_handbook.py
