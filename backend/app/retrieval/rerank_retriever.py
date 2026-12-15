@@ -8,7 +8,7 @@ from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 from pydantic import Field
 
-from ..evaluation.trace import record_documents
+from ..observability.trace import record_documents
 from .reranker import BaseReranker, RerankError
 
 logger = logging.getLogger(__name__)

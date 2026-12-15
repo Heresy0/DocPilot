@@ -5,8 +5,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from backend.app.contracts import version_diff
-from backend.app.contracts.models import ContractChunk, ContractVersion
 from backend.app.contracts.version_diff import VersionDiffError, compare_versions
+from backend.app.db.contracts import ContractChunk, ContractVersion
 
 
 @pytest.fixture

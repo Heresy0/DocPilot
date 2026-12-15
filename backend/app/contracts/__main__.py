@@ -10,21 +10,21 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
 
-from ..config import required_env
+from ..core.config import database_url, storage_root
+from ..core.environment import required_env
 from ..db.bootstrap import bootstrap_initial_tenant
 from ..db.session import create_database_engine, create_session_factory
-from .broker import run_consumer, run_relay
-from .config import database_url, storage_root
-from .objects import Originals, reconcile
-from .storage import recover_orphans
-from .vector_backfill import backfill_vectors
-from .vectors import ContractVectors
-from .worker import DocumentWorker
+from ..retrieval.vectors import ContractVectors
+from ..storage.local import recover_orphans
+from ..storage.objects import Originals, reconcile
+from ..workers.broker import run_consumer, run_relay
+from ..workers.vector_backfill import backfill_vectors
+from ..workers.worker import DocumentWorker
 
 
 def upgrade(engine):
     config = Config()
-    config.set_main_option("script_location", str(Path(__file__).parent / "migrations"))
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[2] / "migrations"))
     config.set_main_option("version_table", "contract_schema_version")
     with engine.begin() as connection:
         if engine.dialect.name == "postgresql":
@@ -56,7 +56,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 
     if args.command == "queue-metrics":
-        from .telemetry import run_queue_exporter
+        from ..observability.telemetry import run_queue_exporter
         run_queue_exporter(required_env("CONTRACT_AMQP_URL"), os.getenv("CONTRACT_QUEUE_NAME", "contract.documents"),
                            os.getenv("CONTRACT_INDEX_QUEUE", ""))
         return

@@ -1,6 +1,6 @@
 import pytest
 
-from backend.app.contracts.synthesis import LocalSynthesis, synthesize, verified_contrasts, verified_lines
+from backend.app.analysis.synthesis import LocalSynthesis, synthesize, verified_contrasts, verified_lines
 
 
 def sample():
@@ -42,6 +42,7 @@ def test_analysis_local_model_has_no_external_endpoint(url):
 
 def test_analysis_model_selects_verified_comparisons_only(monkeypatch):
     import json
+
     import httpx
     draft = sample()
     choices = {line["citation"]: [line["sentence"]] for line in draft["lines"]}

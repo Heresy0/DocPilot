@@ -1,9 +1,9 @@
 from prometheus_client import CollectorRegistry
 from sqlalchemy import select
-
-from backend.app.contracts.cache import ContractCache, TTL
-from backend.app.db.models import KnowledgeBaseUserGrant
 from test_contract_api import auth, create_record, make_pdf, run_job, upload, workspace
+
+from backend.app.db.models import KnowledgeBaseUserGrant
+from backend.app.retrieval.cache import TTL, ContractCache
 
 
 class Memory:
@@ -39,21 +39,21 @@ def test_cache_binds_encrypted_value_to_scope_and_recovers_from_poisoning():
 
 
 def test_cache_version_change_and_immediate_revocation_override_cache_hits(workspace, monkeypatch):
-    from backend.app.contracts import api
+    from backend.app.analysis import comparison
     record = create_record(workspace, "CACHE-1")
     first = upload(workspace, record, make_pdf("The buyer shall pay within 17 days."))
     assert run_job(workspace, first) == "succeeded"
     client = workspace.client
     saved = Memory()
     client.app.state.contract_cache = ContractCache(saved, CollectorRegistry(), bytes(range(32)))
-    original = api.find_evidence
+    original = comparison.find_evidence
     lookups = []
 
     def record_reads(*args, **kwargs):
         lookups.append(kwargs["topic"])
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(api, "find_evidence", record_reads)
+    monkeypatch.setattr(comparison, "find_evidence", record_reads)
 
     def query(me="viewer", **extra):
         result = client.post("/api/contracts/compare", headers=auth(me),

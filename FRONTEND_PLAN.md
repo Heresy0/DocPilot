@@ -10,8 +10,8 @@
 
 - [项目入口](README.md)、[现平台架构](CONTRACT_PLATFORM_V1.md)、[部署](deploy/contracts/README.md)、[分析](deploy/contracts/analysis.md)、[运维](deploy/contracts/operations.md) 描述的是独立合同平台。项目旧记录中的通用知识库启动方式、端口和工作区切换不适用。这里的五阶段指前端迁移，与合同平台已完成的五阶段分开跟踪。
 - 基线 `c695f74` 的内嵌工作台由 `backend/app/contracts/static/` 的 HTML、CSS、workspace.js、operations.js 和共享 auth.js 组成。登录先进入档案，横向切换检索、任务与记录。旧资源随基线提交保留，分离版改由 [Caddy](frontend/Caddyfile) 托管构建结果，登录进入智能分析。
-- [服务入口](backend/app/contracts/main.py)继续提供公开配置和业务路由。浏览器按[公开配置](backend/app/api/frontend.py)完成 [OIDC 登录](frontend/src/auth/session.ts)。仅从标签 `sopilot-final` 指向的 `67e28b1` 读取设计资源，不切换标签或恢复历史应用。
-- 业务依据为 [api.py](backend/app/contracts/api.py)、[schemas.py](backend/app/contracts/schemas.py)、[analysis.py](backend/app/contracts/analysis.py)、[terms.py](backend/app/contracts/terms.py)、[amendments.py](backend/app/contracts/amendments.py)、[administration.py](backend/app/contracts/administration.py)、[grants.py](backend/app/contracts/grants.py)。下表核对了 21 + 4 + 4 + 3 个业务路由。清单编号与第 8 节的验收记录对应。[测试](tests/test_contract_boundary.py)将清单与后端 OpenAPI 的请求方法、路径逐一比对。
+- [服务入口](backend/app/main.py)继续提供公开配置和业务路由。浏览器按[公开配置](backend/app/api/frontend.py)完成 [OIDC 登录](frontend/src/auth/session.ts)。仅从标签 `sopilot-final` 指向的 `67e28b1` 读取设计资源，不切换标签或恢复历史应用。
+- 业务依据为 [路由汇总](backend/app/api/router.py)、[schemas.py](backend/app/contracts/schemas.py)、[分析图](backend/app/analysis/graph.py)、[terms.py](backend/app/contracts/terms.py)、[amendments.py](backend/app/contracts/amendments.py)、[administration.py](backend/app/api/administration.py)、[grants.py](backend/app/api/grants.py)。下表核对了 32 个业务路由。清单编号与第 8 节的验收记录对应。[测试](tests/test_contract_boundary.py)将清单与后端 OpenAPI 的请求方法、路径逐一比对。
 
 ## 2. 用户路径与界面约定
 

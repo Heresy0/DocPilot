@@ -42,11 +42,11 @@ python -m scripts.contract_quickstart --action start
 
 | 要跟踪的操作 | 源码入口 |
 | --- | --- |
-| 打开工作台、发出请求 | [网页](frontend/index.html) · [浏览器交互](frontend/src/main.ts) · [Caddy](frontend/Caddyfile) · [API 入口](backend/app/contracts/main.py) |
-| 验证登录、合同库权限与请求参数 | [身份验证](backend/app/security/oidc.py) · [授权](backend/app/security/authorization.py) · [合同接口](backend/app/contracts/api.py) |
-| 上传、后台处理、提取和复核字段 | [异步任务](backend/app/contracts/worker.py) · [文档解析](backend/app/contracts/document_ingest.py) · [结构化字段](backend/app/contracts/structured.py) |
-| 按公司比较付款期限与违约责任 | [分析流程](backend/app/contracts/analysis.py) · [查询计划](backend/app/contracts/query_plan.py) · [可选意图解析](backend/app/contracts/intent.py) |
-| 核对检索范围、版本与引用 | [合同检索](backend/app/contracts/search.py) · [混合检索与重排](backend/app/retrieval/) · [原文证据](backend/app/contracts/evidence.py) |
+| 打开工作台、发出请求 | [网页](frontend/index.html) · [浏览器交互](frontend/src/main.ts) · [Caddy](frontend/Caddyfile) · [API 入口](backend/app/main.py) |
+| 验证登录、合同库权限与请求参数 | [身份验证](backend/app/security/oidc.py) · [授权](backend/app/security/authorization.py) · [接口路由](backend/app/api/router.py) |
+| 上传、后台处理、提取和复核字段 | [异步任务](backend/app/workers/worker.py) · [文档解析](backend/app/documents/ingest.py) · [结构化字段](backend/app/contracts/structured.py) |
+| 按公司比较付款期限与违约责任 | [分析流程](backend/app/analysis/graph.py) · [查询计划](backend/app/analysis/query_plan.py) · [可选意图解析](backend/app/analysis/intent.py) |
+| 核对检索范围、版本与引用 | [合同检索](backend/app/retrieval/search.py) · [混合检索与重排](backend/app/retrieval/) · [原文证据](backend/app/analysis/evidence.py) |
 
 ## 开发与验证
 

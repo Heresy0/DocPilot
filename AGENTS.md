@@ -6,7 +6,7 @@ DocPilot 是合同档案管理与智能检索平台。SOPilot 和制造业的旧
 
 - 用 `git status --short --branch` 和 `git worktree list` 确认当前分支和工作目录。保留用户及其他会话的改动，只暂存本次任务涉及的文件。
 - 按需读 [项目说明](README.md)、[开发指南](DEVELOPMENT.md) 或 [架构与阶段计划](CONTRACT_PLATFORM_V1.md)。以当前检出的代码判断功能，以实际部署配置判断运行版本。
-- 前端从 [main.ts](frontend/src/main.ts) 进入，[Caddy](frontend/Caddyfile) 托管页面并代理接口，FastAPI 从 [main.py](backend/app/contracts/main.py) 进入。
+- 前端从 [main.ts](frontend/src/main.ts) 进入，[Caddy](frontend/Caddyfile) 托管页面并代理接口，FastAPI 从 [main.py](backend/app/main.py) 进入。
 
 ## 数据与权限
 

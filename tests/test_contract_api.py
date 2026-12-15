@@ -14,15 +14,15 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from backend.app.contracts.config import ContractSettings
-from backend.app.contracts.main import create_app
-from backend.app.contracts.models import ContractBase, ContractChunk, ContractExtraction, ContractFieldReview
-from backend.app.contracts.search import _has_payment_clause
-from backend.app.contracts.worker import DocumentWorker, RejectedDocument
+from backend.app.core.config import ContractSettings
+from backend.app.db.contracts import ContractBase, ContractChunk, ContractExtraction, ContractFieldReview
 from backend.app.db.models import KnowledgeBase, KnowledgeBaseUserGrant, Tenant, User
 from backend.app.db.session import create_session_factory
+from backend.app.main import create_app
 from backend.app.retrieval.reranker import BaseReranker, RerankResult
+from backend.app.retrieval.search import _has_payment_clause
 from backend.app.security.oidc import OidcClaims, TokenVerificationError
+from backend.app.workers.worker import DocumentWorker, RejectedDocument
 from scripts.contract_demo import pdf
 
 

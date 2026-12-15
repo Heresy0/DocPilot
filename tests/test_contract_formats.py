@@ -8,19 +8,28 @@ import pytest
 from docx import Document as WordDocument
 from pypdf import PdfWriter
 from sqlalchemy import func, select
-
-from backend.app.contracts import storage
-from backend.app.contracts.document_ingest import parse_contract_docx, parse_contract_pdf
-from backend.app.contracts.models import (
-    Contract, ContractOutbox, ContractStageRun, ContractTask, ContractVersion, select_version_chunks,
-)
-from backend.app.contracts.storage import InvalidContractFile, original_file, store_original
-from backend.app.contracts.worker import (
-    DocumentWorker, InvalidOcrReview, OcrReviewUnavailable, ocr_review_pages, review_ocr_version, retry_task,
-)
-from backend.app.db.models import User
 from test_contract_worker import contract_db, example_parse, queue_version
 
+from backend.app.db.contracts import (
+    Contract,
+    ContractOutbox,
+    ContractStageRun,
+    ContractTask,
+    ContractVersion,
+    select_version_chunks,
+)
+from backend.app.db.models import User
+from backend.app.documents.ingest import parse_contract_docx, parse_contract_pdf
+from backend.app.storage import local as storage
+from backend.app.storage.local import InvalidContractFile, original_file, store_original
+from backend.app.workers.worker import (
+    DocumentWorker,
+    InvalidOcrReview,
+    OcrReviewUnavailable,
+    ocr_review_pages,
+    retry_task,
+    review_ocr_version,
+)
 
 PDFS = Path(__file__).parent / "fixtures" / "pdfs"
 

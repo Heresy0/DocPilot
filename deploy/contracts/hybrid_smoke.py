@@ -16,7 +16,6 @@ from scripts.contract_demo import generate
 from .ci_smoke import _authenticated_fixture, _origin, _request, _upload_cases, _verify, _verify_gateway
 from .renewal_http_cases import verify_cases, write_corpus
 
-
 HERE = Path(__file__).resolve().parent
 DEFAULT_PROJECT = "enterprise-contracts-hybrid-ci"
 MODEL_ORIGIN = "http://contract-model-fixture:8080"
@@ -31,9 +30,9 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from backend.app.contracts.config import database_url
-from backend.app.contracts.models import Contract, ContractChunk, ContractTask, ContractVersion
-from backend.app.contracts.vectors import ContractVectors
+from backend.app.core.config import database_url
+from backend.app.db.contracts import Contract, ContractChunk, ContractTask, ContractVersion
+from backend.app.retrieval.vectors import ContractVectors
 from backend.app.db.session import create_database_engine, create_session_factory
 
 version_ids = [UUID(value) for value in json.load(sys.stdin)]
@@ -70,9 +69,9 @@ import sys
 import time
 from uuid import UUID
 
-from backend.app.contracts.config import database_url
-from backend.app.contracts.models import Contract, ContractVersion
-from backend.app.contracts.vectors import ContractVectors
+from backend.app.core.config import database_url
+from backend.app.db.contracts import Contract, ContractVersion
+from backend.app.retrieval.vectors import ContractVectors
 from backend.app.db.session import create_database_engine, create_session_factory
 from backend.app.security.retrieval_scope import RetrievalScope
 
@@ -104,7 +103,7 @@ import time
 import jwt
 from jwt.exceptions import ImmatureSignatureError
 
-from backend.app.contracts.config import ContractSettings
+from backend.app.core.config import ContractSettings
 from backend.app.security.oidc import OidcTokenVerifier, TokenVerificationError
 
 probe = json.load(sys.stdin)

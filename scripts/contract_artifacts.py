@@ -1,17 +1,17 @@
 """Mirror parsed versions into the private contract bucket. Run as a trusted operator only."""
 import argparse
-from contextlib import closing
-from hashlib import sha256
 import json
 import time
+from contextlib import closing
+from hashlib import sha256
 
 from sqlalchemy import select, text
 
-from backend.app.contracts.config import database_url
-from backend.app.contracts.models import ContractExtraction, ContractVersion, select_version_chunks
-from backend.app.contracts.objects import Originals
 from backend.app.contracts.terms import read_reviews
+from backend.app.core.config import database_url
+from backend.app.db.contracts import ContractExtraction, ContractVersion, select_version_chunks
 from backend.app.db.session import create_database_engine, create_session_factory
+from backend.app.storage.objects import Originals
 
 
 def snapshot(version, chunks, extraction, reviews):

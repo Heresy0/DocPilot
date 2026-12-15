@@ -2,10 +2,9 @@ import json
 
 import httpx
 import pytest
-
-from backend.app.contracts.synthesis import QwenSynthesis, configured_synthesis, synthesize
 from test_contract_api import auth, create_record, make_pdf, run_job, upload, workspace
 
+from backend.app.analysis.synthesis import QwenSynthesis, configured_synthesis, synthesize
 
 ORIGIN = "https://sample.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
 TEXT = "The buyer shall pay within 17 days."

@@ -8,10 +8,10 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.exc import IntegrityError
-
-from backend.app.contracts.models import ContractAmendment, ContractAudit, ContractChunk
-from backend.app.db.models import KnowledgeBase, KnowledgeBaseUserGrant, User
 from test_contract_api import auth, create_record, file_url, make_pdf, run_job, upload, workspace
+
+from backend.app.db.contracts import ContractAmendment, ContractAudit, ContractChunk
+from backend.app.db.models import KnowledgeBase, KnowledgeBaseUserGrant, User
 
 
 def grant(workspace, library, subject, permission):
@@ -185,7 +185,7 @@ def test_database_enforces_both_version_and_source_boundaries(workspace, documen
 
 def test_migration_from_contract0003_keeps_original_tables_and_creates_all_link_foreign_keys():
     config = Config()
-    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "backend/app/contracts/migrations"))
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "backend/migrations"))
     engine = create_engine("sqlite://")
     try:
         with engine.begin() as connection:

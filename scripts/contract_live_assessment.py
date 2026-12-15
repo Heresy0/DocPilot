@@ -1,13 +1,13 @@
 """Isolated local-model assessment. No existing project or API URL is accepted."""
 import argparse
-from ipaddress import IPv4Network
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import subprocess as sp
 import time
+from ipaddress import IPv4Network
+from pathlib import Path
 
 import requests
 
@@ -15,7 +15,6 @@ from deploy.contracts import hybrid_smoke as smoke
 from scripts.contract_mixed_corpus import materialize
 from scripts.contract_mixed_eval import Assessment, expect, save
 from scripts.contract_secrets import create
-
 
 HERE = Path(__file__).resolve().parents[1] / "deploy" / "contracts"
 OBS = r"""
@@ -34,7 +33,7 @@ with httpx.Client(timeout=5,trust_env=False) as c:
 TIMING = r"""
 import json
 from sqlalchemy import text
-from backend.app.contracts.config import database_url
+from backend.app.core.config import database_url
 from backend.app.db.session import create_database_engine
 with create_database_engine(database_url()).connect() as db:
     results=db.execute(text('''SELECT stage, status, count(*), avg(extract(epoch from finished_at-started_at)),

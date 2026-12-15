@@ -1,1 +1,1 @@
-"""Independent contract archive and retrieval workspace."""
+"""合同档案、条款复核、版本差异与补充协议。"""

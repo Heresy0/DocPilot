@@ -2,9 +2,9 @@ from decimal import Decimal
 
 import pytest
 
-from backend.app.contracts.models import ContractChunk
-from backend.app.contracts.query_plan import parse_comparison, QueryPlanError
+from backend.app.analysis.query_plan import QueryPlanError, parse_comparison
 from backend.app.contracts.structured import extract_structured
+from backend.app.db.contracts import ContractChunk
 
 
 def test_terms_and_ratios_are_grounded():
@@ -59,7 +59,8 @@ def test_held_field_corpus_retains_exact_citations_and_no_spurious_roles():
 
 def test_parser_preserves_pdf_table_row_anchor_and_clause_boundaries(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from backend.app.contracts import document_ingest as ingest
+
+    from backend.app.documents import ingest
     page = SimpleNamespace(number=7, text="第一条 总则\n第二条 付款", tables=[["甲方 | 远帆集团", "乙方 | 新月商贸"]])
     monkeypatch.setattr(ingest, "PdfReader", lambda _: SimpleNamespace(is_encrypted=False, pages=[page]))
     monkeypatch.setattr(ingest, "extract_pdf_pages", lambda *args, **kw: [page])
@@ -70,7 +71,7 @@ def test_parser_preserves_pdf_table_row_anchor_and_clause_boundaries(tmp_path, m
 
 
 def test_payment_daily_rate_does_not_silently_filter_by_penalty():
-    from backend.app.contracts.query_plan import parse_comparison
+    from backend.app.analysis.query_plan import parse_comparison
     assert parse_comparison("比较付款条件，每日1%的预付款是否合适").terms.penalty is None
 
 

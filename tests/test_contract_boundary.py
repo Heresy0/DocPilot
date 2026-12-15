@@ -1,11 +1,13 @@
 """Protect the standalone contract build and its authorization boundary."""
+import ast
 import re
+from importlib.util import resolve_name
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 from backend.app.api.frontend import browser_settings
-from backend.app.contracts.main import app
+from backend.app.main import app
 from backend.app.retrieval.milvus_store import MilvusVectorStore
 from backend.app.security.retrieval_scope import RetrievalScope
 
@@ -15,7 +17,8 @@ def test_standalone_application():
     assert not (root / "manufacturing").exists()
     assert not (root / "integrations").exists()
     assert not (root / "knowledge").exists()
-    assert not (root / "main.py").exists()
+    assert (root / "main.py").is_file()
+    assert not (root / "contracts/main.py").exists()
     assert not (root / "static" / "index.html").exists()
     assert not (root / "static" / "auth.js").exists()
     assert not (root / "contracts/static/index.html").exists()
@@ -60,7 +63,7 @@ def test_vector_search_requires_authorized_library_and_generation(monkeypatch):
 
 
 def test_contract_schema_has_only_contract_and_access_tables():
-    from backend.app.contracts.models import ContractBase
+    from backend.app.db.contracts import ContractBase
 
     names = set(ContractBase.metadata.tables)
     access = {
@@ -69,3 +72,23 @@ def test_contract_schema_has_only_contract_and_access_tables():
     }
     assert access | {"contracts", "contract_versions", "contract_chunks"} <= names
     assert all(name in access or name == "contracts" or name.startswith("contract_") for name in names)
+
+
+def test_business_modules_do_not_depend_on_http_routes():
+    app_dir = Path(__file__).resolve().parents[1] / "backend/app"
+    violations = []
+    for area in ("analysis", "contracts", "documents", "retrieval", "storage", "workers"):
+        for source in (app_dir / area).rglob("*.py"):
+            package = "backend.app." + ".".join(source.relative_to(app_dir).parent.parts)
+            for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.ImportFrom):
+                    origin = resolve_name("." * node.level + (node.module or ""), package)
+                    imports = [origin + "." + name.name for name in node.names]
+                elif isinstance(node, ast.Import):
+                    imports = [name.name for name in node.names]
+                else:
+                    continue
+                for name in imports:
+                    if (name + ".").startswith(("backend.app.api.", "backend.app.main.")):
+                        violations.append((source.name, node.lineno, name))
+    assert not violations

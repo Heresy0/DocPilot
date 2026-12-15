@@ -3,11 +3,10 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-
-from backend.app.contracts.models import ContractAccessAudit, ContractQueryTrace
-from backend.app.db.models import (Department, DepartmentMembership, KnowledgeBase,
-                                   KnowledgeBaseUserGrant, User)
 from test_contract_api import auth, create_record, make_pdf, run_job, upload, workspace
+
+from backend.app.db.contracts import ContractAccessAudit, ContractQueryTrace
+from backend.app.db.models import Department, DepartmentMembership, KnowledgeBase, KnowledgeBaseUserGrant, User
 
 
 def admin(workspace):

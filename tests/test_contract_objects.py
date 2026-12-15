@@ -2,10 +2,10 @@ from io import BytesIO
 from uuid import UUID
 
 import pytest
-
-from backend.app.contracts.models import ContractVersion
-from backend.app.contracts.objects import ObjectUnavailable, Originals, reconcile
 from test_contract_api import auth, create_record, file_url, make_pdf, upload, workspace
+
+from backend.app.db.contracts import ContractVersion
+from backend.app.storage.objects import ObjectUnavailable, Originals, reconcile
 
 
 class FakeS3:

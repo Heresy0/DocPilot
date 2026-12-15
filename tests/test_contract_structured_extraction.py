@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from backend.app.contracts.models import ContractChunk
 from backend.app.contracts.structured import EXTRACTION_VERSION, extract_structured
+from backend.app.db.contracts import ContractChunk
 
 
 def _chunk(chunk_id, text, *, page=None, kind=None, anchor=None):
@@ -137,7 +137,7 @@ def test_default_trigger_or_loss_window_is_not_a_remedy_deadline(quote):
     ("renewal", "有效期到期后自动顺延三个月。", "保修有效期到期后自动顺延三个月。"),
 ])
 def test_terms_require_an_operative_action_and_scoped_obligation(topic, operative, excluded):
-    from backend.app.contracts.search import _CLAUSE_MATCHERS
+    from backend.app.retrieval.search import _CLAUSE_MATCHERS
     assert _CLAUSE_MATCHERS[topic](operative)
     assert not _CLAUSE_MATCHERS[topic](excluded)
     result = extract_structured([_chunk("pair", operative + "\n" + excluded, page=3)])
@@ -145,7 +145,7 @@ def test_terms_require_an_operative_action_and_scoped_obligation(topic, operativ
 
 
 def test_renewal_excerpt_keeps_consecutive_decision_and_procedure_only():
-    from backend.app.contracts.evidence import clause_excerpt
+    from backend.app.analysis.evidence import clause_excerpt
     quote = "本协议到期不自动续签。续签必须提前三十日书面通知对方。"
     ref = {"chunk_id": "x", "text": "签收确认。"+quote+"对方应及时交货。"}
     assert clause_excerpt([ref], topic="renewal")["text"] == quote

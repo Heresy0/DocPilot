@@ -7,13 +7,13 @@ from langchain_core.documents import Document
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from backend.app.contracts.models import Contract, ContractBase, ContractChunk, ContractVersion, utcnow
-from backend.app.contracts.search import _vector_candidates, find_evidence
-from backend.app.contracts.vector_backfill import BackfillResult, backfill_vectors
-from backend.app.contracts.vectors import ContractVectors
+from backend.app.db.contracts import Contract, ContractBase, ContractChunk, ContractVersion, utcnow
 from backend.app.db.models import KnowledgeBase, Tenant
 from backend.app.db.session import create_session_factory
 from backend.app.retrieval.milvus_store import VectorStoreUnavailable, vector_record_id
+from backend.app.retrieval.search import _vector_candidates, find_evidence
+from backend.app.retrieval.vectors import ContractVectors
+from backend.app.workers.vector_backfill import BackfillResult, backfill_vectors
 
 
 def _make_versions(session, states=("ready", "ready")):

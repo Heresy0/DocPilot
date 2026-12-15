@@ -4,6 +4,8 @@
 !backend/
 !backend/app/
 !backend/app/**/*.py
+!backend/migrations/
+!backend/migrations/**/*.py
 **/__pycache__/
 **/.secrets/
 **/.env*

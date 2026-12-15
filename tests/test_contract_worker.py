@@ -12,14 +12,26 @@ from sqlalchemy import create_engine, event, func, select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.schema import CreateSchema, DropSchema
 
-from backend.app.contracts.broker import _configure_queues, _connect, _publish_event, handle_delivery, publish_next
-from backend.app.contracts.models import (
-    Contract, ContractBase, ContractChunk, ContractOutbox, ContractStageRun,
-    ContractTask, ContractVersion, utcnow,
+from backend.app.db.contracts import (
+    Contract,
+    ContractBase,
+    ContractChunk,
+    ContractOutbox,
+    ContractStageRun,
+    ContractTask,
+    ContractVersion,
+    utcnow,
 )
-from backend.app.contracts.worker import DocumentWorker, RejectedDocument, parse_contract_pdf, retry_task
 from backend.app.db.models import KnowledgeBase, Tenant
 from backend.app.db.session import create_session_factory
+from backend.app.workers.broker import (
+    _configure_queues,
+    _connect,
+    _publish_event,
+    handle_delivery,
+    publish_next,
+)
+from backend.app.workers.worker import DocumentWorker, RejectedDocument, parse_contract_pdf, retry_task
 
 
 @pytest.fixture

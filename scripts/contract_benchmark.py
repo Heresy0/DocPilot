@@ -12,7 +12,6 @@ from uuid import UUID
 
 from scripts.contract_demo import pdf
 
-
 SUITE = "contract-payment-benchmark-v1"
 COMPANIES = (
     ("A", "云砾数字有限公司", "北汀供应有限公司"),
@@ -328,12 +327,12 @@ def run_benchmark(output, *, corpus_factory=generate_corpus):
     from sqlalchemy import create_engine, event
 
     from backend.app.contracts.__main__ import upgrade
-    from backend.app.contracts.config import ContractSettings
-    from backend.app.contracts.main import create_app
-    from backend.app.contracts.worker import DocumentWorker
+    from backend.app.core.config import ContractSettings
     from backend.app.db.bootstrap import bootstrap_initial_tenant
     from backend.app.db.models import User
     from backend.app.db.session import create_session_factory
+    from backend.app.main import create_app
+    from backend.app.workers.worker import DocumentWorker
 
     output = Path(output)
     corpus = output / "corpus"

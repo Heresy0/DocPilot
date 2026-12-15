@@ -2,8 +2,7 @@ import json
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
-from uuid import uuid4
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from alembic import command
 from alembic.config import Config
@@ -12,16 +11,21 @@ from pypdf import PdfReader
 from pypdf.generic import IndirectObject
 from sqlalchemy import MetaData, create_engine, event, inspect, select
 
+from backend.app.analysis.evidence import (
+    GroundedPaymentSummary,
+    RankedPaymentSummary,
+    field_clues,
+    payment_excerpt,
+)
 from backend.app.contracts.__main__ import upgrade
-from backend.app.contracts.config import ContractSettings
-from backend.app.contracts.evidence import GroundedPaymentSummary, RankedPaymentSummary, field_clues, payment_excerpt
-from backend.app.retrieval.reranker import RerankError, RerankResult
-from backend.app.contracts.main import create_app
-from backend.app.contracts.models import utcnow
-from backend.app.contracts.search import _has_payment_clause
-from backend.app.contracts.worker import DocumentWorker, parse_contract_pdf
+from backend.app.core.config import ContractSettings
 from backend.app.db.bootstrap import bootstrap_initial_tenant
+from backend.app.db.contracts import utcnow
 from backend.app.db.session import create_session_factory
+from backend.app.main import create_app
+from backend.app.retrieval.reranker import RerankError, RerankResult
+from backend.app.retrieval.search import _has_payment_clause
+from backend.app.workers.worker import DocumentWorker, parse_contract_pdf
 from scripts.contract_demo import generate
 
 
@@ -52,7 +56,7 @@ def test_migration_is_independent_and_repeatable():
 def test_postgres_migration_defers_current_version_foreign_key():
     output = StringIO()
     config = Config(output_buffer=output)
-    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "backend/app/contracts/migrations"))
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "backend/migrations"))
     command.upgrade(config, "head", sql=True)
     statements = output.getvalue()
     assert statements.index("CREATE TABLE contract_versions") < statements.index("ADD CONSTRAINT fk_contract_current_version")
@@ -63,7 +67,7 @@ def test_vector_readiness_migration_preserves_existing_published_versions():
     engine = create_engine("sqlite://")
     try:
         config = Config()
-        config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "backend/app/contracts/migrations"))
+        config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "backend/migrations"))
         tenant_id, library_id, contract_id, version_id = [uuid4().hex for _ in range(4)]
         with engine.begin() as connection:
             config.attributes["connection"] = connection

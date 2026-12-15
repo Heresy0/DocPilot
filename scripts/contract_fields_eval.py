@@ -5,9 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from backend.app.contracts.models import ContractChunk
-from backend.app.contracts.structured import extract_structured, EXTRACTION_VERSION
-
+from backend.app.contracts.structured import EXTRACTION_VERSION, extract_structured
+from backend.app.db.contracts import ContractChunk
 
 FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "contract_field_checks.json"
 GOLD = "23bb509fe6dfa2f9bc5707c503d5630d75b59fc9c0461086196e67c2e6f57441"

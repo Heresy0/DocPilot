@@ -4,26 +4,24 @@ Creates a fresh random project, never accepts a target project name, does not
 start the web application or expose a port. Uses a private synthetic corpus.
 """
 import argparse
-from contextlib import contextmanager
-from ipaddress import IPv4Network
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import subprocess as sp
-import sys
 import time
+from contextlib import contextmanager
+from ipaddress import IPv4Network
+from pathlib import Path
 
 from scripts.contract_secrets import create
 
-
 ROOT = Path(__file__).resolve().parents[1] / "deploy" / "contracts"
 SEED = r"""
-from backend.app.contracts.objects import Originals
-from backend.app.contracts.models import Contract, ContractVersion, ContractTask, ContractOutbox, utcnow
-from backend.app.contracts.config import database_url, storage_root
-from backend.app.contracts.storage import store_original
+from backend.app.storage.objects import Originals
+from backend.app.db.contracts import Contract, ContractVersion, ContractTask, ContractOutbox, utcnow
+from backend.app.core.config import database_url, storage_root
+from backend.app.storage.local import store_original
 from backend.app.db.models import Tenant, KnowledgeBase
 from backend.app.db.session import create_database_engine, create_session_factory
 from datetime import timedelta

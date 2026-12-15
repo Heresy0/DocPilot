@@ -17,22 +17,22 @@
 
 以“比较长汀智能科技有限公司的付款期限和违约责任”为例。先打开 [API 测试](tests/test_contract_api.py)，搜索 `test_company_comparison_returns_payment_and_breach_sources_with_a_private_trace`。样例里，一份合同的付款期限从旧版 15 日改为 30 日，另一份只有违约条款。核对返回的两份合同，看看新版引用指向哪一页、缺少付款条款时如何表示，以及名称相似的公司和无权访问的合同如何被排除。
 
-1. **接收请求。** [应用入口](backend/app/contracts/main.py) 的 `create_app` 注册 [合同接口](backend/app/contracts/api.py) 和 [管理接口](backend/app/contracts/administration.py)。请求字段见 [schemas.py](backend/app/contracts/schemas.py)。从 `upload` 跟踪版本、原件和处理任务。
-2. **解析与发布。** 从 [消息投递](backend/app/contracts/broker.py) 进入 [DocumentWorker.run](backend/app/contracts/worker.py)，跟踪 `_parse_version` 和 `_publish`。对照 [PDF 与 DOCX 解析](backend/app/contracts/document_ingest.py) 和 [字段提取](backend/app/contracts/structured.py)。扫描页复核看 `submit_ocr_review`，字段修正看 `review_structured_field`。
-3. **逐份比较。** 示例走 `POST /api/contracts/compare`。从 `compare` 进入 [查询计划](backend/app/contracts/query_plan.py)，再看 `execute_comparison` 如何确定公司、可读合同、版本和各主题的证据。检索顺序看 [search.py](backend/app/contracts/search.py)，向量和重排看 [retrieval/](backend/app/retrieval/)。
-4. **核对出处。** 按返回的合同 ID、版本 ID 和片段 ID 追到 `get_context`，对照 [原文证据](backend/app/contracts/evidence.py) 核实页码和原句。历史查询从 `query_trace` 进入。查不到内容时，分别检查合同库授权、是否有已发布版本、该版本是否包含对应条款。
+1. **接收请求。** [应用入口](backend/app/main.py) 的 `create_app` 注册 [合同路由](backend/app/api/router.py) 和 [管理接口](backend/app/api/administration.py)。请求字段见 [schemas.py](backend/app/contracts/schemas.py)。从[版本接口](backend/app/api/versions.py)的 `upload` 跟踪版本、原件和处理任务。
+2. **解析与发布。** 从 [消息投递](backend/app/workers/broker.py) 进入 [DocumentWorker.run](backend/app/workers/worker.py)，跟踪 `_parse_version` 和 `_publish`。对照 [PDF 与 DOCX 解析](backend/app/documents/ingest.py) 和 [字段提取](backend/app/contracts/structured.py)。扫描页复核看 `submit_ocr_review`，[字段修正](backend/app/api/reviews.py)看 `review_structured_field`。
+3. **逐份比较。** 示例走 `POST /api/contracts/compare`。从[查询接口](backend/app/api/analysis.py)的 `compare` 进入 [查询计划](backend/app/analysis/query_plan.py)，再看 [execute_comparison](backend/app/analysis/comparison.py) 如何确定公司、可读合同、版本和各主题的证据。检索顺序看 [search.py](backend/app/retrieval/search.py)，向量和重排看 [retrieval/](backend/app/retrieval/)。
+4. **核对出处。** 按返回的合同 ID、版本 ID 和片段 ID 追到 `get_context`，对照 [原文证据](backend/app/analysis/evidence.py) 核实页码和原句。[历史查询](backend/app/analysis/history.py)从 `query_trace` 进入。查不到内容时，分别检查合同库授权、是否有已发布版本、该版本是否包含对应条款。
 
 ### 综合分析如何复用比较结果
 
-`POST /api/contracts/analyze` 进入 [analysis.py](backend/app/contracts/analysis.py) 的 `run_analysis`。先读 `Research.execute` 中的 LangGraph 连线，再跟踪 `plan → retrieve → read → summarize → finish`。`retrieve` 复用上面的 `execute_comparison`。按条件执行补充检索、[补充协议](backend/app/contracts/amendments.py)、[版本差异](backend/app/contracts/version_diff.py) 和辅助选句。`finish` 调用 `recheck` 再核对权限、版本和复核结果。
+`POST /api/contracts/analyze` 进入 [graph.py](backend/app/analysis/graph.py) 的 `run_analysis`。先读 `Research.execute` 中的 LangGraph 连线，再跟踪 `plan → retrieve → read → summarize → finish`。`retrieve` 复用上面的 `execute_comparison`。按条件执行补充检索、[补充协议](backend/app/contracts/amendments.py)、[版本差异](backend/app/contracts/version_diff.py) 和辅助选句。`finish` 调用 `recheck` 再核对权限、版本和复核结果。
 
-[主题解析](backend/app/contracts/intent.py) 和 [辅助选句](backend/app/contracts/synthesis.py) 独立授权。启用 Qwen 时，`qwen_plan_consent=true` 允许在检索前发送本次问题，即使最终没有命中。`generate=true` 和 `qwen_consent=true` 同时成立才允许发送本次问题、候选原句及必要的已复核比较项。翻页复用主题，追问单独授权。详见 [分析接口与数据范围](deploy/contracts/analysis.md)。
+[主题解析](backend/app/analysis/intent.py) 和 [辅助选句](backend/app/analysis/synthesis.py) 独立授权。启用 Qwen 时，`qwen_plan_consent=true` 允许在检索前发送本次问题，即使最终没有命中。`generate=true` 和 `qwen_consent=true` 同时成立才允许发送本次问题、候选原句及必要的已复核比较项。翻页复用主题，追问单独授权。详见 [分析接口与数据范围](deploy/contracts/analysis.md)。
 
 ### 权限与数据从哪里查
 
 - 从 [身份认证](backend/app/security/oidc.py) 的 Keycloak `sub` 追到 [用户与部门模型](backend/app/db/models.py)，再看 [授权服务](backend/app/security/authorization.py) 和 [检索范围](backend/app/security/retrieval_scope.py)。`knowledge_bases` 表表示合同库。
-- 合同、版本、处理任务和查询记录见 [合同模型](backend/app/contracts/models.py)。表结构演变见 [合同迁移](backend/app/contracts/migrations/)。原件存储见 [storage.py](backend/app/contracts/storage.py) 和 [objects.py](backend/app/contracts/objects.py)。
-- 配置从 [应用配置](backend/app/config.py) 和 [合同配置](backend/app/contracts/config.py) 进入。公开参数示例见 [部署模板](deploy/contracts/.env.example)，本机密钥与业务数据留在源码之外。
+- 合同、版本、处理任务和查询记录见 [合同模型](backend/app/db/contracts.py)。表结构演变见 [合同迁移](backend/migrations/)。原件存储见 [local.py](backend/app/storage/local.py) 和 [objects.py](backend/app/storage/objects.py)。
+- 配置从 [应用配置](backend/app/core/environment.py) 和 [合同配置](backend/app/core/config.py) 进入。公开参数示例见 [部署模板](deploy/contracts/.env.example)，本机密钥与业务数据留在源码之外。
 
 ## 按改动选择验证方式
 

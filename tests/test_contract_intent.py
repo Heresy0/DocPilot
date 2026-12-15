@@ -1,12 +1,13 @@
 import json
+
 import httpx
 import pytest
 from pydantic import ValidationError
-
-from backend.app.contracts.intent import TopicDecision
-from backend.app.contracts.evidence import _clause_sentences
-from backend.app.contracts.synthesis import QwenSynthesis
 from test_contract_api import auth, create_record, make_pdf, run_job, upload, workspace
+
+from backend.app.analysis.evidence import _clause_sentences
+from backend.app.analysis.intent import TopicDecision
+from backend.app.analysis.synthesis import QwenSynthesis
 
 
 @pytest.fixture

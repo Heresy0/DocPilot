@@ -6,11 +6,21 @@ from uuid import uuid4
 
 import pytest
 
-from backend.app.contracts.evidence import GroundedPaymentSummary, RankedPaymentSummary, clause_excerpt, payment_excerpt
-from backend.app.contracts.models import ContractChunk
-from backend.app.contracts.search import _has_renewal_clause, find_evidence, is_payment_question, is_renewal_question
+from backend.app.analysis.evidence import (
+    GroundedPaymentSummary,
+    RankedPaymentSummary,
+    clause_excerpt,
+    payment_excerpt,
+)
 from backend.app.contracts.structured import extract_structured
+from backend.app.db.contracts import ContractChunk
 from backend.app.retrieval.reranker import RerankResult
+from backend.app.retrieval.search import (
+    _has_renewal_clause,
+    find_evidence,
+    is_payment_question,
+    is_renewal_question,
+)
 
 
 @pytest.mark.parametrize("text", [

@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from backend.app.contracts.query_plan import QueryPlanError, parse_comparison
+from backend.app.analysis.query_plan import QueryPlanError, parse_comparison
 
 
 @pytest.mark.parametrize("question", (
