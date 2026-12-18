@@ -5,6 +5,11 @@
 *.dump
 *.bak
 *.private.env
+cloud.env
+restic.env
+/deploy/cloud/private/
+/deploy/cloud/state/
+/deploy/cloud/backups/
 /ssh-config.local
 .env
 .env.*

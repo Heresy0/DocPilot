@@ -1,0 +1,149 @@
+# DocPilot 单机云部署与发布
+
+适用范围为一台独立 Linux amd64 主机。云端项目固定为 `docpilot-prod`。首次安装从空环境开始，使用新的身份域、数据库、队列和卷。迁移已有用户、合同或向量需要单独制定并批准迁移清单。不要把本机 8012、Alice 的身份绑定或 SOPilot 东京项目作为安装输入。
+
+[生产覆盖文件](../../deploy/cloud/compose.yaml) · [发布工作流](../../.github/workflows/docpilot-release.yml) · [主机命令](../../deploy/cloud/ops.py) · [回退逻辑](../../deploy/cloud/release.py) · [备份逻辑](../../deploy/cloud/backup.py)
+
+## 发布前决定
+
+1. 确认云账号、主机标识、CPU 架构、SSH 主机公钥指纹、业务域名、登录域名、IP、安全组和 DNS。检查主机是否有其他业务占用 80、443 或回环端口 8312。发现已有项目或端口冲突就停止安装。
+2. 确认要发的提交、两个 GHCR 包、镜像摘要、数据范围、迁移兼容性、允许停写时间、恢复点和回退负责人。记录审批人及预期维护窗口。
+3. 确认嵌入服务所在位置、隐私边界和模型。混合检索会向该服务发送合同片段和问题。选择已授权的私有 HTTPS 端点，需兼容 OpenAI embeddings 和 1024 维向量。没有配置时部署检查会失败。生成分析、Qwen 和重排默认关闭。测试替身仅用于隔离测试。
+4. 确认专用的异机加密备份仓库和密钥托管位置。完整冷备需要临时磁盘和维护窗口，备份期间应用会短暂停止服务。先在同规格隔离主机测量时间和磁盘余量。
+
+## CI、版本和审批
+
+| 事件 | 结果 |
+| --- | --- |
+| PR、main 和匹配的开发分支 | [现有 CI](../../.github/workflows/contracts-ci.yml)继续执行后端、前端、真实 PostgreSQL、RabbitMQ、Milvus 冒烟，新增云端配置、故障注入和隔离恢复演练。无生产密钥 |
+| 向受保护的 `release/docpilot` 发布分支推送 | 在该提交上复用完整 CI。成功后构建并发布 `ghcr.io/heresy0/docpilot-api` 和 `ghcr.io/heresy0/docpilot-frontend`。仅构建作业有包写权限 |
+| 验证候选 | 用只读令牌读取两个清单，将版本、提交、两个 SHA256 和主机配置摘要写入 Actions 摘要。只把这对摘要用于部署 |
+| 人工审批 | `production-docpilot` 保护部署作业。再次核对审批规则、分支最新提交、固定 SSH 主机密钥和目标域名。通过后由主机固定命令执行。并发发布串行，主机锁也覆盖备份和回退 |
+| 发布完成 | 主机 `/var/lib/docpilot/active.json` 标识当前和上一版。`releases/` 保存历史记录。每次切换记录实际 SQL 版本、备份 ID 和时间 |
+
+[VERSION](../../deploy/cloud/VERSION) 使用 `vMAJOR.MINOR.PATCH`。初始值是候选版本号，不代表已经上线。正式版本在发布 PR 内更新。镜像标签为 `sha-<完整提交>` 及 `<版本>-<前12位提交>`。重跑构建可能生成不同摘要，必须复核新的候选。至少保留当前和上一组摘要、本机镜像、配置与对应源码。
+
+### GitHub 端设置
+
+- 用 PR 保护 `release/docpilot`，审核 workflow、Dockerfile、迁移和部署目录的变更。禁止强推。保持 `release/tokyo` 及 `production-tokyo` 原样。
+- 新建 [GitHub Environment](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) `production-docpilot`，添加指定审核人，关闭管理员绕过。仅允许一条自定义分支规则 `release/docpilot`，类型为 branch。多人值守时启用禁止自审。缺少保护规则、错误分支、API 不可用时，[检查脚本](../../deploy/cloud/check-approval.sh)拒绝部署。
+- 环境变量 `DOCPILOT_SSH_HOST` 为主机名或 IPv4 地址，SSH 使用 22 端口。`DOCPILOT_APP_HOST` 为不含协议的业务域名。环境机密 `DOCPILOT_SSH_PRIVATE_KEY` 和 `DOCPILOT_SSH_KNOWN_HOSTS` 分别为专用私钥和离线核验过的主机公钥条目。不要在发布时临时信任网络返回的密钥。
+- GHCR 两个包建议设为私有，授予当前仓库 Actions 构建和读取权限。确认组织策略允许工作流发布包。[只读部署令牌](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)经 SSH 标准输入传到主机。Docker 登录目录只临时保留在 `/run`。
+- 环境审批与发布范围确认都完成后再发布。开发分支没有生产发布入口。若仓库改名、转私有或更换 owner，要重新验证仓库限制、包名及审批规则 API 的读取权限。
+
+## 主机准备
+
+建议 Python 3.12、Docker Engine、带 [!reset 和 !override](https://docs.docker.com/reference/compose-file/merge/) 的 Compose v2.31 或更新版本、systemd、Restic 0.16.4 或更新版本、curl、OpenSSH 和 sudo。需要 SSD、时钟同步和 Milvus 支持的 CPU 指令集。只放行 80/443，SSH 限制管理来源并确认审批作业可达。不要将 Docker socket 暴露给外部或交给部署账号。
+
+安装物取自审核过的提交。下例在可信检出目录生成配置包，`REVISION` 是审批清单中的完整 SHA。核对归档摘要再交给主机管理员。归档和私有文件保存在仓库之外。
+
+~~~sh
+git archive --format=tar --output=/tmp/docpilot-host.tar "$REVISION" \
+  deploy/cloud deploy/compose deploy/keycloak deploy/monitoring deploy/docker/originals-policy.json
+sha256sum /tmp/docpilot-host.tar
+~~~
+
+以下命令仅在已确认的全新云主机上由 root 执行。不能覆盖已运行的安装目录。固定命令不接受远端路径、Compose 内容或脚本。
+
+~~~sh
+set -eu
+umask 077
+mkdir -m 0755 /opt/docpilot
+tar --no-same-owner -xf /tmp/docpilot-host.tar -C /opt/docpilot
+cd /opt/docpilot
+chmod -R u=rwX,go=rX deploy
+chmod 0755 deploy/cloud/receive.sh
+python3 -EsB deploy/cloud/ops.py prepare app.example.com auth.example.com
+~~~
+
+替换上例两个保留域名。`prepare` 拒绝覆盖现有目录，在 `/etc/docpilot` 生成独立凭据、受限的 Redis 配置、Milvus 读写凭据、原件密钥、缓存密钥、Grafana 密码和无用户的 Keycloak realm。`/var/lib/docpilot` 保存发布记录、维护标记和资源样本。两个目录均由 root 持有，权限 0700。部分文件为 0444，供不同非 root 容器以独立只读挂载读取，不要放宽父目录权限。
+
+用受控编辑器在 `/etc/docpilot/cloud.env` 填写 `CONTRACT_EMBEDDING_BASE_URL`、`CONTRACT_EMBEDDING_MODEL`、`CONTRACT_EMBEDDING_API_KEY`。不要在终端回显秘密或提交渲染后的 Compose。现有的原件 MinIO 与向量 MinIO 互相隔离。PostgreSQL 以不同普通用户分别拥有 `contracts` 与 `identity`。生产 Keycloak 使用 [HTTPS 主机名和代理请求头](https://www.keycloak.org/server/reverseproxy)，不公开管理台。
+
+### 备份仓库
+
+在独立存储上准备专用 Restic 仓库。把配置写入 `/etc/docpilot/restic.env`，权限 0600，每行 `KEY=value`，原始值不带引号。必需键为 `RESTIC_REPOSITORY` 和 `RESTIC_PASSWORD_FILE`。支持 `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY` 和 `AWS_DEFAULT_REGION`。口令文件只允许 root 读取。不要复用主机的 MinIO 实例做唯一备份。另行离线托管仓库口令、原始部署密钥、私有配置和经审核的安装包。
+
+下例只适用于全新空仓库。已有仓库跳过初始化。`check-repository` 检查元数据并读取 5% 数据，完整恢复验证另行执行。
+
+~~~sh
+cd /opt/docpilot
+while IFS='=' read -r name value; do
+  case "$name" in
+    RESTIC_REPOSITORY|RESTIC_PASSWORD_FILE|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_DEFAULT_REGION)
+      export "$name=$value" ;;
+  esac
+done < /etc/docpilot/restic.env
+restic init
+python3 -EsB deploy/cloud/ops.py check-repository
+~~~
+
+### 受限发布账号
+
+创建独立 `docpilot-deploy` 账号，禁止密码登录和 Docker 组成员资格。将密钥限制为下列固定命令。公钥文件建议由 root 管理，不允许该用户自行添加其他入口。使用 `visudo -cf` 校验独立 sudoers 配置。
+
+~~~text
+restrict,command="sudo -n /opt/docpilot/deploy/cloud/receive.sh" ssh-ed25519 <部署公钥>
+~~~
+
+~~~text
+docpilot-deploy ALL=(root) NOPASSWD: /opt/docpilot/deploy/cloud/receive.sh ""
+~~~
+
+主机程序只接受固定的仓库、两个摘要、版本、提交、目标域名、配置指纹和临时拉取凭据。首次安装前由主机管理员将 `bootstrap <已确认的40位提交>` 写入 `/etc/docpilot/enabled`，权限 0600。首次成功后，经授权改为单行 `deploy`，才可接收日常更新。禁发时移走此文件。首次安装失败要先查看容器状态及事务记录。仅当确定是同一次未完成的空环境安装并修正故障后，执行 `python3 -EsB deploy/cloud/ops.py resume-bootstrap`。不得在有数据的环境重新生成凭据。
+
+## 首次安装和验收
+
+1. 安装时先验证目标、配置、镜像平台及 OCI revision 和 Restic 可读性。拒绝同名项目、网络或卷。服务器仅拉取摘要镜像，禁止现场构建。
+2. 启动 PostgreSQL、Redis、RabbitMQ、MinIO 与 etcd。初始化 Milvus 数据目录和访问控制，创建专用集合。一次性容器持有管理员令牌，API 用只读账号，合并 Worker 另有 Upsert 权限。初始化原件桶、版本控制和最小读写策略。
+3. 执行数据库迁移并核对镜像内 Alembic head。启动生产 Keycloak、API、前端、Relay、Worker、队列指标和监控。Caddy 自动申请、持久化及续期证书。管理员需检查 DNS、证书链和有效期。
+4. 程序核对实际镜像、HTTPS 首页、就绪接口、OIDC issuer、匿名拒绝、内部依赖、队列和监控。`/metrics`、`/health/dependencies` 及内部接口不对外代理。成功后解除业务维护标记。
+5. 经授权后，在服务器本地用 `docker exec -it docpilot-prod-keycloak-1 /opt/keycloak/bin/kcadm.sh` 管理身份。先建立长期管理员并停用临时引导管理员。新建云端用户需明确指定真实的 Keycloak 用户 ID，按[首次绑定步骤](README.md#开通登录)在 `docpilot-prod-api-1` 中执行 bootstrap。不要按同名用户猜测 `sub` 或重新绑定 Alice。
+6. 在隔离租户核对登录、上传、OCR 待复核、历史原件、双份摘要、向量命中、撤权和越权。记录来源范围、版本指针和审计。用合成文件完成首份备份和独立恢复后再接入业务数据。
+
+## 运维、备份与回退
+
+以下命令从 `/opt/docpilot` 运行。`backup` 和 `rollback` 均需维护窗口。
+
+~~~sh
+python3 -EsB deploy/cloud/ops.py verify
+python3 -EsB deploy/cloud/ops.py backup
+python3 -EsB deploy/cloud/ops.py restore-copy "$SNAPSHOT_ID"
+python3 -EsB deploy/cloud/ops.py retention-preview
+python3 -EsB deploy/cloud/ops.py rollback
+~~~
+
+- **备份**先验证仓库和运行状态，进入维护模式，停 API，等待运行中和排队任务、Outbox、主队列与未确认消息清零。人工复核记录、死信和审计保留。核对原件后停止相关写入服务。使用 pg_dump 分别导出合同及身份库，同时冷备原件卷、合同对象卷、RabbitMQ、Milvus、etcd 和向量对象卷。只读取归属本项目且无运行中挂载者的本地卷。加密快照写入后回读清单。备份不包含可重算的 Redis 缓存、监控时序数据或证书私钥。
+- **恢复副本**传入完整快照 ID。Restic 校验数据后，在 `/var/lib/docpilot/recovery-<ID>` 中核对文件集合、SHA256、归档路径和数据库格式。只接受新目录。操作中断时检查未清理的 `cold-*` 私有明文暂存目录。恢复到新主机时，先安装同一版受信配置并恢复私有配置、仓库口令，准备空的 0700 状态目录。无需启动线上栈即可执行 `restore-copy`。
+- **恢复演练**在断网副本使用同版本镜像和全新卷，分别以 `contracts`、`identity` 账号执行 `pg_restore --no-owner --no-acl --exit-on-error`。对应的六个 tar 只还原到各自的全新空卷，保留 UID、GID 及 RabbitMQ 主机名。核对 `manifest.json` 中的版本与计数、用户绑定、授权、原件摘要、桶版本、当前版本、待复核及死信。使用[原件与向量检查](operations.md)验证可读性和检索。覆盖生产库前必须另行确认恢复点、恢复后新增写入及处置范围。
+- **应用回退**只恢复上一个成功版本的应用镜像，保留 SQL、身份、原件、队列和向量。备份失败时不切换候选。候选失败时按旧摘要重新启动并复查。回退失败保留 503 维护标记及 `transaction.json`。断电或 SSH 中断后，先检查事务、旧镜像和数据库版本。确认 SQL 与当前记录一致后由管理员执行 `python3 -EsB deploy/cloud/ops.py recover`。若版本不符，先完成数据核对和人工处置。
+- **迁移**默认只接受与当前数据库同版本的日常候选。新迁移须在恢复副本演练旧版读取、升级、新版读取和旧版再次读取。主机管理员将精确审批记录写入 `/etc/docpilot/compatible.json`，包含 `from`、`to` 两个迁移版本、候选 `revision`、旧版 `prior` 两个完整 SHA 以及 `previous_image_tested: true`。脚本不会执行 Alembic downgrade。删除字段、改卷、更新中间件、改变身份配置等操作需单独维护计划，应用 CD 不会自动替换主机配置。
+- **保留周期**预览按日 7、周 4、月 3 计算。预览不删除快照。定期复核可恢复性、容量和保留要求后，再由管理员决定是否清理。
+
+### 定时器与监控
+
+确认停写窗口后，将[四个 unit 文件](../../deploy/cloud/systemd/)以 0644 安装至 `/etc/systemd/system/`。先执行 `systemctl daemon-reload` 和一次手工备份验证。后续可用 `systemctl enable --now docpilot-metrics.timer docpilot-backup.timer`。默认每分钟采集、北京时间 03:00 冷备，错过窗口不立即补跑。单机备份耗时随数据增长，若超过窗口应先改用经恢复演练的存储快照方案。
+
+Grafana 通过 SSH 转发至主机回环 8312。现有 `contract-ops` 仪表盘配合 `docpilot-host` 查看服务、任务、容器 CPU、内存、磁盘和最近备份。宿主机定时写入只读指标，不挂载 Docker socket 到容器。Alertmanager 默认仅本地记录。经确认后独立配置外部告警接收方并演练送达。
+
+## 4 核 8 GB 容量验证
+
+首轮使用单 API、单 Relay、单合并 Worker，限制 OCR 线程，限流和检索缓存分离。容器内存上限用于限制单进程异常，不能相加当成实际占用或容量承诺。Milvus 初始上限 2048 MiB 可由 `MILVUS_LIMIT` 调整。该试验值低于 [Milvus 单机官方整机要求](https://milvus.io/docs/prerequisite-docker.md)，需依据实测确认。不要直接套用东京实例的性能数字。
+
+首发后在同规格隔离环境保存提交、镜像、配置、模型位置、云盘规格、CPU 指令集、向量规模和合成数据种子。分空载、日常查询、集中上传、OCR 和混合流量，冷暖缓存分开，固定窗口至少重复三轮。记录成功率、P50/P95/P99、429、排队、吞吐、CPU、可用内存、Swap、磁盘、网络和恢复时间。可用内存持续低于 512 MiB、磁盘低于 15%、发生 OOM 或日常 P95 增幅超过 20% 时停止升压并保留结果。
+
+将来增加 Go API 时在入口按明确路径分流，独立镜像、数据库账号、迁移和队列。多副本前先核对共享原件、缓存密钥、幂等、授权及数据库总连接预算。对照实验时保持整机配额不变。拆出索引队列时同时调整 Relay、文档 Worker、索引 Worker 和队列采集器，不能仅打开 `reserved-split`。
+
+## 隔离验证
+
+在独立 Linux 测试机执行。确保具备足够 Docker 内存，避免与业务实例争用资源。以下测试只创建随机项目、内部网络和专用卷。仅 `--pull` 拉取预设基础镜像，应用测试镜像留在本机。
+
+~~~sh
+python3 -B -m unittest discover -s deploy/cloud/tests -v
+shellcheck deploy/cloud/*.sh
+docker build -f deploy/docker/Dockerfile.api -t docpilot-drill:api .
+docker build -f deploy/docker/Dockerfile.frontend -t docpilot-drill:frontend .
+python3 -B deploy/cloud/tests/drill.py --pull identity vectors storage edge rollback
+~~~
+
+[隔离测试](../../deploy/cloud/tests/drill.py)分组执行。身份组校验真实 Keycloak、数据库权限和两套 Redis。向量组校验实际 Milvus 初始化、写入和拒写。存储组创建合成 PDF，验证加密快照、两库还原及原件摘要。入口组用临时 CA 验证 HTTPS、OIDC 发现和维护开关。回退组用真实前端容器制造启动失败，数据服务和备份步骤独立测试。云上实证还需真实 DNS、证书、GitHub 审批和服务器恢复演练。

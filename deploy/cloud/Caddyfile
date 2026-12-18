@@ -1,0 +1,50 @@
+{
+	admin off
+	persist_config off
+	servers {
+		protocols h1 h2
+	}
+}
+
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	respond /live 200
+}
+
+(security) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
+
+{$APP_HOST} {
+	import security
+	@maintenance {
+		file {
+			root /gate
+			try_files /maintenance
+		}
+		not path /health/ready /ui/config /
+	}
+	handle @maintenance {
+		header Retry-After 60
+		respond 503
+	}
+	# Future Go routes belong before the catch-all. No public API bypass.
+	handle {
+		reverse_proxy frontend:8080
+	}
+}
+
+{$AUTH_HOST} {
+	import security
+	@login path /realms/contracts/* /resources/* /.well-known/*
+	handle @login {
+		reverse_proxy keycloak:8080 {
+			header_up -Forwarded
+			header_up X-Forwarded-Port 443
+		}
+	}
+	respond 404
+}
