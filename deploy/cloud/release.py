@@ -19,7 +19,10 @@ def fetch(url):
 base = 'http://127.0.0.1:8000'
 assert fetch(base + '/health/dependencies').json()['status'] == 'ready'
 assert requests.get(base + '/api/contracts', timeout=5).status_code == 401
-assert fetch(base + '/ui/config').json()['issuer'] == os.environ['CONTRACT_OIDC_ISSUER']
+config = fetch(base + '/ui/config').json()
+assert config['issuer'] == os.environ['CONTRACT_OIDC_ISSUER'] and config['analysis_provider'] == 'qwen'
+assert 'enterprise_model_calls_total' in fetch(base + '/metrics').text
+assert 'enterprise_model_calls_total' in fetch('http://document-worker:9468/metrics').text
 assert fetch('http://frontend:8080/health/ready').json()['status'] == 'ready'
 for path in ('/metrics', '/health/dependencies', '/internal/v1/authorize'):
     assert requests.get('http://frontend:8080' + path, timeout=4).status_code == 404

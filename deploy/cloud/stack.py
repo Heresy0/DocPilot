@@ -7,7 +7,6 @@ import re
 import secrets
 import subprocess
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from mirrors import images
 
@@ -16,8 +15,8 @@ PRIVATE = Path("/etc/docpilot")
 STATE = Path("/var/lib/docpilot")
 PROJECT = "docpilot-prod"
 TUNNEL_ORIGIN = "http://127.0.0.1:18112"
-BEIJING_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-BEIJING_MODEL = "text-embedding-v4"
+BAILIAN_FILE = "/run/secrets/bailian"
+BAILIAN_GROUP = 18912
 ACCESS = {"ssh": "compose.ssh.yaml", "https": "compose.https.yaml"}
 FILES = ("compose/compose.yaml", "compose/compose.services.yaml",
          "compose/compose.monitoring.yaml", "cloud/compose.yaml")
@@ -42,6 +41,64 @@ class Failure(RuntimeError):
 def require(condition, message):
     if not condition:
         raise Failure(message)
+
+
+def workspace_id(value):
+    require(re.fullmatch(r"ws-[a-z0-9][a-z0-9-]{0,57}[a-z0-9]", value), "Expected Beijing workspace ID")
+    return value
+
+
+def valid_key(value):
+    require(re.fullmatch(r"[A-Za-z0-9._-]{12,256}", value), "Invalid Bailian key format")
+    return value
+
+
+def read_key(private):
+    path = private / "bailian.key"
+    require(path.is_file() and not path.is_symlink() and path.stat().st_nlink == 1, "Missing private model key")
+    if os.name == "posix":
+        st = path.stat()
+        require(st.st_mode & 0o7777 == 0o440 and st.st_uid == os.geteuid()
+                and st.st_gid == (BAILIAN_GROUP if os.geteuid() == 0 else os.getegid()),
+                "Unsafe model key owner or permissions")
+    try:
+        return valid_key(path.read_text("ascii").removesuffix("\n"))
+    except (OSError, UnicodeError):
+        raise Failure("Cannot read Bailian key") from None
+
+
+def check_bailian(model, private):
+    """Match the exact origin and read-only consumer set before any production operation."""
+    config = (private / "cloud.env").read_text("utf-8").splitlines()
+    ids = [line.partition("=")[2] for line in config if line.startswith("BAILIAN_WORKSPACE_ID=")]
+    require(len(ids) == 1 and not any(re.match(r"\s*(export\s+)?CONTRACT_(EMBEDDING|RERANK|QWEN|SUMMARY)_",
+                                                line) for line in config), "Remove legacy model settings")
+    host = "https://" + workspace_id(ids[0]) + ".cn-beijing.maas.aliyuncs.com"
+    base = host + "/compatible-mode/v1"
+    shared = dict(CONTRACT_VECTOR_MODE="milvus", CONTRACT_EMBEDDING_BASE_URL=base,
+                  CONTRACT_EMBEDDING_MODEL="text-embedding-v4", CONTRACT_EMBEDDING_API_KEY_FILE=BAILIAN_FILE)
+    expected = {
+        "api": dict(shared, CONTRACT_ANALYSIS_PROVIDER="qwen", CONTRACT_QWEN_BASE_URL=base,
+                    CONTRACT_QWEN_API_KEY_FILE=BAILIAN_FILE, CONTRACT_RERANK_MODEL="qwen3-rerank",
+                    CONTRACT_RERANK_URL=host + "/compatible-api/v1/reranks", CONTRACT_RERANK_API_KEY_FILE=BAILIAN_FILE),
+        "document-worker": dict(shared, CONTRACT_OCR_ENABLED="true", CONTRACT_WORKER_MODEL_METRICS="1"),
+    }
+    source = str(private / "bailian.key")
+    require(model["secrets"]["bailian"].get("file") == source, "Unexpected model key source")
+    require(not any(obj.get("file") == source for n, obj in model["secrets"].items() if n != "bailian"),
+            "Duplicate model key mount")
+    for name, service in model["services"].items():
+        env = service.get("environment", {})
+        mounts = [m for m in service.get("secrets", []) if m["source"] == "bailian"]
+        require(not any(v.get("source") == source for v in service.get("volumes", []))
+                and not any(k.endswith("_API_KEY") and value for k, value in env.items()),
+                "Plaintext model credentials forbidden")
+        require(len(mounts) == int(name in expected), "Unexpected model key consumer")
+        if name in expected:
+            require(mounts[0].get("target", "bailian") in ("bailian", BAILIAN_FILE)
+                    and service.get("group_add") == [str(BAILIAN_GROUP)], "Invalid model secret access")
+            require(all(env.get(k) == v for k, v in expected[name].items()), "Unexpected Beijing model configuration")
+    read_key(private)
 
 
 def ssh_target(value):
@@ -97,9 +154,7 @@ def prepare(private, state, app=None, auth=None, *, ssh_host=None):
         "CONTRACT_REDIS_URL": "redis://:${LIMITS_PASSWORD}@redis:6379/0",
         "CONTRACT_OIDC_ISSUER": login_origin + "/realms/contracts",
         "CONTRACT_OIDC_JWKS_URL": "http://keycloak:8080/realms/contracts/protocol/openid-connect/certs",
-        "CONTRACT_EMBEDDING_BASE_URL": BEIJING_URL if tunnel else "",
-        "CONTRACT_EMBEDDING_API_KEY": "",
-        "CONTRACT_EMBEDDING_MODEL": BEIJING_MODEL if tunnel else "",
+        "BAILIAN_WORKSPACE_ID": "",
     })
     for key, size in (("OBJECT_ADMIN", 9), ("OBJECT_PASSWORD", 24), ("OBJECT_ACCESS", 9),
                       ("OBJECT_SECRET", 24), ("CACHE_KEY", 32), ("DASHBOARD_PASSWORD", 22)):
@@ -243,23 +298,10 @@ class Stack:
                         and Path(bind["source"]) == ROOT / "deploy/cloud" / caddyfile
                         and bind.get("read_only") for bind in services["edge"]["volumes"]),
                     "Wrong ingress configuration")
-            if self.access == "ssh":
-                endpoint = api["CONTRACT_EMBEDDING_BASE_URL"]
-                require((endpoint == BEIJING_URL or re.fullmatch(
-                    r"https://[a-z0-9][a-z0-9-]{0,62}\.cn-beijing\.maas\.aliyuncs\.com/compatible-mode/v1", endpoint))
-                    and api["CONTRACT_EMBEDDING_MODEL"] == BEIJING_MODEL, "Expected Beijing Bailian embedding API")
-                for name in ("document-worker", "vector-init"):
-                    require(all(services[name]["environment"][key] == api[key] for key in
-                                ("CONTRACT_EMBEDDING_BASE_URL", "CONTRACT_EMBEDDING_API_KEY",
-                                 "CONTRACT_EMBEDDING_MODEL")), "Inconsistent embedding service")
-            for key in ("CONTRACT_EMBEDDING_BASE_URL", "CONTRACT_RERANK_URL"):
-                if not api.get(key):
-                    continue
-                url = urlsplit(api[key])
-                require(url.scheme == "https" and url.hostname and not url.username and not url.password
-                        and not url.fragment and not url.query, "Configure a private model endpoint over HTTPS")
-            require(not api.get("CONTRACT_SUMMARY_BASE_URL") and not api.get("CONTRACT_SUMMARY_API_KEY"),
-                    "Cloud release does not enable external generation")
+            check_bailian(model, self.private)
+            require(not any(api.get("CONTRACT_SUMMARY_" + k) for k in ("BASE_URL", "API_KEY", "MODEL"))
+                    and api.get("CONTRACT_SUMMARY_STRATEGY") == "chat",
+                    "Alternate summary path is disabled")
             require(any(bind.get("target") == "/gate" and bind.get("source") == str(self.state / "gate")
                         and bind.get("read_only") for bind in services["edge"]["volumes"]),
                     "Wrong maintenance directory")

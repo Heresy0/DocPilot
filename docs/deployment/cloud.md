@@ -8,7 +8,7 @@
 
 1. 确认云账号、主机标识、CPU 架构、SSH 主机公钥指纹、IP、安全组和入口模式。隧道模式核对客户端和服务器的回环端口 18112。双域名 HTTPS 模式还要确认业务域名、登录域名、DNS 和 80/443。两种模式都要核对服务器的回环端口 8312。发现已有项目或端口冲突就停止安装。
 2. 确认要发的提交、两个 GHCR 包、镜像摘要、数据范围、迁移兼容性、允许停写时间、恢复点和回退负责人。记录审批人及预期维护窗口。
-3. 确认嵌入服务所在位置、隐私边界和模型。混合检索会向该服务发送合同片段和问题。选择已授权的私有 HTTPS 端点，需兼容 OpenAI embeddings 和 1024 维向量。没有配置时部署检查会失败。生成分析、Qwen 和重排默认关闭。测试替身仅用于隔离测试。
+3. 核实百炼北京业务空间、模型访问权限、数据外发范围和费用上限。首发先用合成合同验收。真实合同接入前确认向量和重排允许发送的文本范围。Qwen 主题解析和辅助选句分别要求当次授权。
 4. 确认专用的异机加密备份仓库和密钥托管位置。完整冷备需要临时磁盘和维护窗口，备份期间应用会短暂停止服务。先在同规格隔离主机测量时间和磁盘余量。
 
 ## CI、版本和审批
@@ -89,13 +89,6 @@ python3 -EsB deploy/cloud/ops.py prepare-tunnel "$SSH_HOST"
 
 [隧道覆盖文件](../../deploy/cloud/compose.ssh.yaml)只将 [Caddy](../../deploy/cloud/Caddyfile.ssh) 映射至服务器 `127.0.0.1:18112`。Grafana 单独绑定 `127.0.0.1:8312`。业务和登录共用同一个来源，Keycloak 只代理业务域和静态资源。Caddy 检查 Host 并覆盖代理请求头。浏览器回环使用 HTTP，两台主机之间由 SSH 加密。此模式适合可信单机，服务器本地进程也能访问回环入口，用户仍须登录。
 
-向量服务预设为[阿里云百炼北京地域](https://help.aliyun.com/zh/model-studio/base-url)的 `https://dashscope.aliyuncs.com/compatible-mode/v1`，也接受该地域的工作空间专属地址。使用 [text-embedding-v4](https://help.aliyun.com/zh/model-studio/embedding-interfaces-compatible-with-openai/) 和 1024 维向量，无需部署本地模型。索引和混合检索会分别发送合同片段和问题，可能产生费用。准备命令保留空 Key。正式放行前由管理员在可信的交互式 SSH 终端执行一次下列命令，按隐藏提示填写同地域的 Key。命令不会请求模型，拒绝管道输入、覆盖已有密钥或在放行后修改。
-
-~~~sh
-cd /opt/docpilot
-python3 -EsB deploy/cloud/ops.py set-embedding-key
-~~~
-
 获批上线后，在客户端检出目录运行 [隧道脚本](../../deploy/cloud/tunnel.sh)。使用已核验主机公钥、允许本地转发且无其他端口转发规则的 SSH 别名。发布账号禁止转发，不能用于这个步骤。
 
 ~~~sh
@@ -106,7 +99,40 @@ bash deploy/cloud/tunnel.sh "$SSH_ALIAS"
 
 ### 双域名 HTTPS
 
-如需对外服务，在全新环境使用 `python3 -EsB deploy/cloud/ops.py prepare app.example.com auth.example.com`，把两个示例域名换成获批域名。[HTTPS 覆盖文件](../../deploy/cloud/compose.https.yaml)启用公开入口。用受控编辑器在 `/etc/docpilot/cloud.env` 填写 `CONTRACT_EMBEDDING_BASE_URL`、`CONTRACT_EMBEDDING_MODEL`，用上述交互命令填写密钥。不要在终端回显秘密或提交渲染后的 Compose。生产 Keycloak 使用 [HTTPS 主机名和代理请求头](https://www.keycloak.org/server/reverseproxy)，不公开管理台。
+如需对外服务，在全新环境使用 `python3 -EsB deploy/cloud/ops.py prepare app.example.com auth.example.com`，把两个示例域名换成获批域名。[HTTPS 覆盖文件](../../deploy/cloud/compose.https.yaml)启用公开入口。两种入口使用下文相同的百炼配置。生产 Keycloak 使用 [HTTPS 主机名和代理请求头](https://www.keycloak.org/server/reverseproxy)，不公开管理台。
+
+### 百炼北京与数据外发范围
+
+[主机设置](../../deploy/cloud/bailian.py)只接受同一个[北京工作空间](https://help.aliyun.com/zh/model-studio/base-url)。使用[独立的生产 API Key](https://help.aliyun.com/zh/model-studio/get-api-key/)，在百炼端限制可访问模型，确认出口 IP 符合白名单。云端不启用 Ollama、本机向量模型或 ONNX 重排。Tesseract 在 Worker 上执行 OCR，Milvus、etcd 和独立向量 MinIO 留在本机。
+
+| 通道 | 外发触发条件与载荷 | 目的端 |
+| --- | --- | --- |
+| [text-embedding-v4](https://help.aliyun.com/zh/model-studio/embedding-interfaces-compatible-with-openai/) | 索引、重建与补索引会发送合同文本分块，可能包含 OCR 文本。需要向量查询且缓存未命中时发送检索文本。每批最多 10 条，1024 维 | `/compatible-mode/v1/embeddings` |
+| [qwen3-rerank](https://help.aliyun.com/zh/model-studio/rerank) | 触发重排时发送查询、已授权的候选段落及排序指令。候选可能多于最终引用。连接异常或超时可能在已有预算内重试一次，每次单独计量 | `/compatible-api/v1/reranks` |
+| qwen3.7-flash 主题解析 | 仅在当次明确授权后发送问题和固定分类指令，可能早于检索 | `/compatible-mode/v1/chat/completions` |
+| qwen3.7-flash 辅助选句 | 仅在当次单独授权后发送问题、候选证据句、引用编号，比较时还可能包括已复核的期限事实和候选关系 | 同上 |
+
+两项 [Qwen 授权](../architecture/analysis.md)默认关闭，翻页与追问不继承。关闭两项不会阻止向量或重排请求。三类接口都不直接上传原件、扫描图或凭据文件，文本本身仍可能含有姓名、合同金额等敏感信息。健康检查和监控抓取不发起模型请求。禁用其他摘要模型入口。
+
+### 首次录入和轮换
+
+在 `/opt/docpilot` 下由管理员执行。新环境将 `BAILIAN_WORKSPACE_ID` 设为北京业务空间 ID，传入参数的只有 ID。也可以只在服务器 `/etc/docpilot/cloud.env` 中保存 ID 并省略参数。按终端隐藏提示输入 Key。不要把 Key 写入环境变量、命令参数或提交到 Git。
+
+~~~sh
+python3 -EsB deploy/cloud/ops.py configure-bailian --workspace "$BAILIAN_WORKSPACE_ID"
+~~~
+
+若未发布的主机已填旧的向量 Key，先确认它属于指定生产空间且是独立生产凭据。改用 `python3 -EsB deploy/cloud/ops.py migrate-bailian-key --workspace "$BAILIAN_WORKSPACE_ID"`。命令在主机本地创建并验证密钥文件，原子替换配置时移除旧的三个向量设置，保留其余凭据。迁移完成后检查编辑器备份并按需轮换。首次录入与迁移均拒绝覆盖已启用的环境。
+
+`/etc/docpilot` 由 root 持有，权限 0700。`bailian.key` 属主 root、组号 18912、权限 0440。仅 API 和文档 Worker 通过额外组以只读方式挂载为 `/run/secrets/bailian`。Worker 仅配置向量接口，共用 Key 意味着它在供应商侧也具备这枚 Key 的全部权限。初始化、迁移、前端和监控容器不挂载该文件。密钥与部署私有配置单独托管，不能靠恢复业务快照找回。
+
+轮换时保留旧 Key 有效，准备同一空间的新 Key。上线后的操作需预留维护窗口。通过可信交互式 SSH 执行下列命令。
+
+~~~sh
+python3 -EsB deploy/cloud/ops.py rotate-bailian-key
+~~~
+
+未发布时只换文件。运行中先暂停 API、等队列排空，再停止文档 Worker。替换文件后强制重建 Worker 与 API，使只读绑定指向新文件。队列未清空时恢复 API 并保留原凭据。启动或健康检查失败时尝试恢复原凭据，恢复失败则保留维护标记及事务记录。中断后核对凭据版本和事务，再决定恢复。**健康检查不证明新 Key 具备模型权限。** 另行授权后用合成数据验证三个模型，再撤销旧 Key。若鉴权失败，旧 Key 仍有效时可再次轮换回原值。禁止直接覆盖运行中挂载的文件。
 
 ### 备份仓库
 
@@ -174,6 +200,8 @@ python3 -EsB deploy/cloud/ops.py rollback
 
 Grafana 通过 SSH 转发至主机回环 8312。现有 `contract-ops` 仪表盘配合 `docpilot-host` 查看服务、任务、容器 CPU、内存、磁盘和最近备份。宿主机定时写入只读指标，不挂载 Docker socket 到容器。Alertmanager 默认仅本地记录。经确认后独立配置外部告警接收方并演练送达。
 
+[百炼仪表盘](../../deploy/cloud/models.json)使用 Prometheus 采集的 API 与文档 Worker 指标。Worker 的 9468 只在内部网络使用。按 job、model 和 stage 区分模型与各阶段。`enterprise_model_calls_total` 按物理尝试及结果计数，`enterprise_model_call_seconds` 记录延迟，`enterprise_model_tokens_total` 累加供应商报告的用量。没有可靠 Token 数据时增加 `enterprise_model_usage_unknown_total`，不能把未知当零。原有 Qwen 专项指标与统一指标存在重叠，不能相加。仪表盘累计值随进程重启归零，跨重启统计使用 `increase` 并注意抓取窗口。模型指标不含提示词、合同正文、访问令牌、用户及工作空间标识。
+
 ## 4 核 8 GB 容量验证
 
 首轮使用单 API、单 Relay、单合并 Worker，限制 OCR 线程，限流和检索缓存分离。容器内存上限用于限制单进程异常，不能相加当成实际占用或容量承诺。Milvus 初始上限 2048 MiB 可由 `MILVUS_LIMIT` 调整。该试验值低于 [Milvus 单机官方整机要求](https://milvus.io/docs/prerequisite-docker.md)，需依据实测确认。不要直接套用东京实例的性能数字。
@@ -191,7 +219,7 @@ python3 -B -m unittest discover -s deploy/cloud/tests -v
 shellcheck deploy/cloud/*.sh
 docker build -f deploy/docker/Dockerfile.api -t docpilot-drill:api .
 docker build -f deploy/docker/Dockerfile.frontend -t docpilot-drill:frontend .
-python3 -B deploy/cloud/tests/drill.py --pull identity vectors storage edge tunnel rollback
+python3 -B deploy/cloud/tests/drill.py --pull models identity vectors storage edge tunnel rollback
 ~~~
 
-[隔离测试](../../deploy/cloud/tests/drill.py)分组执行。身份组校验真实 Keycloak、数据库权限和两套 Redis。向量组校验实际 Milvus 初始化、写入和拒写。存储组创建合成 PDF，验证加密快照、两库还原及原件摘要。入口组用临时 CA 验证 HTTPS、OIDC 发现和维护开关。隧道组以静态响应代替 API 引导接口，用合成用户验证真实 Keycloak 登录、PKCE、回调限制和维护开关。回退组用真实前端容器制造启动失败，数据服务和备份步骤独立测试。云上实证还需 GitHub 审批、所选入口的实际登录和服务器恢复演练。
+[隔离测试](../../deploy/cloud/tests/drill.py)分组执行。模型组检查 API 和 Worker 只读挂载、Worker 监控、Tesseract 和初始化容器隔离。[合成合同测试](../../backend/tests/retrieval/test_bailian.py)使用真实客户端构造请求并在本机拦截网络，验证调用次数、延迟、Token 计量与选句授权。CI 不提交付费请求。身份组校验真实 Keycloak、数据库权限和两套 Redis。向量组校验实际 Milvus 初始化、写入和拒写。存储组创建合成 PDF，验证加密快照、两库还原及原件摘要。入口组用临时 CA 验证 HTTPS、OIDC 发现和维护开关。隧道组以静态响应代替 API 引导接口，用合成用户验证真实 Keycloak 登录、PKCE、回调限制和维护开关。回退组用真实前端容器制造启动失败，数据服务和备份步骤独立测试。云上实证还需 GitHub 审批、所选入口的实际登录和服务器恢复演练。

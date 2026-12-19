@@ -1,0 +1,131 @@
+{
+  "uid": "docpilot-models",
+  "title": "DocPilot · 百炼模型调用",
+  "tags": [
+    "contracts",
+    "cloud"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "timezone": "browser",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "模型调用次数 · 进程启动以来",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job,model,stage,status) (enterprise_model_calls_total{provider=\"dashscope\",job=~\"contract-api|contract-model-worker\"})",
+          "legendFormat": "{{job}} · {{model}} · {{stage}} · {{status}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "平均调用延迟",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job,model,stage) (rate(enterprise_model_call_seconds_sum{provider=\"dashscope\",job=~\"contract-api|contract-model-worker\"}[$__rate_interval])) / (sum by (job,model,stage) (rate(enterprise_model_call_seconds_count{provider=\"dashscope\",job=~\"contract-api|contract-model-worker\"}[$__rate_interval])) > 0)",
+          "legendFormat": "{{job}} · {{model}} · {{stage}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "供应商报告的 Token 总量 · 进程启动以来",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job,model,stage) (enterprise_model_tokens_total{provider=\"dashscope\",job=~\"contract-api|contract-model-worker\"})",
+          "legendFormat": "{{job}} · {{model}} · {{stage}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "未报告 Token 的调用次数 · 进程启动以来",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job,model,stage) (enterprise_model_usage_unknown_total{provider=\"dashscope\",job=~\"contract-api|contract-model-worker\"})",
+          "legendFormat": "{{job}} · {{model}} · {{stage}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    }
+  ]
+}

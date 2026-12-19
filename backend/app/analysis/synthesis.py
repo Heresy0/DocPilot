@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
+from ..observability.model_usage import ModelCall
 from .evidence import _clause_sentences
 
 
@@ -195,24 +196,27 @@ class QwenSynthesis(_QuoteSynthesis):
         if self.telemetry:
             self.telemetry.qwen_requests.inc()
             self.telemetry.model_calls.labels(usage_kind).inc()
-        response = httpx.post(self.endpoint, json=body, headers={"Authorization": "Bearer " + self._key},
-                              timeout=httpx.Timeout(timeout, connect=min(timeout, 5.0)),
-                              follow_redirects=False, trust_env=False)
-        response.raise_for_status()
-        result = response.json()
-        usage = result.get("usage")
-        total = usage.get("total_tokens") if isinstance(usage, dict) else None
-        if self.telemetry and type(total) is int and total >= 0:
-            self.telemetry.qwen_tokens.inc(total)
-            self.telemetry.model_tokens.labels(usage_kind).inc(total)
-            self.telemetry.qwen_reported.inc()
-        choices = result.get("choices")
-        if not isinstance(choices, list) or len(choices) != 1 or choices[0].get("finish_reason") != "stop":
-            raise ValueError("Incomplete model response")
-        message = choices[0]["message"]
-        if message.get("refusal") or message.get("tool_calls") or not isinstance(message.get("content"), str):
-            raise ValueError("Invalid model response")
-        return message["content"]
+        stage = "query_planning" if name == "ContractTopics" else "context_selection"
+        with ModelCall(stage, self.model) as call:
+            response = httpx.post(self.endpoint, json=body, headers={"Authorization": "Bearer " + self._key},
+                                  timeout=httpx.Timeout(timeout, connect=min(timeout, 5.0)),
+                                  follow_redirects=False, trust_env=False)
+            response.raise_for_status()
+            result = response.json()
+            usage = result.get("usage")
+            call.observe(usage, result.get("request_id"))
+            total = usage.get("total_tokens") if isinstance(usage, dict) else None
+            if self.telemetry and type(total) is int and total >= 0:
+                self.telemetry.qwen_tokens.inc(total)
+                self.telemetry.model_tokens.labels(usage_kind).inc(total)
+                self.telemetry.qwen_reported.inc()
+            choices = result.get("choices")
+            if not isinstance(choices, list) or len(choices) != 1 or choices[0].get("finish_reason") != "stop":
+                raise ValueError("Incomplete model response")
+            message = choices[0]["message"]
+            if message.get("refusal") or message.get("tool_calls") or not isinstance(message.get("content"), str):
+                raise ValueError("Invalid model response")
+            return message["content"]
 
     def classify(self, question, timeout):
         from .intent import TOPIC_SCHEMA, TOPIC_SYSTEM, TopicDecision

@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import ops
+import bailian
 import release
 import stack
 
@@ -38,7 +38,8 @@ class Tunnel(unittest.TestCase):
         self.assertFalse(realm.get("users"))
         self.assertEqual(realm["sslRequired"], "external")
         self.assertEqual(realm["clients"][0]["redirectUris"], ["${CONTRACT_BROWSER_ORIGIN}/"])
-        self.assertIn("CONTRACT_EMBEDDING_API_KEY=\n", self.env.read_text())
+        self.assertNotIn("CONTRACT_EMBEDDING_API_KEY", self.env.read_text())
+        self.assertFalse((self.private / "bailian.key").exists())
         with self.assertRaises(stack.Failure):
             self.cloud().check()
         with self.assertRaises(stack.Failure):
@@ -59,8 +60,11 @@ class Tunnel(unittest.TestCase):
             self.cloud().config()
 
     def test_tunnel_config(self):
-        self.env.write_text(self.env.read_text().replace("CONTRACT_EMBEDDING_API_KEY=\n",
-                                                          "CONTRACT_EMBEDDING_API_KEY=offline-fixture\n"))
+        self.env.write_text(self.env.read_text().replace("BAILIAN_WORKSPACE_ID=", "BAILIAN_WORKSPACE_ID=ws-synthetic"))
+        if os.name == "posix":
+            bailian.write_key(self.private, "synthetic-model-key")
+        else:
+            (self.private / "bailian.key").write_text("synthetic-model-key")
         with patch.dict(os.environ, {"COMPOSE_PROFILES": "reserved-split", "COMPOSE_FILE": "other.yaml",
                                     "APP_HOST": "other.example", "CONTRACT_BROWSER_ORIGIN": "https://outside.test"}):
             svc = self.cloud()
@@ -77,7 +81,12 @@ class Tunnel(unittest.TestCase):
                          stack.TUNNEL_ORIGIN + "/realms/contracts")
         self.assertEqual(services["api"]["environment"]["CONTRACT_EMBEDDING_MODEL"], "text-embedding-v4")
         self.assertEqual(services["document-worker"]["environment"]["CONTRACT_EMBEDDING_BASE_URL"],
-                         "https://dashscope.aliyuncs.com/compatible-mode/v1")
+                         "https://ws-synthetic.cn-beijing.maas.aliyuncs.com/compatible-mode/v1")
+        self.assertNotIn("synthetic-model-key", json.dumps(model))
+        self.assertEqual({n for n, spec in services.items() if any(
+            k["source"] == "bailian" for k in spec.get("secrets", []))}, {"api", "document-worker"})
+        self.assertEqual(services["api"]["environment"]["CONTRACT_RERANK_URL"],
+                         "https://ws-synthetic.cn-beijing.maas.aliyuncs.com/compatible-api/v1/reranks")
         for name, key, bad in [("edge", "ACCESS_MODE", "https"), ("edge", "DEPLOY_TARGET", "127.0.0.1"),
                                ("frontend", "CONTRACT_OIDC_ISSUER", "https://other.test"),
                                ("keycloak", "CONTRACT_BROWSER_ORIGIN", "http://127.0.0.1:8012")]:
@@ -99,23 +108,26 @@ class Tunnel(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "Mode bits are checked on the Linux host")
     def test_interactive_secret_only_before_enabling(self):
-        with patch("ops.PRIVATE", self.private), patch("ops.STATE", self.state), \
-                patch("ops.sys.stdin.isatty", return_value=True), patch("ops.getpass.getpass") as ask:
+        def provision():
+            bailian.configure(self.private, self.state, "ws-synthetic")
+
+        with patch("bailian.sys.stdin.isatty", return_value=True), patch("bailian.getpass.getpass") as ask:
             gate = self.private / "enabled"
             gate.write_text("deploy")
             with self.assertRaises(stack.Failure):
-                ops.fill_embedding_key()
+                provision()
             ask.assert_not_called()
             gate.unlink()
             ask.return_value = "bad\nEXTRA=unsafe"
             with self.assertRaises(stack.Failure):
-                ops.fill_embedding_key()
+                provision()
             ask.return_value = "unit-test-only-credential"
-            ops.fill_embedding_key()
+            provision()
             self.assertEqual(self.env.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(self.env.read_text().count(ask.return_value), 1)
+            self.assertNotIn(ask.return_value, self.env.read_text())
+            self.assertEqual(stack.read_key(self.private), ask.return_value)
             with self.assertRaises(stack.Failure):
-                ops.fill_embedding_key()
+                provision()
 
     def test_host_checks_never_follow_redirects(self):
         issuer = stack.TUNNEL_ORIGIN + "/realms/contracts"

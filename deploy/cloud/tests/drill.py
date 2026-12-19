@@ -13,6 +13,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from stack import APPS, ROOT, Failure, Stack, manifest, prepare, require, run  # noqa: E402
 
 
+def synthetic_models(private):
+    config = private / "cloud.env"
+    config.write_text(config.read_text().replace("BAILIAN_WORKSPACE_ID=", "BAILIAN_WORKSPACE_ID=ws-synthetic"))
+    # Only the disconnected test containers see this dummy value.
+    key = private / "bailian.key"
+    key.write_text("synthetic-model-fixture")
+    key.chmod(0o444)
+
+
 @contextmanager
 def isolated(*, tunnel=False):
     name = "docpilot-drill-" + secrets.token_hex(7)
@@ -23,9 +32,7 @@ def isolated(*, tunnel=False):
             prepare(private, state, ssh_host="192.0.2.18")
         else:
             prepare(private, state, "app.example.test", "auth.example.test")
-        with (private / "cloud.env").open("a") as f:
-            f.write("CONTRACT_EMBEDDING_BASE_URL=http://fixture:8080/v1\n"
-                    "CONTRACT_EMBEDDING_MODEL=synthetic\nCONTRACT_EMBEDDING_API_KEY=fixture\n")
+        synthetic_models(private)
         s = Stack(manifest("c"*40, "sha256:"+"a"*64, "sha256:"+"b"*64),
                   private=private, state=state, project=name)
         s.check()
@@ -106,6 +113,40 @@ def identity(s):
     for cache in ("redis", "contract-cache"):
         require("NOAUTH" in s.compose("exec", "-T", cache, "redis-cli", "ping"), "Open Redis")
     print("Production Keycloak, PostgreSQL roles, Redis and RabbitMQ OK", flush=True)
+
+
+def models(s):
+    """Load the selected credentials and adapters without making a provider call."""
+    probe = """
+import os
+from pathlib import Path
+from backend.app.core.environment import model_api_key
+from backend.app.retrieval.vectors import ContractVectors
+p = Path('/run/secrets/bailian')
+assert os.geteuid() != 0 and 18912 in os.getgroups()
+assert not any(k.endswith('_API_KEY') and v for k,v in os.environ.items())
+assert model_api_key('CONTRACT_EMBEDDING_API_KEY') == 'synthetic-model-fixture'
+assert any(line.split()[4] == str(p) and 'ro' in line.split()[5].split(',')
+           for line in Path('/proc/self/mountinfo').read_text().splitlines())
+"""
+    once(s, "api", "python", "-c", probe + """
+from backend.app.analysis.synthesis import configured_synthesis
+from backend.app.core.config import rerank_options
+assert configured_synthesis(None).model == 'qwen3.7-flash'
+assert rerank_options()['model'] == 'qwen3-rerank'
+assert ContractVectors.from_environment()
+""")
+    once(s, "document-worker", "python", "-c", probe + """
+import requests, shutil
+from backend.app.observability.telemetry import start_worker_model_metrics
+assert ContractVectors.from_environment(milvus_access='write')
+assert not os.getenv('CONTRACT_QWEN_BASE_URL') and not os.getenv('CONTRACT_RERANK_URL')
+assert shutil.which('tesseract')
+start_worker_model_metrics()
+assert 'enterprise_model_calls_total' in requests.get('http://127.0.0.1:9468/metrics',timeout=4).text
+""")
+    once(s, "vector-init", "python", "-c", "import os; assert not os.path.exists('/run/secrets/bailian')")
+    print("Read-only model mounts, worker metrics and key-free vector init OK", flush=True)
 
 
 def vectors(s):
@@ -285,9 +326,7 @@ def pull_infrastructure():
         root = Path(directory)
         private, state = root / "private", root / "state"
         prepare(private, state, "app.example.test", "auth.example.test")
-        with (private / "cloud.env").open("a") as f:
-            f.write("CONTRACT_EMBEDDING_BASE_URL=http://fixture:8080/v1\n"
-                    "CONTRACT_EMBEDDING_MODEL=synthetic\nCONTRACT_EMBEDDING_API_KEY=fixture\n")
+        synthetic_models(private)
         s = Stack(manifest("c"*40, "sha256:"+"a"*64, "sha256:"+"b"*64),
                   private=private, state=state, project="docpilot-drill-pull")
         s.check()
@@ -343,7 +382,7 @@ def rollback(s):
 def main():
     parser = argparse.ArgumentParser()
     groups = {"identity": identity, "vectors": vectors, "storage": storage, "edge": edge,
-              "tunnel": tunnel_login, "rollback": rollback}
+              "tunnel": tunnel_login, "models": models, "rollback": rollback}
     parser.add_argument("groups", nargs="+", choices=sorted(groups))
     parser.add_argument("--pull", action="store_true")
     args = parser.parse_args()

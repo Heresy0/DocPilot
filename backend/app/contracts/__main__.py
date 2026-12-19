@@ -123,6 +123,8 @@ def main():
             root = storage_root() if role != "index" else Path("/unused")
             objects = Originals.from_environment() if role != "index" else None
             worker = DocumentWorker(factory, root, vectors, role=role, lease_seconds=lease, objects=objects)
+            from ..observability.telemetry import start_worker_model_metrics
+            start_worker_model_metrics()
             run_consumer(worker, broker_url, queue_name=index_queue if role == "index" else queue)
     finally:
         engine.dispose()

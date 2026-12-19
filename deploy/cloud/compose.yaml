@@ -4,9 +4,9 @@ x-vector: &vector
   CONTRACT_VECTOR_MODE: milvus
   CONTRACT_MILVUS_URI: http://contract-milvus:19530
   CONTRACT_MILVUS_COLLECTION: docpilot_contracts_v1
-  CONTRACT_EMBEDDING_BASE_URL: ${CONTRACT_EMBEDDING_BASE_URL:?Set private embedding URL}
-  CONTRACT_EMBEDDING_API_KEY: ${CONTRACT_EMBEDDING_API_KEY:?Set private embedding credential}
-  CONTRACT_EMBEDDING_MODEL: ${CONTRACT_EMBEDDING_MODEL:?Set embedding model}
+  CONTRACT_EMBEDDING_BASE_URL: &beijing "https://${BAILIAN_WORKSPACE_ID:?Set Beijing workspace}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+  CONTRACT_EMBEDDING_API_KEY_FILE: &key /run/secrets/bailian
+  CONTRACT_EMBEDDING_MODEL: text-embedding-v4
 
 x-logs: &logs
   driver: local
@@ -151,9 +151,16 @@ services:
     command: [python, -m, uvicorn, backend.app.main:app, --host, 0.0.0.0, --port, '8000', --no-access-log]
     environment:
       <<: *vector
+      CONTRACT_ANALYSIS_PROVIDER: qwen
+      CONTRACT_QWEN_BASE_URL: *beijing
+      CONTRACT_QWEN_API_KEY_FILE: *key
+      CONTRACT_RERANK_URL: "https://${BAILIAN_WORKSPACE_ID:?Set Beijing workspace}.cn-beijing.maas.aliyuncs.com/compatible-api/v1/reranks"
+      CONTRACT_RERANK_MODEL: qwen3-rerank
+      CONTRACT_RERANK_API_KEY_FILE: *key
       CONTRACT_MILVUS_TOKEN_FILE: /run/secrets/vector_read
       CONTRACT_CACHE_REDIS_URL: redis://:${CACHE_PASSWORD:?}@contract-cache:6379/0
-    secrets: [vector_read]
+    group_add: ["18912"]
+    secrets: [vector_read, bailian]
     mem_limit: 640m
     networks: [default, upstream, login, objects, cache, vector, models]
     depends_on:
@@ -181,7 +188,9 @@ services:
       CONTRACT_OCR_ENABLED: "true"
       OMP_THREAD_LIMIT: "1"
       OPENBLAS_NUM_THREADS: "1"
-    secrets: [vector_write]
+      CONTRACT_WORKER_MODEL_METRICS: "1"
+    group_add: ["18912"]
+    secrets: [vector_write, bailian]
     networks: [default, objects, vector, models]
     depends_on:
       contract-milvus: {condition: service_healthy}
@@ -271,7 +280,8 @@ services:
     image: ${CONTRACT_IMAGE}
     pull_policy: never
     environment:
-      <<: *vector
+      CONTRACT_MILVUS_URI: http://contract-milvus:19530
+      CONTRACT_MILVUS_COLLECTION: docpilot_contracts_v1
       PYTHONPATH: /app
       CONTRACT_MILVUS_WRITE_TOKEN_FILE: /run/secrets/vector_admin
     volumes: [../cloud/vector_init.py:/init.py:ro]
@@ -306,6 +316,7 @@ services:
     image: ${MIRROR_GRAFANA:?Missing locked image}
     volumes:
       - ../cloud/resources.json:/etc/contract-dashboards/resources.json:ro
+      - ../cloud/models.json:/etc/contract-dashboards/models.json:ro
     networks: [default, admin]
     mem_limit: 288m
   host-metrics:
@@ -319,6 +330,7 @@ services:
     restart: unless-stopped
 
 secrets:
+  bailian: {file: "${CLOUD_PRIVATE}/bailian.key"}
   limits_conf: {file: "${CLOUD_PRIVATE}/limits.conf"}
   cache_conf: {file: "${CLOUD_PRIVATE}/cache.conf"}
   vector_admin: {file: "${CLOUD_PRIVATE}/vector_admin.key"}

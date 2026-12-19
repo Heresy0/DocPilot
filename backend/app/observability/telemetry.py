@@ -19,12 +19,22 @@ from sqlalchemy import select
 
 from ..db.contracts import ContractTask
 from ..retrieval.reranker import QwenReranker
+from .model_usage import register_model_metrics
 
 _SECONDS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 15, 30, 60)
 
 
+def start_worker_model_metrics():
+    if os.environ.get("CONTRACT_WORKER_MODEL_METRICS") == "1":
+        registry = CollectorRegistry()
+        register_model_metrics(registry)
+        start_http_server(9468, registry=registry)
+
+
 class Telemetry:
     def __init__(self, registry):
+        if os.environ.get("CONTRACT_ANALYSIS_PROVIDER") == "qwen":
+            register_model_metrics(registry)
         self.latency = Histogram("contract_http_seconds", "Time until HTTP response headers",
                                  ("route", "method", "status"), registry=registry, buckets=_SECONDS)
         self.rerank = Histogram("contract_rerank_seconds", "Reranker latency, including any retry",

@@ -1,6 +1,8 @@
 """索引与检索使用相同的向量模型和维度。"""
+import os
 from typing import Protocol
 
+import httpx
 from langchain_core.embeddings import Embeddings
 
 from ..db.models import EMBEDDING_DIMENSION
@@ -28,4 +30,7 @@ def create_embeddings(
         chunk_size=10,
         request_timeout=getattr(settings, "embedding_timeout_seconds", 30),
         max_retries=0,
+        model_kwargs={"encoding_format": "float"} if os.getenv("CONTRACT_EMBEDDING_API_KEY_FILE") else {},
+        http_client=(httpx.Client(trust_env=False, follow_redirects=False)
+                     if os.getenv("CONTRACT_EMBEDDING_API_KEY_FILE") else None),
     ))

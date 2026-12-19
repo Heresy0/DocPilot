@@ -1,16 +1,14 @@
 """Local operator commands. Forced SSH has only the receive subcommand."""
 import argparse
-import getpass
 import json
 import os
-import re
 import sys
-import warnings
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
-from backup import atomic, restic, restore_copy
+from backup import restic, restore_copy
+from bailian import configure, rotate
 from metrics import collect
 from mirrors import MirrorError
 from release import (bootstrap, healthy, image_head, maintain, pull, read_request, reopen,
@@ -38,26 +36,6 @@ def exclusive():
 
 def active():
     return json.loads((STATE / "active.json").read_text())
-
-
-def fill_embedding_key():
-    """Provision a missing secret once, before enabling the first release."""
-    require(sys.stdin.isatty(), "Use an interactive SSH terminal")
-    require(not any(p.exists() or p.is_symlink() for p in
-                    (PRIVATE / "enabled", STATE / "active.json", STATE / "transaction.json")),
-            "Only available before release approval")
-    path = PRIVATE / "cloud.env"
-    require(path.is_file() and not path.is_symlink() and not path.stat().st_mode & 0o077,
-            "Protect cloud.env first")
-    config = path.read_text("utf-8")
-    prefix = "CONTRACT_EMBEDDING_API_KEY="
-    require([line for line in config.splitlines() if line.startswith(prefix)] == [prefix],
-            "Refusing to overwrite a configured key")
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", getpass.GetPassWarning)
-        value = getpass.getpass("Embedding API key (hidden): ")
-    require(re.fullmatch(r"[A-Za-z0-9._-]{12,512}", value), "Invalid credential format")
-    atomic(path, "\n".join(prefix + value if line == prefix else line for line in config.splitlines()) + "\n")
 
 
 def accept(payload):
@@ -91,7 +69,9 @@ def main():
     init.add_argument("auth_host")
     tunnel = sub.add_parser("prepare-tunnel")
     tunnel.add_argument("ssh_host")
-    for name in ("candidate", "request", "receive", "backup", "rollback", "verify", "set-embedding-key",
+    for name in ("configure-bailian", "migrate-bailian-key"):
+        sub.add_parser(name).add_argument("--workspace")
+    for name in ("candidate", "request", "receive", "backup", "rollback", "verify", "rotate-bailian-key",
                  "metrics", "check-repository", "retention-preview", "recover", "resume-bootstrap"):
         sub.add_parser(name)
     restore = sub.add_parser("restore-copy")
@@ -125,9 +105,14 @@ def main():
         collect(Stack(active()["active"]))
         return
     with exclusive():
-        if action.action == "set-embedding-key":
-            fill_embedding_key()
-            print("Embedding credential stored. No model request was made.")
+        if action.action in ("configure-bailian", "migrate-bailian-key"):
+            configure(PRIVATE, STATE, action.workspace, migrate=action.action == "migrate-bailian-key")
+            print("Bailian file provisioned. No model request was made.")
+            return
+        if action.action == "rotate-bailian-key":
+            current = Stack(active()["active"]) if (STATE / "active.json").exists() else None
+            rotate(PRIVATE, STATE, current)
+            print("Credential rotated. Verify provider access before revoking the old key.")
             return
         if action.action == "receive":
             accept(read_request(sys.stdin.buffer.read(8193)))

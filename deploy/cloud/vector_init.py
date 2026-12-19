@@ -1,10 +1,11 @@
 """Initial provisioning in a short-lived container on the vector network only."""
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import requests
 
-from backend.app.retrieval.vectors import ContractVectors
+from backend.app.retrieval.milvus_store import MilvusVectorStore
 
 
 def token(kind):
@@ -21,9 +22,13 @@ def request(operation, **body):
 
 
 def provision():
-    vectors = ContractVectors.from_environment(milvus_access="write")
-    vectors.vector_store.timeout = 90
-    vectors.initialize()
+    # Collection creation requires Milvus credentials only.
+    store = MilvusVectorStore(SimpleNamespace(
+        milvus_uri=os.environ["CONTRACT_MILVUS_URI"],
+        milvus_collection=os.environ["CONTRACT_MILVUS_COLLECTION"],
+        milvus_token=token("admin"), milvus_timeout_seconds=90,
+    ))
+    store.ensure_collection()
     users = request("users/list")
     roles = request("roles/list")
     for role, privileges in (("read", ()), ("write", ("Upsert",))):
@@ -36,8 +41,8 @@ def provision():
             request("roles/grant_privilege_v2", roleName=name, privilege=privilege,
                     dbName="default", collectionName=os.environ["CONTRACT_MILVUS_COLLECTION"])
         request("users/grant_role", roleName=name, userName=name)
-        vectors.vector_store.token = token(role)
-        vectors.vector_store.verify()
+        store.token = token(role)
+        store.verify()
 
 
 if __name__ == "__main__":

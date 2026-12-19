@@ -114,9 +114,13 @@ class Configuration(unittest.TestCase):
             self.assertEqual(realm["clients"][0]["attributes"]["pkce.code.challenge.method"], "S256")
             with self.assertRaises(stack.Failure):
                 stack.prepare(private, state, "other.example.test", "login.example.test")
-            with (private/"cloud.env").open("a") as env:
-                env.write("CONTRACT_EMBEDDING_BASE_URL=https://models.example.test/v1\n"
-                          "CONTRACT_EMBEDDING_MODEL=test\nCONTRACT_EMBEDDING_API_KEY=disposable\n")
+            config = private / "cloud.env"
+            config.write_text(config.read_text().replace("BAILIAN_WORKSPACE_ID=", "BAILIAN_WORKSPACE_ID=ws-synthetic"))
+            if os.name == "posix":
+                from bailian import write_key
+                write_key(private, "disposable-non-secret")
+            else:
+                (private / "bailian.key").write_text("disposable-non-secret")
             with patch.dict(os.environ, {"COMPOSE_PROJECT_NAME": "foreign", "CONTRACT_PORT": "8012",
                                          "COMPOSE_PROFILES": "reserved-split", "CONTRACT_IMAGE": "bad"}):
                 s = stack.Stack(candidate("a"), private=private, state=state, project="docpilot-config-check")

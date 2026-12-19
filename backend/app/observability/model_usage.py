@@ -30,6 +30,13 @@ LATENCY = Histogram("enterprise_model_call_seconds", "Physical model call latenc
 WRITE_FAILURES = Counter("enterprise_model_usage_write_failures", "Independent ledger write failures", ["operation"])
 
 
+def register_model_metrics(registry):
+    # API and Worker use independent, private registries. Avoid exposing the
+    # default registry or any high-cardinality request/tenant labels.
+    for metric in (CALLS, LATENCY, TOKENS, UNKNOWN, WRITE_FAILURES):
+        registry.register(metric)
+
+
 def parse_prices(raw):
     """Reject malformed configuration without logging its contents."""
     try:

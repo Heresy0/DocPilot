@@ -4,7 +4,7 @@ from pathlib import Path
 
 from sqlalchemy.engine import make_url
 
-from .environment import PROJECT_ROOT, required_env
+from .environment import PROJECT_ROOT, model_api_key, required_env
 
 
 def database_url() -> str:
@@ -32,7 +32,7 @@ def rerank_options():
     endpoint = os.getenv("CONTRACT_RERANK_URL", "").strip()
     if not endpoint:
         return None
-    return {"endpoint": endpoint, "api_key": required_env("CONTRACT_RERANK_API_KEY"),
+    return {"endpoint": endpoint, "api_key": model_api_key("CONTRACT_RERANK_API_KEY"),
             "model": os.getenv("CONTRACT_RERANK_MODEL", "qwen3-rerank").strip() or "qwen3-rerank",
             "timeout_seconds": 2.0}
 
