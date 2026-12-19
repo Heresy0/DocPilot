@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import backup
@@ -20,6 +21,51 @@ import stack
 
 def candidate(letter):
     return stack.manifest(letter*40, "sha256:"+letter*64, "sha256:"+"1"*64)
+
+
+@unittest.skipUnless(os.name == "posix", "Linux backup paths")
+class BackupSpace(unittest.TestCase):
+    gib = 1024**3
+
+    def disk(self, free):
+        return SimpleNamespace(total=40*self.gib, free=free*self.gib)
+
+    def test_same_disk_accounts_for_both_copies_then_actual_archive(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            repo = root / "repo"
+            repo.mkdir()
+            # 40 GiB filesystem, 6 GiB reserve, 5 GiB each for staging and snapshot.
+            with patch.object(backup.shutil, "disk_usage", return_value=self.disk(15)):
+                with self.assertRaisesRegex(stack.Failure, "reserve"):
+                    backup.check_space(root, str(repo), 4*self.gib)
+                backup.check_space(root, "local:" + str(repo), 4*self.gib, staged=True)
+                with self.assertRaisesRegex(stack.Failure, "reserve"):
+                    backup.check_space(root, str(repo), 8*self.gib, staged=True)
+            with patch.object(backup.shutil, "disk_usage", return_value=self.disk(17)):
+                backup.check_space(root, str(repo), 4*self.gib)
+
+    def test_separate_disk_checks_each_location(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Mock()
+            root.stat.return_value.st_dev = Path(name).stat().st_dev + 1
+            with patch.object(backup.shutil, "disk_usage", side_effect=[self.disk(12), self.disk(7)]):
+                backup.check_space(root, name, 4*self.gib)
+            with patch.object(backup.shutil, "disk_usage", side_effect=[self.disk(12), self.disk(5)]):
+                with self.assertRaisesRegex(stack.Failure, "staging"):
+                    backup.check_space(root, name, 4*self.gib)
+            with patch.object(backup.shutil, "disk_usage", return_value=self.disk(10)):
+                with self.assertRaisesRegex(stack.Failure, "reserve"):
+                    backup.check_space(root, name, 4*self.gib)
+
+    def test_remote_repo_only_needs_staging_and_local_paths_must_be_absolute(self):
+        with patch.object(backup.shutil, "disk_usage", return_value=self.disk(7)):
+            backup.check_space(Path("/"), "s3:example.invalid/repo", 4*self.gib)
+            with self.assertRaisesRegex(stack.Failure, "staging"):
+                backup.check_space(Path("/"), "s3:example.invalid/repo", 6*self.gib)
+            for name in ("local:repo", "repo"):
+                with self.assertRaisesRegex(stack.Failure, "absolute"):
+                    backup.check_space(Path("/"), name, 1)
 
 
 class Inputs(unittest.TestCase):

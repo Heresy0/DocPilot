@@ -41,9 +41,9 @@ def atomic(path, value, mode=0o600):
         os.close(fd)
 
 
-def restic(s, *args, cwd=None):
+def restic_env(s):
     # Separate credentials from Compose. Only these variables reach the backup client.
-    env = dict(s.env)
+    env = {k: s.env[k] for k in ("PATH", "HOME") if k in s.env}
     allowed = {"RESTIC_REPOSITORY", "RESTIC_PASSWORD_FILE", "AWS_ACCESS_KEY_ID",
                "AWS_SECRET_ACCESS_KEY", "AWS_DEFAULT_REGION"}
     config = s.private / "restic.env"
@@ -57,7 +57,32 @@ def restic(s, *args, cwd=None):
     require(env.get("RESTIC_REPOSITORY") and env.get("RESTIC_PASSWORD_FILE"), "Incomplete backup settings")
     env["GOMAXPROCS"] = "2"
     env["GOMEMLIMIT"] = "256MiB"
-    return run("restic", *args, cwd=cwd, env=env, timeout=3600)
+    return env
+
+
+def restic(s, *args, cwd=None):
+    return run("restic", *args, cwd=cwd, env=restic_env(s), timeout=3600)
+
+
+def check_space(root, repository, size, *, staged=False):
+    """Budget staging and a full new snapshot without assuming compression or deduplication."""
+    budget = (size * 5 + 3) // 4
+    staging = 0 if staged else budget
+    margin = 512 * 1024**2
+    local = Path(repository.removeprefix("local:"))
+    if local.is_absolute():
+        require(local.is_dir(), "Missing local backup repository")
+        disk = shutil.disk_usage(local)
+        if local.stat().st_dev == root.stat().st_dev:
+            budget += staging
+            staging = 0
+        require(disk.free > budget + max(margin, disk.total * 15 // 100),
+                "Insufficient space for local backup and disk reserve")
+    else:
+        require(re.match("[a-z0-9]+:", repository) and not repository.startswith("local:"),
+                "Use an absolute path for the local backup repository")
+    if not staged:
+        require(shutil.disk_usage(root).free > staging + margin, "Insufficient backup staging space")
 
 
 def archive_args(s, name, image):
@@ -86,7 +111,8 @@ def snapshot(s):
         copies = {name: archive_args(s, name, image) for name in VOLUMES}
         total = sum(int(run(*args, "du -sk /source").split()[0])*1024 for args in copies.values())
         total += sum(int(sql(s, "SELECT pg_database_size(current_database())", db)) for db in DATABASES)
-        require(shutil.disk_usage(root).free > total * 1.25 + 512*1024**2, "Insufficient backup staging space")
+        repository = restic_env(s)["RESTIC_REPOSITORY"]
+        check_space(root, repository, total)
         for db in DATABASES:
             with (root / (db + ".dump")).open("xb") as f:
                 s.compose("exec", "-T", "postgres", "pg_dump", "-U", "postgres", "--format=custom",
@@ -97,6 +123,7 @@ def snapshot(s):
         meta = {"release": s.release, "inventory": {db: sql(s, INVENTORY[db], db) for db in DATABASES},
                 "sha256": {p.name: checksum(p) for p in root.iterdir()}}
         (root / "manifest.json").write_text(json.dumps(meta, sort_keys=True))
+        check_space(root, repository, sum(p.stat().st_size for p in root.iterdir()), staged=True)
         output = restic(s, "backup", "--json", "--host", s.project, "--tag", s.project, ".", cwd=root)
         short_id = json.loads(output.splitlines()[-1]).get("snapshot_id", "")
         require(re.fullmatch(HEX + "{8,64}", short_id), "No backup ID")
