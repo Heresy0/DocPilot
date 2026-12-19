@@ -1,0 +1,75 @@
+name: DocPilot GHCR mirrors
+
+on:
+  push:
+    branches: [codex/ghcr-docpilot-mirrors]
+    paths:
+      - '.github/workflows/docpilot-mirrors.yml'
+      - 'deploy/cloud/mirrors.py'
+      - 'deploy/cloud/mirrors.json'
+
+permissions: {}
+
+concurrency:
+  group: docpilot-third-party-images
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: github.repository == 'Heresy0/DocPilot' && github.ref == 'refs/heads/codex/ghcr-docpilot-mirrors'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            deploy/cloud/mirrors.py
+            deploy/cloud/mirrors.json
+          sparse-checkout-cone-mode: false
+      - name: Check the digest lock and install the pinned registry client
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B deploy/cloud/mirrors.py list
+          GOBIN="$RUNNER_TEMP/tools" go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+      - name: Authenticate to GHCR for this job only
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Copy pinned linux/amd64 manifests and verify every GHCR digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -c 'from deploy.cloud.mirrors import images; print(*images(), sep="\n")' > "$RUNNER_TEMP/images"
+          test "$(wc -l < "$RUNNER_TEMP/images")" -eq 11
+          echo '## DocPilot · linux/amd64' >> "$GITHUB_STEP_SUMMARY"
+          failed=0
+          while read -r name; do
+            echo "::group::$name"
+            success=false
+            for attempt in 1 2 3; do
+              if python3 -B deploy/cloud/mirrors.py sync --only "$name" </dev/null; then
+                success=true
+                break
+              fi
+              if [[ "$attempt" != 3 ]]; then sleep $((attempt * 10)); fi
+            done
+            echo '::endgroup::'
+            if [[ "$success" = true ]]; then
+              python3 -B deploy/cloud/mirrors.py list --only "$name" >> "$GITHUB_STEP_SUMMARY"
+              echo >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error::Failed to mirror $name"
+              failed=1
+            fi
+          done < "$RUNNER_TEMP/images"
+          exit "$failed"

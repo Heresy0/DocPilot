@@ -1,0 +1,7 @@
+services:
+  edge:
+    environment:
+      ACCESS_MODE: ssh
+    ports: !override ["127.0.0.1:18112:18112"]
+    volumes:
+      - ../cloud/Caddyfile.ssh:/etc/caddy/Caddyfile:ro

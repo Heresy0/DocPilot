@@ -1,0 +1,9 @@
+[Unit]
+Description=DocPilot backup during the agreed maintenance window
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Asia/Shanghai
+Persistent=false
+
+[Install]
+WantedBy=timers.target

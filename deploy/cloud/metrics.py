@@ -1,0 +1,49 @@
+"""Linux host sampler. No monitoring container needs access to the Docker socket."""
+import json
+import re
+import shutil
+import time
+from pathlib import Path
+
+from backup import atomic
+from stack import require, run
+
+
+def as_bytes(value):
+    number, unit = re.fullmatch(r"([0-9.]+)\s*([KMGT]?i?B)", value).groups()
+    exponent = ["B", "K", "M", "G", "T"].index(unit[0])
+    return round(float(number) * (1024 if "i" in unit else 1000)**exponent)
+
+
+def collect(s):
+    sample = int(time.time())
+    memory = Path("/proc/meminfo").read_text()
+    available = int(re.search(r"MemAvailable:\s+(\d+)", memory)[1]) * 1024
+    mount = run("docker", "info", "--format", "{{.DockerRootDir}}")
+    disk = shutil.disk_usage(mount)
+    rows = [f"docpilot_sample_seconds {sample}", f"docpilot_host_available_bytes {available}",
+            f"docpilot_disk_free_bytes {disk.free}", f"docpilot_disk_total_bytes {disk.total}"]
+    backup = s.state / "backup.json"
+    if backup.exists():
+        rows.append(f'docpilot_last_backup_seconds {int(json.loads(backup.read_text())["time"])}')
+    model = s.config()["services"]
+    targets = {k for k, spec in model.items() if spec.get("restart") == "unless-stopped"}
+    ids = {}
+    for line in s.compose("ps", "--format", "{{.ID}} {{.Service}} {{.State}}").splitlines():
+        cid, service, state = line.split()
+        if service in targets and state == "running":
+            require(re.fullmatch("[0-9a-f]{12,64}", cid), "Unexpected container ID")
+            ids[cid[:12]] = service
+    for service in sorted(targets):
+        rows.append(f'docpilot_container_running{{service="{service}"}} {int(service in ids.values())}')
+    if ids:
+        stats = run("docker", "stats", "--no-stream", "--format", "{{json .}}", *ids, timeout=20)
+        for line in stats.splitlines():
+            data = json.loads(line)
+            cid = data["ID"][:12]
+            labels = f'service="{ids[cid]}",container="{cid}"'
+            cpu = float(data["CPUPerc"].rstrip("%"))
+            mem = as_bytes(data["MemUsage"].split("/")[0].strip())
+            rows.append(f"docpilot_container_cpu_percent{{{labels}}} {cpu}")
+            rows.append(f"docpilot_container_memory_bytes{{{labels}}} {mem}")
+    atomic(s.state / "metrics/metrics", "\n".join(rows) + "\n", mode=0o644)

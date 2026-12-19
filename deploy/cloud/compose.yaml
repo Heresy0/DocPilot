@@ -1,0 +1,359 @@
+# Common cloud overlay. Only the selected ingress file can publish the web listener.
+# Bind paths are relative to deploy/compose.
+x-vector: &vector
+  CONTRACT_VECTOR_MODE: milvus
+  CONTRACT_MILVUS_URI: http://contract-milvus:19530
+  CONTRACT_MILVUS_COLLECTION: docpilot_contracts_v1
+  CONTRACT_EMBEDDING_BASE_URL: &beijing "https://${BAILIAN_WORKSPACE_ID:?Set Beijing workspace}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+  CONTRACT_EMBEDDING_API_KEY_FILE: &key /run/secrets/bailian
+  CONTRACT_EMBEDDING_MODEL: text-embedding-v4
+
+x-logs: &logs
+  driver: local
+  options: {max-size: "10m", max-file: "3"}
+
+services:
+  edge:
+    logging: *logs
+    image: ${MIRROR_CADDY:?Missing locked image}
+    environment:
+      APP_HOST: ${APP_HOST:?Set application host}
+      AUTH_HOST: ${AUTH_HOST:?Set identity host}
+      DEPLOY_TARGET: ${DEPLOY_TARGET:?Set approved deployment target}
+    volumes:
+      - ${CLOUD_STATE:?}/gate:/gate:ro
+      - edge-data:/data
+      - edge-config:/config
+    networks: [public, web, login]
+    restart: unless-stopped
+    mem_limit: 64m
+    healthcheck:
+      test: [CMD, wget, -qO-, http://127.0.0.1:8081/live]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+
+  frontend:
+    logging: *logs
+    image: ${CONTRACT_FRONTEND_IMAGE:?Missing approved frontend image}
+    pull_policy: never
+    build: !reset null
+    ports: !reset []
+    networks: [web, upstream]
+    mem_limit: 48m
+
+  postgres:
+    logging: *logs
+    image: ${MIRROR_POSTGRES:?Missing locked image}
+    command: [postgres, -c, shared_buffers=160MB, -c, work_mem=2MB, -c, max_connections=80, -c, maintenance_work_mem=48MB]
+    environment: !override
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?}
+      APP_PASSWORD: ${CONTRACT_POSTGRES_PASSWORD:?}
+      IDENTITY_PASSWORD: ${IDENTITY_DB_PASSWORD:?}
+    volumes:
+      - ../cloud/init-databases.sh:/docker-entrypoint-initdb.d/10-docpilot.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U postgres -d postgres']
+    networks: [default, identity-db]
+    mem_limit: 768m
+
+  keycloak:
+    profiles: !reset []
+    ports: !reset []
+    logging: *logs
+    image: ${MIRROR_KEYCLOAK:?Missing locked image}
+    command: [start, --import-realm]
+    environment: !override
+      KC_HOSTNAME: ${CONTRACT_LOGIN_ORIGIN:?Set login origin}
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: 'true'
+      KC_HEALTH_ENABLED: 'true'
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/identity
+      KC_DB_USERNAME: identity
+      KC_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?}
+      KC_DB_POOL_INITIAL_SIZE: '2'
+      KC_DB_POOL_MIN_SIZE: '2'
+      KC_DB_POOL_MAX_SIZE: '10'
+      KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${CONTRACT_KEYCLOAK_ADMIN_PASSWORD:-}
+      CONTRACT_BROWSER_ORIGIN: ${CONTRACT_BROWSER_ORIGIN:?Set browser origin}
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=55 -XX:InitialRAMPercentage=15"
+    volumes: !override
+      - ${CLOUD_PRIVATE:?}/realm.json:/opt/keycloak/data/import/contracts-realm.json:ro
+    networks: [login, identity-db]
+    depends_on:
+      postgres: {condition: service_healthy}
+    mem_limit: 832m
+    healthcheck:
+      test: [CMD, bash, -ec, 'exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /health/ready HTTP/1.0\r\n\r\n" >&3 && grep -q "HTTP/1.[01] 200" <&3']
+      start_period: 100s
+      interval: 15s
+      timeout: 5s
+      retries: 16
+
+  rabbitmq:
+    logging: *logs
+    image: ${MIRROR_RABBITMQ:?Missing locked image}
+    environment:
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2 +A 8"
+    mem_limit: 384m
+    healthcheck:
+      interval: 30s
+      timeout: 10s
+
+  redis:
+    profiles: !reset []
+    logging: *logs
+    image: &redis ${MIRROR_REDIS:?Missing locked image}
+    command: [redis-server, /run/secrets/limits_conf]
+    secrets: [limits_conf]
+    mem_limit: 96m
+    networks: [cache]
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH=$$(awk ''/requirepass/{print $$2}'' /run/secrets/limits_conf) redis-cli ping | grep -qx PONG']
+  contract-cache:
+    logging: *logs
+    image: *redis
+    command: [redis-server, /run/secrets/cache_conf]
+    secrets: [cache_conf]
+    mem_limit: 144m
+    networks: [cache]
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH=$$(awk ''/requirepass/{print $$2}'' /run/secrets/cache_conf) redis-cli ping | grep -qx PONG']
+
+  contract-originals:
+    logging: *logs
+    image: &minio ${MIRROR_MINIO:?Missing locked image}
+    networks: [objects]
+    mem_limit: 384m
+    environment:
+      GOMEMLIMIT: 250MiB
+  contract-originals-init:
+    logging: *logs
+    image: *minio
+    networks: [objects]
+    mem_limit: 160m
+
+  migrate:
+    logging: *logs
+    image: ${CONTRACT_IMAGE:?Missing approved API image}
+    pull_policy: never
+    build: !reset null
+    mem_limit: 384m
+  api:
+    logging: *logs
+    image: ${CONTRACT_IMAGE:?Missing approved API image}
+    pull_policy: never
+    build: !reset null
+    command: [python, -m, uvicorn, backend.app.main:app, --host, 0.0.0.0, --port, '8000', --no-access-log]
+    environment:
+      <<: *vector
+      CONTRACT_ANALYSIS_PROVIDER: qwen
+      CONTRACT_QWEN_BASE_URL: *beijing
+      CONTRACT_QWEN_API_KEY_FILE: *key
+      CONTRACT_RERANK_URL: "https://${BAILIAN_WORKSPACE_ID:?Set Beijing workspace}.cn-beijing.maas.aliyuncs.com/compatible-api/v1/reranks"
+      CONTRACT_RERANK_MODEL: qwen3-rerank
+      CONTRACT_RERANK_API_KEY_FILE: *key
+      CONTRACT_MILVUS_TOKEN_FILE: /run/secrets/vector_read
+      CONTRACT_CACHE_REDIS_URL: redis://:${CACHE_PASSWORD:?}@contract-cache:6379/0
+    group_add: ["18912"]
+    secrets: [vector_read, bailian]
+    mem_limit: 640m
+    networks: [default, upstream, login, objects, cache, vector, models]
+    depends_on:
+      redis: {condition: service_healthy}
+      contract-cache: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
+      contract-milvus: {condition: service_healthy}
+  outbox-relay:
+    logging: *logs
+    image: ${CONTRACT_IMAGE:?Missing approved API image}
+    pull_policy: never
+    build: !reset null
+    environment:
+      CONTRACT_INDEX_QUEUE: ""
+    mem_limit: 256m
+  document-worker:
+    logging: *logs
+    image: ${CONTRACT_IMAGE:?Missing approved API image}
+    pull_policy: never
+    build: !reset null
+    environment:
+      <<: *vector
+      CONTRACT_MILVUS_WRITE_TOKEN_FILE: /run/secrets/vector_write
+      CONTRACT_INDEX_QUEUE: ""
+      CONTRACT_OCR_ENABLED: "true"
+      OMP_THREAD_LIMIT: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      CONTRACT_WORKER_MODEL_METRICS: "1"
+    group_add: ["18912"]
+    secrets: [vector_write, bailian]
+    networks: [default, objects, vector, models]
+    depends_on:
+      contract-milvus: {condition: service_healthy}
+    mem_limit: 768m
+    cpus: 1.25
+    stop_grace_period: 120s
+  index-worker:
+    # Splitting the queue also requires switching relay, worker and exporter together.
+    profiles: [reserved-split]
+
+  contract-etcd:
+    logging: *logs
+    image: ${MIRROR_ETCD:?Missing locked image}
+    command: [etcd, --advertise-client-urls=http://contract-etcd:2379, --listen-client-urls=http://0.0.0.0:2379, --data-dir=/etcd]
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: '1000'
+      GOMEMLIMIT: 128MiB
+    volumes: [vector-etcd:/etcd]
+    networks: [vector-storage]
+    mem_limit: 224m
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, etcdctl, endpoint, health]
+      interval: 15s
+      timeout: 5s
+      retries: 15
+  contract-minio:
+    logging: *logs
+    image: *minio
+    command: [minio, server, /minio_data]
+    environment:
+      MINIO_ROOT_USER: vector_service
+      MINIO_ROOT_PASSWORD: ${VECTOR_STORE_PASSWORD:?}
+      MINIO_BROWSER: 'off'
+      GOMEMLIMIT: 250MiB
+    volumes: [vector-objects:/minio_data]
+    networks: [vector-storage]
+    mem_limit: 384m
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, mc, ready, local]
+      interval: 15s
+      timeout: 5s
+      retries: 15
+  contract-milvus-init:
+    logging: *logs
+    image: &milvus ${MIRROR_MILVUS:?Missing locked image}
+    user: '0:0'
+    network_mode: none
+    entrypoint: [/bin/sh, -ec]
+    command: ['chown "$$(id -u milvus):$$(id -g milvus)" /var/lib/milvus']
+    volumes: [vector-data:/var/lib/milvus]
+    mem_limit: 64m
+  contract-milvus:
+    logging: *logs
+    image: *milvus
+    command: [milvus, run, standalone]
+    environment:
+      ETCD_ENDPOINTS: contract-etcd:2379
+      MINIO_ADDRESS: contract-minio:9000
+      MINIO_ACCESS_KEY_ID: vector_service
+      MINIO_SECRET_ACCESS_KEY: ${VECTOR_STORE_PASSWORD:?}
+      MINIO_REGION: us-east-1
+      MQ_TYPE: woodpecker
+      GOMAXPROCS: '2'
+    volumes:
+      - vector-data:/var/lib/milvus
+      - ${CLOUD_PRIVATE}/milvus.yaml:/milvus/configs/user.yaml:ro
+    networks: [vector, vector-storage]
+    mem_limit: ${MILVUS_LIMIT:-2048m}
+    cpus: 2
+    stop_grace_period: 90s
+    restart: unless-stopped
+    depends_on:
+      contract-milvus-init: {condition: service_completed_successfully}
+      contract-etcd: {condition: service_healthy}
+      contract-minio: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, curl, -f, http://localhost:9091/healthz]
+      start_period: 60s
+      interval: 15s
+      timeout: 5s
+      retries: 12
+  vector-init:
+    logging: *logs
+    image: ${CONTRACT_IMAGE}
+    pull_policy: never
+    environment:
+      CONTRACT_MILVUS_URI: http://contract-milvus:19530
+      CONTRACT_MILVUS_COLLECTION: docpilot_contracts_v1
+      PYTHONPATH: /app
+      CONTRACT_MILVUS_WRITE_TOKEN_FILE: /run/secrets/vector_admin
+    volumes: [../cloud/vector_init.py:/init.py:ro]
+    command: [python, /init.py]
+    networks: [vector]
+    secrets: [vector_admin, vector_read, vector_write]
+    depends_on:
+      contract-milvus: {condition: service_healthy}
+    mem_limit: 384m
+    restart: 'no'
+
+  contract-queue-metrics:
+    logging: *logs
+    image: ${CONTRACT_IMAGE}
+    pull_policy: never
+    environment:
+      CONTRACT_INDEX_QUEUE: ""
+    mem_limit: 256m
+  contract-prometheus:
+    logging: *logs
+    image: ${MIRROR_PROMETHEUS:?Missing locked image}
+    volumes:
+      - ../cloud/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../cloud/alerts.yml:/etc/prometheus/cloud.yml:ro
+    mem_limit: 288m
+  contract-alertmanager:
+    logging: *logs
+    image: ${MIRROR_ALERTMANAGER:?Missing locked image}
+    mem_limit: 96m
+  contract-grafana:
+    logging: *logs
+    image: ${MIRROR_GRAFANA:?Missing locked image}
+    volumes:
+      - ../cloud/resources.json:/etc/contract-dashboards/resources.json:ro
+      - ../cloud/models.json:/etc/contract-dashboards/models.json:ro
+    networks: [default, admin]
+    mem_limit: 288m
+  host-metrics:
+    logging: *logs
+    image: ${CONTRACT_IMAGE}
+    pull_policy: never
+    command: [python, -m, http.server, '9100', --directory, /metrics-data]
+    volumes: ["${CLOUD_STATE}/metrics:/metrics-data:ro"]
+    read_only: true
+    mem_limit: 64m
+    restart: unless-stopped
+
+secrets:
+  bailian: {file: "${CLOUD_PRIVATE}/bailian.key"}
+  limits_conf: {file: "${CLOUD_PRIVATE}/limits.conf"}
+  cache_conf: {file: "${CLOUD_PRIVATE}/cache.conf"}
+  vector_admin: {file: "${CLOUD_PRIVATE}/vector_admin.key"}
+  vector_read: {file: "${CLOUD_PRIVATE}/vector_read.key"}
+  vector_write: {file: "${CLOUD_PRIVATE}/vector_write.key"}
+
+networks:
+  default: {internal: true}
+  public: {}
+  admin: {}
+  models: {}
+  web: {internal: true}
+  login: {internal: true}
+  identity-db: {internal: true}
+  upstream: {internal: true}
+  cache: {internal: true}
+  objects: {internal: true}
+  vector: {internal: true}
+  vector-storage: {internal: true}
+
+volumes:
+  edge-data:
+  edge-config:
+  vector-etcd:
+  vector-objects:
+  vector-data:

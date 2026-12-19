@@ -1,5 +1,7 @@
 # 合同工作区部署与验收
 
+Linux 云端使用[生产配置、人工审批发布及恢复手册](cloud.md)。本页的演示账号、开发身份服务和本机端口仅用于隔离环境。
+
 此入口启动独立的前端镜像与合同 API、迁移、Outbox 发布器、Worker、PostgreSQL 和 RabbitMQ。Caddy 托管网页，默认只有前端发布到本机回环。Python 服务共用后端镜像，原件卷只挂载到需要原件的服务。参见[前端部署、入口验证与回退](frontend.md)。`local-oidc` 额外启动本机 Keycloak，`local-redis` 提供可选的限流后端。方案见 [合同平台 V1](../architecture/contract-platform.md)。
 
 支持付款、续约、解除、违约责任四类条款，可以在一次查询中对比多个主题。逐条返回版本与原文位置，历史查询需固定合同和版本。详见[结构化查询](../architecture/structured-query.md)和[原件与扩展功能](../architecture/expansion.md)。

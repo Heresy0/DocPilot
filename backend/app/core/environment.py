@@ -1,5 +1,6 @@
 """合同服务和独立任务使用的环境变量及凭据文件读取。"""
 import os
+import re
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -14,6 +15,23 @@ def required_env(name: str, *, environ: Mapping[str, str] | None = None) -> str:
     value = environment.get(name, "").strip()
     if not value:
         raise RuntimeError(f"缺少环境变量：{name}")
+    return value
+
+
+def model_api_key(name: str) -> str:
+    """Private file in production. Preserve existing local and fixture configurations."""
+    source = os.getenv(name + "_FILE", "").strip()
+    if not source:
+        return required_env(name)
+    path = Path(source)
+    if os.getenv(name, "").strip() or not path.is_absolute() or path.is_symlink() or not path.is_file():
+        raise RuntimeError(f"Invalid or ambiguous {name}_FILE")
+    try:
+        value = path.read_text("ascii").rstrip("\r\n")
+    except (OSError, UnicodeError):
+        raise RuntimeError(f"Cannot read {name}_FILE") from None
+    if not re.fullmatch(r"[A-Za-z0-9._-]{12,256}", value):
+        raise RuntimeError(f"Invalid {name}_FILE")
     return value
 
 

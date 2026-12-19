@@ -1,0 +1,28 @@
+groups:
+  - name: docpilot-host
+    rules:
+      - alert: DocPilotHostMetricsStale
+        expr: up{job="docpilot-host"} == 0 or absent(docpilot_sample_seconds) or time() - docpilot_sample_seconds > 150
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "检查 DocPilot 主机资源采集定时器"}
+      - alert: DocPilotMemoryPressure
+        expr: docpilot_host_available_bytes < 512 * 1024 * 1024
+        for: 3m
+        labels: {severity: warning}
+        annotations: {summary: "主机可用内存不足 512 MiB，暂停扩容或升压"}
+      - alert: DocPilotLowDisk
+        expr: docpilot_disk_free_bytes / docpilot_disk_total_bytes < 0.15
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "Docker 数据盘余量低于 15%，检查原件、向量与备份占用"}
+      - alert: DocPilotBackupOverdue
+        expr: absent(docpilot_last_backup_seconds) or time() - docpilot_last_backup_seconds > 30 * 3600
+        for: 10m
+        labels: {severity: critical}
+        annotations: {summary: "检查 DocPilot 加密备份任务和最近一次成功的快照"}
+      - alert: DocPilotContainerStopped
+        expr: docpilot_container_running == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "检查 DocPilot 服务状态和容器退出原因"}

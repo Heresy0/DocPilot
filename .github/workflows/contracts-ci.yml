@@ -12,10 +12,11 @@ on:
       - 'README.md'
       - '.dockerignore'
       - 'pytest.ini'
-      - '.github/workflows/contracts-ci.yml'
+      - '.github/workflows/**'
   push:
     branches: [main, 'codex/contract-*', 'codex/docpilot-*']
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -62,8 +63,8 @@ jobs:
       - run: python -m pip install -r backend/requirements/dev.txt
       - name: Run contract offline and integration tests
         env:
-          CONTRACT_TEST_DATABASE_URL: postgresql+psycopg://contracts_test:ephemeral_ci_postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/contracts_test
-          CONTRACT_TEST_AMQP_URL: amqp://contracts_test:ephemeral_ci_rabbitmq@127.0.0.1:${{ job.services.rabbitmq.ports[5672] }}/contracts_test
+          CONTRACT_TEST_DATABASE_URL: postgresql+psycopg://contracts_test:ephemeral_ci_postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/contracts_test
+          CONTRACT_TEST_AMQP_URL: amqp://contracts_test:ephemeral_ci_rabbitmq@127.0.0.1:${{ job.services.rabbitmq.ports['5672'] }}/contracts_test
         run: python -m pytest -q backend/tests
 
   frontend:
@@ -113,3 +114,23 @@ jobs:
       - name: Show isolated service status on failure
         if: failure()
         run: docker compose --project-name enterprise-contracts-hybrid-ci --env-file deploy/compose/.env.example -f deploy/compose/compose.yaml -f deploy/compose/compose.options.yaml -f deploy/compose/compose.hybrid.yaml --profile local-oidc --profile hybrid-fixture ps -a
+
+  cloud:
+    name: Cloud release checks and isolated restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - name: Check deployment constraints and recovery paths
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends restic shellcheck
+          shellcheck deploy/cloud/*.sh
+          python3 -B -m unittest discover -s deploy/cloud/tests -v
+      - name: Build local test images and exercise the production overlays
+        run: |
+          docker build -f deploy/docker/Dockerfile.api -t docpilot-drill:api .
+          docker build -f deploy/docker/Dockerfile.frontend -t docpilot-drill:frontend .
+          python3 -B deploy/cloud/tests/drill.py --pull models identity vectors storage edge tunnel rollback

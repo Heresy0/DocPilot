@@ -1,0 +1,181 @@
+{
+  "uid": "docpilot-host",
+  "title": "DocPilot · 云主机资源与备份",
+  "tags": [
+    "contracts",
+    "cloud"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "timezone": "browser",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "panels": [
+    {
+      "title": "主机可用内存",
+      "type": "stat",
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "docpilot_host_available_bytes",
+          "legendFormat": "auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      }
+    },
+    {
+      "title": "Docker 数据盘剩余空间",
+      "type": "stat",
+      "id": 2,
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "docpilot_disk_free_bytes",
+          "legendFormat": "auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      }
+    },
+    {
+      "title": "容器内存用量",
+      "type": "timeseries",
+      "id": 3,
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "docpilot_container_memory_bytes",
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      }
+    },
+    {
+      "title": "容器 CPU 使用率（单核为 100%）",
+      "type": "timeseries",
+      "id": 4,
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "docpilot_container_cpu_percent",
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        }
+      }
+    },
+    {
+      "title": "最近成功备份距今",
+      "type": "stat",
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - docpilot_last_backup_seconds",
+          "legendFormat": "auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      }
+    },
+    {
+      "title": "监控采样距今",
+      "type": "stat",
+      "id": 6,
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - docpilot_sample_seconds",
+          "legendFormat": "auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	respond /live 200
+}
+
+# This listener is published only to the host loopback. SSH terminates there.
+http://:18112 {
+	header -Server
+	@wrongHost not header Host 127.0.0.1:18112
+	handle @wrongHost {
+		respond 421
+	}
+
+	@login path /realms/contracts/* /resources/*
+	handle @login {
+		reverse_proxy keycloak:8080 {
+			header_up -Forwarded
+			header_up -X-Forwarded-Prefix
+			header_up X-Forwarded-Host 127.0.0.1:18112
+			header_up X-Forwarded-Port 18112
+			header_up X-Forwarded-Proto http
+		}
+	}
+
+	@maintenance {
+		file {
+			root /gate
+			try_files /maintenance
+		}
+		not path /health/ready /ui/config /
+	}
+	handle @maintenance {
+		header Retry-After 60
+		respond 503
+	}
+	handle {
+		reverse_proxy frontend:8080
+	}
+}

@@ -1,0 +1,9 @@
+[Unit]
+Description=Write DocPilot resource samples
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -EsB /opt/docpilot/deploy/cloud/ops.py metrics
+TimeoutStartSec=45
+UMask=0077

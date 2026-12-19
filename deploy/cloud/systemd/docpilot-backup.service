@@ -1,0 +1,9 @@
+[Unit]
+Description=DocPilot encrypted cold backup
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -EsB /opt/docpilot/deploy/cloud/ops.py backup
+TimeoutStartSec=3h
+UMask=0077

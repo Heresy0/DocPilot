@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from uuid import UUID
 
-from ..core.environment import read_milvus_token_file, required_env
+from ..core.environment import model_api_key, read_milvus_token_file, required_env
 from ..db.models import EMBEDDING_DIMENSION
 from .embeddings import create_embeddings
 from .milvus_store import MilvusVectorStore, make_vector_records
@@ -64,7 +64,7 @@ class ContractVectors:
         embedding_model = required_env("CONTRACT_EMBEDDING_MODEL")
         embeddings = create_embeddings(_EmbeddingSettings(
             chat_base_url=embedding_base_url,
-            chat_api_key=required_env("CONTRACT_EMBEDDING_API_KEY"),
+            chat_api_key=model_api_key("CONTRACT_EMBEDDING_API_KEY"),
             embedding_model=embedding_model,
         ))
         return cls(embeddings, vector_store, embedding_base_url=embedding_base_url,

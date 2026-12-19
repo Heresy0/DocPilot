@@ -80,23 +80,22 @@ class QwenReranker(BaseReranker):
         }
 
         try:
-             response = requests.post(
-                 self.endpoint,
-
-                 headers={
-                     "Authorization":(
-                         "Bearer "
-                         f"{self.api_key.get_secret_value()}"
-                     ),
-                     "Content-Type":"application/json",
-                 },
-                 json=payload,
-                 timeout=remaining_timeout(self.timeout_seconds),
-             )
-             response.raise_for_status()
-             data = response.json()
-             if isinstance(data, dict):
-                 call.observe(data.get("usage"), data.get("request_id"))
+            headers = {"Authorization": "Bearer " + self.api_key.get_secret_value(),
+                       "Content-Type": "application/json"}
+            timeout = remaining_timeout(self.timeout_seconds)
+            if self.endpoint.endswith(".cn-beijing.maas.aliyuncs.com/compatible-api/v1/reranks"):
+                with requests.Session() as session:
+                    session.trust_env = False
+                    response = session.post(self.endpoint, headers=headers, json=payload,
+                                            timeout=timeout, allow_redirects=False)
+                    if 300 <= response.status_code < 400:
+                        raise RerankError("Unexpected redirect from reranking service")
+            else:
+                response = requests.post(self.endpoint, headers=headers, json=payload, timeout=timeout)
+            response.raise_for_status()
+            data = response.json()
+            if isinstance(data, dict):
+                call.observe(data.get("usage"), data.get("request_id"))
         except (requests.RequestException, TimeoutError) as exc:
             raise RerankError(
                 f"重排序接口调用失败：{exc}"
