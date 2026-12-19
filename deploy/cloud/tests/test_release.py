@@ -12,6 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import backup
 import metrics
+import mirrors
 import ops
 import release
 import stack
@@ -78,6 +79,20 @@ class Inputs(unittest.TestCase):
                     ops.accept(dict(self.payload, target=target))
             pull.assert_not_called()
 
+    def test_private_infrastructure_only_on_first_install(self):
+        s = stack.Stack(self.payload["release"])
+        with patch("release.run"), patch("release.tempfile.TemporaryDirectory") as folder, \
+                patch.object(mirrors.Image, "pull", autospec=True) as pull:
+            folder.return_value.__enter__.return_value = "/run/temporary-login"
+            release.pull(s, "operator", "disposable")
+            pull.assert_not_called()
+            release.pull(s, "operator", "disposable", first=True)
+            self.assertEqual([c.args[0] for c in pull.call_args_list], list(s.infrastructure.values()))
+            for call in pull.call_args_list:
+                self.assertEqual(call.args[1]["DOCKER_CONFIG"], "/run/temporary-login")
+                self.assertNotIn("disposable", str(call.args[1]))
+            self.assertNotIn("DOCKER_CONFIG", s.env)
+
     def test_wrong_image_revision(self):
         with patch("release.run", return_value="linux/amd64 " + "b"*40), self.assertRaises(stack.Failure):
             release.image_head(stack.Stack(candidate("a")))
@@ -107,9 +122,17 @@ class Configuration(unittest.TestCase):
                 s = stack.Stack(candidate("a"), private=private, state=state, project="docpilot-config-check")
                 s.check()
                 model = s.config()
+                self.assertEqual({model["services"][k]["image"] for k in stack.INFRA},
+                                 {img.source for img in mirrors.images().values()})
             if os.name == "posix":
                 prod = stack.Stack(candidate("a"), private=private, state=state)
                 prod.check()
+                actual = prod.config()
+                self.assertEqual({actual["services"][k]["image"] for k in stack.INFRA},
+                                 {img.target for img in mirrors.images().values()})
+                actual["services"]["edge"]["image"] = mirrors.images()["caddy"].source
+                with patch.object(prod, "config", return_value=actual), self.assertRaises(stack.Failure):
+                    prod.check()
                 with (private/"cloud.env").open("a") as env:
                     env.write("CONTRACT_EMBEDDING_BASE_URL=http://public.example.test/v1\n")
                 with self.assertRaises(stack.Failure):

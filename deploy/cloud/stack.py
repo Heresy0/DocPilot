@@ -8,6 +8,8 @@ import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from mirrors import images
+
 ROOT = Path(__file__).resolve().parents[2]
 PRIVATE = Path("/etc/docpilot")
 STATE = Path("/var/lib/docpilot")
@@ -16,6 +18,13 @@ FILES = ("compose/compose.yaml", "compose/compose.services.yaml",
          "compose/compose.monitoring.yaml", "cloud/compose.yaml")
 PACKAGES = {"api": "ghcr.io/heresy0/docpilot-api", "frontend": "ghcr.io/heresy0/docpilot-frontend"}
 APPS = ("api", "frontend", "outbox-relay", "document-worker", "contract-queue-metrics", "host-metrics")
+INFRA = {
+    "edge": "caddy", "postgres": "postgres", "keycloak": "keycloak", "rabbitmq": "rabbitmq",
+    "redis": "redis", "contract-cache": "redis", "contract-etcd": "etcd",
+    "contract-originals": "minio", "contract-originals-init": "minio", "contract-minio": "minio",
+    "contract-milvus": "milvus", "contract-milvus-init": "milvus",
+    "contract-prometheus": "prometheus", "contract-grafana": "grafana", "contract-alertmanager": "alertmanager",
+}
 DOMAIN = r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}"
 HEX = r"[0-9a-f]"
 VERSION = (ROOT / "deploy/cloud/VERSION").read_text("ascii").strip()
@@ -139,6 +148,10 @@ class Stack:
         self.images = refs(release)
         self.env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "PROGRAMFILES", "PROGRAMDATA")}
         self.env.update(CONTRACT_IMAGE=self.images["api"], CONTRACT_FRONTEND_IMAGE=self.images["frontend"])
+        # Public CI drills do not need access to private GHCR packages.
+        self.infrastructure = images()
+        self.env.update({f"MIRROR_{key.upper()}": image.target if project == PROJECT else image.source
+                         for key, image in self.infrastructure.items()})
         self.cmd = ["docker", "compose", "-p", project, "--env-file", str(private / "cloud.env")]
         for path in FILES:
             self.cmd.extend(["-f", str(ROOT / "deploy" / path)])
@@ -152,7 +165,8 @@ class Stack:
     def check(self):
         model = self.config()
         services = model["services"]
-        require(model["name"] == self.project and "index-worker" not in services, "Unexpected project/profile")
+        require(model["name"] == self.project and set(services) == set(INFRA) | set(APPS) | {"migrate", "vector-init"},
+                "Unexpected project/profile")
         for kind in ("volumes", "networks"):
             require(all(not v.get("external") and v["name"].startswith(self.project + "_")
                         for v in model[kind].values()), "Shared Docker resources prohibited")
@@ -163,6 +177,10 @@ class Stack:
             if name in (*APPS, "migrate", "vector-init"):
                 expected = self.images["frontend" if name == "frontend" else "api"]
                 require(spec["image"] == expected, f"Unapproved image for {name}")
+            else:
+                image = self.infrastructure[INFRA[name]]
+                expected = image.target if self.project == PROJECT else image.source
+                require(spec["image"] == expected, f"Unapproved infrastructure image for {name}")
             published = {(p.get("host_ip", ""), int(p["published"]), p["target"]) for p in spec.get("ports", [])}
             allowed = {"edge": {("", 80, 80), ("", 443, 443)},
                        "contract-grafana": {("127.0.0.1", 8312, 3000)}}

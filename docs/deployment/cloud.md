@@ -31,6 +31,26 @@
 - GHCR 两个包建议设为私有，授予当前仓库 Actions 构建和读取权限。确认组织策略允许工作流发布包。[只读部署令牌](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)经 SSH 标准输入传到主机。Docker 登录目录只临时保留在 `/run`。
 - 环境审批与发布范围确认都完成后再发布。开发分支没有生产发布入口。若仓库改名、转私有或更换 owner，要重新验证仓库限制、包名及审批规则 API 的读取权限。
 
+### 第三方镜像同步
+
+云主机只拉取 `ghcr.io/heresy0/docpilot-mirror-*` 下锁定的 Linux amd64 清单。11 个基础镜像由 15 个服务复用，应用镜像仍走独立的发布与审批流程。公开 CI 和隔离演练使用锁定的 Docker Hub、Quay 上游源，无需生产凭据。
+
+[镜像清单](../../deploy/cloud/mirrors.json)记录上游版本与索引摘要、amd64 子清单摘要和配置摘要。只在 [独立工作流](../../.github/workflows/docpilot-mirrors.yml) 的专用分支 `codex/ghcr-docpilot-mirrors` 推送受审核的镜像清单、工具或工作流变更，才会触发同步。工作流只使用该作业的 `packages: write` 权限，逐项核对平台和内容，在 GHCR 添加带版本和子清单摘要前缀的标签，拒绝覆盖不同内容。工作流无 SSH 步骤，不发布应用。
+
+变更上游版本时先复核来源、许可及 linux/amd64 清单，更新锁文件，等待独立工作流验证通过。将同一份锁文件和工具纳入受审核的部署分支，重新核对主机配置指纹。已经运行的主机需要单独的中间件维护计划。保留回退窗口内用过的所有摘要。
+
+[镜像命令](../../deploy/cloud/mirrors.py)默认不会自动拉取。可在可信工作站使用 Docker Buildx 复核来源及目标。只读账号无需上传权限。
+
+~~~sh
+python3 -B deploy/cloud/mirrors.py list
+python3 -B deploy/cloud/mirrors.py verify-source
+python3 -B deploy/cloud/mirrors.py verify
+~~~
+
+在确认的目标机上，`python3 -B deploy/cloud/mirrors.py pull` 只拉取和核对这 11 个基础镜像，不创建容器、卷或网络。可追加 `--only milvus` 限定一个镜像。用 `verify-local` 离线复查平台、仓库摘要和镜像 ID。不同 Docker 存储后端可能以配置或平台清单摘要标识镜像，两种情况都必须命中准确的仓库摘要。
+
+本项目的公开上游镜像可由 GHCR 匿名拉取。首次安装在临时只读登录有效期内按摘要拉取应用与基础镜像，随后清除登录目录。恢复未完成的首次安装前，先核实所有本地镜像完整。日常 CD 仅拉取两个应用镜像。正式发布前分别确认 API 和前端包的可见性及工作流读取权限，避免将业务镜像沿用公开依赖的可见性。
+
 ## 主机准备
 
 建议 Python 3.12、Docker Engine、带 [!reset 和 !override](https://docs.docker.com/reference/compose-file/merge/) 的 Compose v2.31 或更新版本、systemd、Restic 0.16.4 或更新版本、curl、OpenSSH 和 sudo。需要 SSD、时钟同步和 Milvus 支持的 CPU 指令集。只放行 80/443，SSH 限制管理来源并确认审批作业可达。不要将 Docker socket 暴露给外部或交给部署账号。

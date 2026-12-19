@@ -46,13 +46,17 @@ def read_request(raw):
     return payload
 
 
-def pull(s, actor, token):
+def pull(s, actor, token, *, first=False):
     with tempfile.TemporaryDirectory(dir="/run", prefix="docpilot-auth-") as folder:
         env = dict(s.env, DOCKER_CONFIG=folder)
         run("docker", "login", "ghcr.io", "--username", actor, "--password-stdin",
             data=token.encode(), env=env, timeout=40)
         for ref in s.images.values():
             run("docker", "pull", "--platform", "linux/amd64", ref, env=env, timeout=600)
+        if first:
+            # The short-lived, read-only registry login is removed when this block exits.
+            for image in s.infrastructure.values():
+                image.pull(env)
 
 
 def image_head(s):
@@ -248,8 +252,9 @@ def bootstrap(s, *, retry_install=False):
             require(not run("docker", kind, "ls", "-q", "--filter", "name=" + s.project + "_"),
                     "Pre-existing Docker resources")
         require(not s.compose("ps", "-aq"), "Pre-existing containers")
-    infra = [name for name, spec in s.config()["services"].items() if spec["image"] not in s.images.values()]
-    s.compose("pull", "--policy", "missing", *infra, timeout=1200)
+    # A resumed install must use the same local digests. Never fall back to an upstream tag.
+    for image in s.infrastructure.values():
+        image.verify_local(s.env)
     if not retry_install:
         gate(s, "bootstrap", candidate=s.release)
     up(s, "postgres", "redis", "contract-cache", *COLD[:-1])

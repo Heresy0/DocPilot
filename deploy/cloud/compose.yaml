@@ -15,7 +15,7 @@ x-logs: &logs
 services:
   edge:
     logging: *logs
-    image: caddy:2-alpine@sha256:78bd35025c7ba85961dd149ae670315129954e77abe2383ac47c89106b35ade9
+    image: ${MIRROR_CADDY:?Missing locked image}
     environment:
       APP_HOST: ${APP_HOST:?Set public application domain}
       AUTH_HOST: ${AUTH_HOST:?Set public identity domain}
@@ -45,7 +45,7 @@ services:
 
   postgres:
     logging: *logs
-    image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+    image: ${MIRROR_POSTGRES:?Missing locked image}
     command: [postgres, -c, shared_buffers=160MB, -c, work_mem=2MB, -c, max_connections=80, -c, maintenance_work_mem=48MB]
     environment: !override
       POSTGRES_USER: postgres
@@ -64,7 +64,7 @@ services:
     profiles: !reset []
     ports: !reset []
     logging: *logs
-    image: quay.io/keycloak/keycloak:26.7.4@sha256:82a77884f3af238beab1e7afd63b5f530e1b5c0590bd7aa60b40a40463e29b2c
+    image: ${MIRROR_KEYCLOAK:?Missing locked image}
     command: [start, --import-realm]
     environment: !override
       KC_HOSTNAME: https://${AUTH_HOST}
@@ -97,7 +97,7 @@ services:
 
   rabbitmq:
     logging: *logs
-    image: rabbitmq:4.4.1-alpine@sha256:c92b338bd0ca80a8a8af2544fbeeeea09cf250bfc7c572b1d4e50b71c5b2c285
+    image: ${MIRROR_RABBITMQ:?Missing locked image}
     environment:
       RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2 +A 8"
     mem_limit: 384m
@@ -108,7 +108,7 @@ services:
   redis:
     profiles: !reset []
     logging: *logs
-    image: &redis redis:8.2.10-alpine@sha256:b51665e66f00759be7c3152ad5ac3c66fb2f619c13ef62dea7cc1f9914524635
+    image: &redis ${MIRROR_REDIS:?Missing locked image}
     command: [redis-server, /run/secrets/limits_conf]
     secrets: [limits_conf]
     mem_limit: 96m
@@ -127,7 +127,7 @@ services:
 
   contract-originals:
     logging: *logs
-    image: &minio milvusdb/minio:RELEASE.2024-12-18T13-15-44Z@sha256:1dce27c494a16bae114774f1cec295493f3613142713130c2d22dd5696be6ad3
+    image: &minio ${MIRROR_MINIO:?Missing locked image}
     networks: [objects]
     mem_limit: 384m
     environment:
@@ -195,7 +195,7 @@ services:
 
   contract-etcd:
     logging: *logs
-    image: quay.io/coreos/etcd:v3.5.25@sha256:52f17f7e56e4f7239f0320dbfcbcc24721163d7d78ae710b466af3254ccf6366
+    image: ${MIRROR_ETCD:?Missing locked image}
     command: [etcd, --advertise-client-urls=http://contract-etcd:2379, --listen-client-urls=http://0.0.0.0:2379, --data-dir=/etcd]
     environment:
       ETCD_AUTO_COMPACTION_MODE: revision
@@ -230,7 +230,7 @@ services:
       retries: 15
   contract-milvus-init:
     logging: *logs
-    image: &milvus registry.hub.docker.com/milvusdb/milvus:v3.0.2@sha256:5f13bf88e110a517911c3e6dd8172454e90042c21e606a868084615a4302c8a0
+    image: &milvus ${MIRROR_MILVUS:?Missing locked image}
     user: '0:0'
     network_mode: none
     entrypoint: [/bin/sh, -ec]
@@ -293,18 +293,18 @@ services:
     mem_limit: 256m
   contract-prometheus:
     logging: *logs
-    image: prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+    image: ${MIRROR_PROMETHEUS:?Missing locked image}
     volumes:
       - ../cloud/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../cloud/alerts.yml:/etc/prometheus/cloud.yml:ro
     mem_limit: 288m
   contract-alertmanager:
     logging: *logs
-    image: prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
+    image: ${MIRROR_ALERTMANAGER:?Missing locked image}
     mem_limit: 96m
   contract-grafana:
     logging: *logs
-    image: grafana/grafana:13.2.3@sha256:b28bae15e219c998fb0e0424ed724930cc61b1f61fb404d47c862f9a23f9e572
+    image: ${MIRROR_GRAFANA:?Missing locked image}
     volumes:
       - ../cloud/resources.json:/etc/contract-dashboards/resources.json:ro
     networks: [default, admin]

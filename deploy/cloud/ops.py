@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 from backup import restic, restore_copy
 from metrics import collect
+from mirrors import MirrorError
 from release import (bootstrap, healthy, image_head, maintain, pull, read_request, reopen,
                      resume, schema, up)
 from stack import APPS, PRIVATE, PROJECT, ROOT, STATE, Failure, Stack, manifest, prepare, require
@@ -51,7 +52,7 @@ def accept(payload):
         require(old.release["revision"] != new.release["revision"], "Revision already deployed")
         require(tuple(map(int, new.release["version"][1:].split("."))) >=
                 tuple(map(int, old.release["version"][1:].split("."))), "Use local rollback to downgrade")
-    pull(new, payload["actor"], payload.pop("token"))
+    pull(new, payload["actor"], payload.pop("token"), first=first)
     if first:
         bootstrap(new)
     else:
@@ -145,7 +146,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Failure as exc:
+    except (Failure, MirrorError) as exc:
         sys.exit(str(exc))
     except Exception as exc:
         sys.exit("Operation failed: " + type(exc).__name__)
