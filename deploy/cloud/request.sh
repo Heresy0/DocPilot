@@ -4,6 +4,9 @@ set -euo pipefail
 [[ $GITHUB_REF == refs/heads/release/docpilot && $GITHUB_REPOSITORY == Heresy0/DocPilot ]]
 [[ $GITHUB_SHA =~ ^[0-9a-f]{40}$ && $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
 [[ $SSH_HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && -n $SSH_PRIVATE_KEY && -n $SSH_KNOWN_HOSTS ]]
+if [[ $APP_HOST =~ ^[0-9.]+$ ]]; then
+  [[ "$SSH_HOST" == "$APP_HOST" ]] || { echo 'SSH target differs from tunnel approval.' >&2; exit 1; }
+fi
 umask 077
 dir=$(mktemp -d)
 trap 'rm -f -- "$dir/key" "$dir/known_hosts"; rmdir -- "$dir"' EXIT

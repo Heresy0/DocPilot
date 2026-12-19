@@ -6,7 +6,7 @@
 
 ## 发布前决定
 
-1. 确认云账号、主机标识、CPU 架构、SSH 主机公钥指纹、业务域名、登录域名、IP、安全组和 DNS。检查主机是否有其他业务占用 80、443 或回环端口 8312。发现已有项目或端口冲突就停止安装。
+1. 确认云账号、主机标识、CPU 架构、SSH 主机公钥指纹、IP、安全组和入口模式。隧道模式核对客户端和服务器的回环端口 18112。双域名 HTTPS 模式还要确认业务域名、登录域名、DNS 和 80/443。两种模式都要核对服务器的回环端口 8312。发现已有项目或端口冲突就停止安装。
 2. 确认要发的提交、两个 GHCR 包、镜像摘要、数据范围、迁移兼容性、允许停写时间、恢复点和回退负责人。记录审批人及预期维护窗口。
 3. 确认嵌入服务所在位置、隐私边界和模型。混合检索会向该服务发送合同片段和问题。选择已授权的私有 HTTPS 端点，需兼容 OpenAI embeddings 和 1024 维向量。没有配置时部署检查会失败。生成分析、Qwen 和重排默认关闭。测试替身仅用于隔离测试。
 4. 确认专用的异机加密备份仓库和密钥托管位置。完整冷备需要临时磁盘和维护窗口，备份期间应用会短暂停止服务。先在同规格隔离主机测量时间和磁盘余量。
@@ -18,7 +18,7 @@
 | PR、main 和匹配的开发分支 | [现有 CI](../../.github/workflows/contracts-ci.yml)继续执行后端、前端、真实 PostgreSQL、RabbitMQ、Milvus 冒烟，新增云端配置、故障注入和隔离恢复演练。无生产密钥 |
 | 向受保护的 `release/docpilot` 发布分支推送 | 在该提交上复用完整 CI。成功后构建并发布 `ghcr.io/heresy0/docpilot-api` 和 `ghcr.io/heresy0/docpilot-frontend`。仅构建作业有包写权限 |
 | 验证候选 | 用只读令牌读取两个清单，将版本、提交、两个 SHA256 和主机配置摘要写入 Actions 摘要。只把这对摘要用于部署 |
-| 人工审批 | `production-docpilot` 保护部署作业。再次核对审批规则、分支最新提交、固定 SSH 主机密钥和目标域名。通过后由主机固定命令执行。并发发布串行，主机锁也覆盖备份和回退 |
+| 人工审批 | `production-docpilot` 保护部署作业。再次核对审批规则、分支最新提交、固定 SSH 主机密钥和目标地址。通过后由主机固定命令执行。并发发布串行，主机锁也覆盖备份和回退 |
 | 发布完成 | 主机 `/var/lib/docpilot/active.json` 标识当前和上一版。`releases/` 保存历史记录。每次切换记录实际 SQL 版本、备份 ID 和时间 |
 
 [VERSION](../../deploy/cloud/VERSION) 使用 `vMAJOR.MINOR.PATCH`。初始值是候选版本号，不代表已经上线。正式版本在发布 PR 内更新。镜像标签为 `sha-<完整提交>` 及 `<版本>-<前12位提交>`。重跑构建可能生成不同摘要，必须复核新的候选。至少保留当前和上一组摘要、本机镜像、配置与对应源码。
@@ -27,7 +27,7 @@
 
 - 用 PR 保护 `release/docpilot`，审核 workflow、Dockerfile、迁移和部署目录的变更。禁止强推。保持 `release/tokyo` 及 `production-tokyo` 原样。
 - 新建 [GitHub Environment](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) `production-docpilot`，添加指定审核人，关闭管理员绕过。仅允许一条自定义分支规则 `release/docpilot`，类型为 branch。多人值守时启用禁止自审。缺少保护规则、错误分支、API 不可用时，[检查脚本](../../deploy/cloud/check-approval.sh)拒绝部署。
-- 环境变量 `DOCPILOT_SSH_HOST` 为主机名或 IPv4 地址，SSH 使用 22 端口。`DOCPILOT_APP_HOST` 为不含协议的业务域名。环境机密 `DOCPILOT_SSH_PRIVATE_KEY` 和 `DOCPILOT_SSH_KNOWN_HOSTS` 分别为专用私钥和离线核验过的主机公钥条目。不要在发布时临时信任网络返回的密钥。
+- SSH 使用 22 端口。隧道模式下 `DOCPILOT_SSH_HOST` 和 `DOCPILOT_APP_HOST` 都填写获批服务器的同一个 IPv4 地址，不能填回环地址。HTTPS 模式下前者为 SSH 主机名或 IPv4 地址，后者为不含协议的业务域名。环境机密 `DOCPILOT_SSH_PRIVATE_KEY` 和 `DOCPILOT_SSH_KNOWN_HOSTS` 分别为受限发布账号的专用私钥和离线核验过的主机公钥条目。不要在发布时临时信任网络返回的密钥，也不要上传管理员的私钥。
 - GHCR 两个包建议设为私有，授予当前仓库 Actions 构建和读取权限。确认组织策略允许工作流发布包。[只读部署令牌](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)经 SSH 标准输入传到主机。Docker 登录目录只临时保留在 `/run`。
 - 环境审批与发布范围确认都完成后再发布。开发分支没有生产发布入口。若仓库改名、转私有或更换 owner，要重新验证仓库限制、包名及审批规则 API 的读取权限。
 
@@ -53,7 +53,7 @@ python3 -B deploy/cloud/mirrors.py verify
 
 ## 主机准备
 
-建议 Python 3.12、Docker Engine、带 [!reset 和 !override](https://docs.docker.com/reference/compose-file/merge/) 的 Compose v2.31 或更新版本、systemd、Restic 0.16.4 或更新版本、curl、OpenSSH 和 sudo。需要 SSD、时钟同步和 Milvus 支持的 CPU 指令集。只放行 80/443，SSH 限制管理来源并确认审批作业可达。不要将 Docker socket 暴露给外部或交给部署账号。
+建议 Python 3.12、Docker Engine 28 或更新版本、带 [!reset 和 !override](https://docs.docker.com/reference/compose-file/merge/) 的 Compose v2.31 或更新版本、systemd、Restic 0.16.4 或更新版本、curl、OpenSSH 和 sudo。需要 SSD、时钟同步和 Milvus 支持的 CPU 指令集。SSH 限制管理来源并确认审批作业可达。隧道模式不开放任何公网 Web 端口。只有采用双域名 HTTPS 时才放行 80/443。不要将 Docker socket 暴露给外部或交给部署账号。
 
 安装物取自审核过的提交。下例在可信检出目录生成配置包，`REVISION` 是审批清单中的完整 SHA。核对归档摘要再交给主机管理员。归档和私有文件保存在仓库之外。
 
@@ -73,12 +73,40 @@ tar --no-same-owner -xf /tmp/docpilot-host.tar -C /opt/docpilot
 cd /opt/docpilot
 chmod -R u=rwX,go=rX deploy
 chmod 0755 deploy/cloud/receive.sh
-python3 -EsB deploy/cloud/ops.py prepare app.example.com auth.example.com
 ~~~
 
-替换上例两个保留域名。`prepare` 拒绝覆盖现有目录，在 `/etc/docpilot` 生成独立凭据、受限的 Redis 配置、Milvus 读写凭据、原件密钥、缓存密钥、Grafana 密码和无用户的 Keycloak realm。`/var/lib/docpilot` 保存发布记录、维护标记和资源样本。两个目录均由 root 持有，权限 0700。部分文件为 0444，供不同非 root 容器以独立只读挂载读取，不要放宽父目录权限。
+只选择下列一种入口。两个准备命令都拒绝覆盖现有目录，在 `/etc/docpilot` 生成独立凭据、受限的 Redis 配置、Milvus 读写凭据、原件密钥、缓存密钥、Grafana 密码和无用户的 Keycloak realm。`/var/lib/docpilot` 保存维护标记、发布记录和资源样本。两个目录均由 root 持有，权限 0700。部分文件为 0444，供不同非 root 容器以独立只读挂载读取，不要放宽父目录权限。原件 MinIO 与向量 MinIO 互相隔离。正式安装时，PostgreSQL 以不同普通用户分别拥有 `contracts` 与 `identity`。
 
-用受控编辑器在 `/etc/docpilot/cloud.env` 填写 `CONTRACT_EMBEDDING_BASE_URL`、`CONTRACT_EMBEDDING_MODEL`、`CONTRACT_EMBEDDING_API_KEY`。不要在终端回显秘密或提交渲染后的 Compose。现有的原件 MinIO 与向量 MinIO 互相隔离。PostgreSQL 以不同普通用户分别拥有 `contracts` 与 `identity`。生产 Keycloak 使用 [HTTPS 主机名和代理请求头](https://www.keycloak.org/server/reverseproxy)，不公开管理台。
+准备阶段不会启动容器或创建数据库。保持维护标记，暂不创建 `/etc/docpilot/enabled`。主机必须有独立的 `/etc/docpilot/ingress` 文件，缺失或内容错误时拒绝执行 Compose。切换模式涉及 Keycloak 已导入的客户端、回调地址、issuer、代理和审批目标，需单独安排变更。不要重跑准备命令或只改标记。
+
+### 仅用 SSH 隧道
+
+管理员把已核对的云主机 IPv4 传给准备命令。下例中的 `SSH_HOST` 是远端实际地址。
+
+~~~sh
+python3 -EsB deploy/cloud/ops.py prepare-tunnel "$SSH_HOST"
+~~~
+
+[隧道覆盖文件](../../deploy/cloud/compose.ssh.yaml)只将 [Caddy](../../deploy/cloud/Caddyfile.ssh) 映射至服务器 `127.0.0.1:18112`。Grafana 单独绑定 `127.0.0.1:8312`。业务和登录共用同一个来源，Keycloak 只代理业务域和静态资源。Caddy 检查 Host 并覆盖代理请求头。浏览器回环使用 HTTP，两台主机之间由 SSH 加密。此模式适合可信单机，服务器本地进程也能访问回环入口，用户仍须登录。
+
+向量服务预设为[阿里云百炼北京地域](https://help.aliyun.com/zh/model-studio/base-url)的 `https://dashscope.aliyuncs.com/compatible-mode/v1`，也接受该地域的工作空间专属地址。使用 [text-embedding-v4](https://help.aliyun.com/zh/model-studio/embedding-interfaces-compatible-with-openai/) 和 1024 维向量，无需部署本地模型。索引和混合检索会分别发送合同片段和问题，可能产生费用。准备命令保留空 Key。正式放行前由管理员在可信的交互式 SSH 终端执行一次下列命令，按隐藏提示填写同地域的 Key。命令不会请求模型，拒绝管道输入、覆盖已有密钥或在放行后修改。
+
+~~~sh
+cd /opt/docpilot
+python3 -EsB deploy/cloud/ops.py set-embedding-key
+~~~
+
+获批上线后，在客户端检出目录运行 [隧道脚本](../../deploy/cloud/tunnel.sh)。使用已核验主机公钥、允许本地转发且无其他端口转发规则的 SSH 别名。发布账号禁止转发，不能用于这个步骤。
+
+~~~sh
+bash deploy/cloud/tunnel.sh "$SSH_ALIAS"
+~~~
+
+保持终端运行，访问 `http://127.0.0.1:18112/`。不要改用 localhost 或 8012，登录回调只接受精确地址。按 Ctrl+C 关闭隧道。建立隧道只表示 SSH 连接成功，发布前没有页面可访问。
+
+### 双域名 HTTPS
+
+如需对外服务，在全新环境使用 `python3 -EsB deploy/cloud/ops.py prepare app.example.com auth.example.com`，把两个示例域名换成获批域名。[HTTPS 覆盖文件](../../deploy/cloud/compose.https.yaml)启用公开入口。用受控编辑器在 `/etc/docpilot/cloud.env` 填写 `CONTRACT_EMBEDDING_BASE_URL`、`CONTRACT_EMBEDDING_MODEL`，用上述交互命令填写密钥。不要在终端回显秘密或提交渲染后的 Compose。生产 Keycloak 使用 [HTTPS 主机名和代理请求头](https://www.keycloak.org/server/reverseproxy)，不公开管理台。
 
 ### 备份仓库
 
@@ -110,14 +138,14 @@ restrict,command="sudo -n /opt/docpilot/deploy/cloud/receive.sh" ssh-ed25519 <�
 docpilot-deploy ALL=(root) NOPASSWD: /opt/docpilot/deploy/cloud/receive.sh ""
 ~~~
 
-主机程序只接受固定的仓库、两个摘要、版本、提交、目标域名、配置指纹和临时拉取凭据。首次安装前由主机管理员将 `bootstrap <已确认的40位提交>` 写入 `/etc/docpilot/enabled`，权限 0600。首次成功后，经授权改为单行 `deploy`，才可接收日常更新。禁发时移走此文件。首次安装失败要先查看容器状态及事务记录。仅当确定是同一次未完成的空环境安装并修正故障后，执行 `python3 -EsB deploy/cloud/ops.py resume-bootstrap`。不得在有数据的环境重新生成凭据。
+主机程序只接受固定的仓库、两个摘要、版本、提交、目标地址、配置指纹和临时拉取凭据。安装公钥后先用专用密钥连接并关闭标准输入，检查固定命令在禁发时返回退出码 78 和 `DocPilot release disabled`。首次安装前由主机管理员将 `bootstrap <已确认的40位提交>` 写入 `/etc/docpilot/enabled`，权限 0600。首次成功后，经授权改为单行 `deploy`，才可接收日常更新。禁发时移走此文件。首次安装失败要先查看容器状态及事务记录。仅当确定是同一次未完成的空环境安装并修正故障后，执行 `python3 -EsB deploy/cloud/ops.py resume-bootstrap`。不得在有数据的环境重新生成凭据。
 
 ## 首次安装和验收
 
 1. 安装时先验证目标、配置、镜像平台及 OCI revision 和 Restic 可读性。拒绝同名项目、网络或卷。服务器仅拉取摘要镜像，禁止现场构建。
 2. 启动 PostgreSQL、Redis、RabbitMQ、MinIO 与 etcd。初始化 Milvus 数据目录和访问控制，创建专用集合。一次性容器持有管理员令牌，API 用只读账号，合并 Worker 另有 Upsert 权限。初始化原件桶、版本控制和最小读写策略。
-3. 执行数据库迁移并核对镜像内 Alembic head。启动生产 Keycloak、API、前端、Relay、Worker、队列指标和监控。Caddy 自动申请、持久化及续期证书。管理员需检查 DNS、证书链和有效期。
-4. 程序核对实际镜像、HTTPS 首页、就绪接口、OIDC issuer、匿名拒绝、内部依赖、队列和监控。`/metrics`、`/health/dependencies` 及内部接口不对外代理。成功后解除业务维护标记。
+3. 执行数据库迁移并核对镜像内 Alembic head。启动生产 Keycloak、API、前端、Relay、Worker、队列指标和监控。仅在 HTTPS 模式，Caddy 自动申请、持久化及续期证书，管理员需检查 DNS、证书链和有效期。
+4. 程序核对实际镜像、所选入口的首页、就绪接口、OIDC issuer、授权及令牌端点、匿名拒绝、内部依赖、队列和监控。`/metrics`、`/health/dependencies` 及内部接口不对外代理。成功后解除业务维护标记。
 5. 经授权后，在服务器本地用 `docker exec -it docpilot-prod-keycloak-1 /opt/keycloak/bin/kcadm.sh` 管理身份。先建立长期管理员并停用临时引导管理员。新建云端用户需明确指定真实的 Keycloak 用户 ID，按[首次绑定步骤](README.md#开通登录)在 `docpilot-prod-api-1` 中执行 bootstrap。不要按同名用户猜测 `sub` 或重新绑定 Alice。
 6. 在隔离租户核对登录、上传、OCR 待复核、历史原件、双份摘要、向量命中、撤权和越权。记录来源范围、版本指针和审计。用合成文件完成首份备份和独立恢复后再接入业务数据。
 
@@ -163,7 +191,7 @@ python3 -B -m unittest discover -s deploy/cloud/tests -v
 shellcheck deploy/cloud/*.sh
 docker build -f deploy/docker/Dockerfile.api -t docpilot-drill:api .
 docker build -f deploy/docker/Dockerfile.frontend -t docpilot-drill:frontend .
-python3 -B deploy/cloud/tests/drill.py --pull identity vectors storage edge rollback
+python3 -B deploy/cloud/tests/drill.py --pull identity vectors storage edge tunnel rollback
 ~~~
 
-[隔离测试](../../deploy/cloud/tests/drill.py)分组执行。身份组校验真实 Keycloak、数据库权限和两套 Redis。向量组校验实际 Milvus 初始化、写入和拒写。存储组创建合成 PDF，验证加密快照、两库还原及原件摘要。入口组用临时 CA 验证 HTTPS、OIDC 发现和维护开关。回退组用真实前端容器制造启动失败，数据服务和备份步骤独立测试。云上实证还需真实 DNS、证书、GitHub 审批和服务器恢复演练。
+[隔离测试](../../deploy/cloud/tests/drill.py)分组执行。身份组校验真实 Keycloak、数据库权限和两套 Redis。向量组校验实际 Milvus 初始化、写入和拒写。存储组创建合成 PDF，验证加密快照、两库还原及原件摘要。入口组用临时 CA 验证 HTTPS、OIDC 发现和维护开关。隧道组以静态响应代替 API 引导接口，用合成用户验证真实 Keycloak 登录、PKCE、回调限制和维护开关。回退组用真实前端容器制造启动失败，数据服务和备份步骤独立测试。云上实证还需 GitHub 审批、所选入口的实际登录和服务器恢复演练。

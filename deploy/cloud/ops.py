@@ -1,13 +1,16 @@
 """Local operator commands. Forced SSH has only the receive subcommand."""
 import argparse
+import getpass
 import json
 import os
+import re
 import sys
+import warnings
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
-from backup import restic, restore_copy
+from backup import atomic, restic, restore_copy
 from metrics import collect
 from mirrors import MirrorError
 from release import (bootstrap, healthy, image_head, maintain, pull, read_request, reopen,
@@ -37,9 +40,29 @@ def active():
     return json.loads((STATE / "active.json").read_text())
 
 
+def fill_embedding_key():
+    """Provision a missing secret once, before enabling the first release."""
+    require(sys.stdin.isatty(), "Use an interactive SSH terminal")
+    require(not any(p.exists() or p.is_symlink() for p in
+                    (PRIVATE / "enabled", STATE / "active.json", STATE / "transaction.json")),
+            "Only available before release approval")
+    path = PRIVATE / "cloud.env"
+    require(path.is_file() and not path.is_symlink() and not path.stat().st_mode & 0o077,
+            "Protect cloud.env first")
+    config = path.read_text("utf-8")
+    prefix = "CONTRACT_EMBEDDING_API_KEY="
+    require([line for line in config.splitlines() if line.startswith(prefix)] == [prefix],
+            "Refusing to overwrite a configured key")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        value = getpass.getpass("Embedding API key (hidden): ")
+    require(re.fullmatch(r"[A-Za-z0-9._-]{12,512}", value), "Invalid credential format")
+    atomic(path, "\n".join(prefix + value if line == prefix else line for line in config.splitlines()) + "\n")
+
+
 def accept(payload):
     new = Stack(payload["release"])
-    target = new.check()["APP_HOST"]
+    target = new.check()["DEPLOY_TARGET"]
     require(target == payload["target"], "Host does not match the approved target")
     first = not (STATE / "active.json").exists()
     allowed = (PRIVATE / "enabled").read_text().strip()
@@ -66,7 +89,9 @@ def main():
     init = sub.add_parser("prepare")
     init.add_argument("app_host")
     init.add_argument("auth_host")
-    for name in ("candidate", "request", "receive", "backup", "rollback", "verify",
+    tunnel = sub.add_parser("prepare-tunnel")
+    tunnel.add_argument("ssh_host")
+    for name in ("candidate", "request", "receive", "backup", "rollback", "verify", "set-embedding-key",
                  "metrics", "check-repository", "retention-preview", "recover", "resume-bootstrap"):
         sub.add_parser(name)
     restore = sub.add_parser("restore-copy")
@@ -90,6 +115,9 @@ def main():
     if action.action == "prepare":
         prepare(PRIVATE, STATE, action.app_host, action.auth_host)
         return
+    if action.action == "prepare-tunnel":
+        prepare(PRIVATE, STATE, ssh_host=action.ssh_host)
+        return
     for directory in (STATE, PRIVATE):
         protected(directory)
         require(not directory.stat().st_mode & 0o077, "Private host directories must have mode 0700")
@@ -97,6 +125,10 @@ def main():
         collect(Stack(active()["active"]))
         return
     with exclusive():
+        if action.action == "set-embedding-key":
+            fill_embedding_key()
+            print("Embedding credential stored. No model request was made.")
+            return
         if action.action == "receive":
             accept(read_request(sys.stdin.buffer.read(8193)))
             return

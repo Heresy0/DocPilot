@@ -5,7 +5,7 @@ import tempfile
 import time
 
 from backup import atomic, restic, snapshot, sql
-from stack import APPS, Failure, require, run, validate
+from stack import APPS, TUNNEL_ORIGIN, Failure, require, run, validate
 
 COLD = ("rabbitmq", "contract-etcd", "contract-minio", "contract-originals", "keycloak")
 VECTOR = "contract-milvus"
@@ -106,23 +106,32 @@ def verify_apps(s):
     s.compose("exec", "-T", "api", "python", "-c", CHECK, timeout=45)
 
 
-def verify_https(hosts):
+def verify_entry(hosts):
+    mode = hosts["ACCESS_MODE"]
+    require(mode in ("ssh", "https"), "Unknown ingress mode")
+
     def get(key, path):
+        base = ("curl", "--disable", "--noproxy", "*", "--silent", "--fail", "--max-time", "10")
+        if mode == "ssh":
+            return run(*base, TUNNEL_ORIGIN + path, timeout=15)
         host = hosts[key]
-        return run("curl", "--disable", "--noproxy", "*", "--silent", "--fail", "--max-time", "10",
-                   "--resolve", f"{host}:443:127.0.0.1", "https://" + host + path, timeout=15)
-    issuer = "https://" + hosts["AUTH_HOST"] + "/realms/contracts"
+        return run(*base, "--resolve", f"{host}:443:127.0.0.1", "https://" + host + path, timeout=15)
+
+    issuer = (TUNNEL_ORIGIN if mode == "ssh" else "https://" + hosts["AUTH_HOST"]) + "/realms/contracts"
     require("<html" in get("APP_HOST", "/").lower(), "Homepage unavailable")
     require(json.loads(get("APP_HOST", "/health/ready"))["status"] == "ready", "API unavailable")
     require(json.loads(get("APP_HOST", "/ui/config"))["issuer"] == issuer, "Wrong issuer")
     discovery = json.loads(get("AUTH_HOST", "/realms/contracts/.well-known/openid-configuration"))
-    require(discovery["issuer"] == issuer, "Unexpected Keycloak issuer")
+    require(discovery["issuer"] == issuer and all(
+        discovery[field] == issuer + "/protocol/openid-connect/" + suffix
+        for field, suffix in (("authorization_endpoint", "auth"), ("token_endpoint", "token"),
+                              ("jwks_uri", "certs"))), "Unexpected Keycloak issuer or endpoints")
 
 
 def healthy(s):
     hosts = s.check()
     retry(lambda: verify_apps(s))
-    retry(lambda: verify_https(hosts))
+    retry(lambda: verify_entry(hosts))
 
 
 def drained(s):

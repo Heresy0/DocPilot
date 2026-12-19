@@ -1,0 +1,7 @@
+services:
+  edge:
+    environment:
+      ACCESS_MODE: https
+    ports: !override ["80:80", "443:443"]
+    volumes:
+      - ../cloud/Caddyfile:/etc/caddy/Caddyfile:ro

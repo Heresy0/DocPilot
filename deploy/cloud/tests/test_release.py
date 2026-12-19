@@ -72,7 +72,7 @@ class Inputs(unittest.TestCase):
     def test_wrong_target_or_disabled_host_cannot_pull(self):
         with tempfile.TemporaryDirectory() as work, patch("ops.PRIVATE", Path(work)), \
                 patch("ops.STATE", Path(work)), patch("ops.pull") as pull, \
-                patch.object(stack.Stack, "check", return_value={"APP_HOST": "app.example.test"}):
+                patch.object(stack.Stack, "check", return_value={"DEPLOY_TARGET": "app.example.test"}):
             Path(work, "enabled").write_text("deploy")
             for target in ("other.example.test", "app.example.test"):
                 with self.assertRaises(stack.Failure):

@@ -14,12 +14,15 @@ from stack import APPS, ROOT, Failure, Stack, manifest, prepare, require, run  #
 
 
 @contextmanager
-def isolated():
+def isolated(*, tunnel=False):
     name = "docpilot-drill-" + secrets.token_hex(7)
     with tempfile.TemporaryDirectory(prefix=name) as folder:
         base = Path(folder)
         private, state = base / "private", base / "state"
-        prepare(private, state, "app.example.test", "auth.example.test")
+        if tunnel:
+            prepare(private, state, ssh_host="192.0.2.18")
+        else:
+            prepare(private, state, "app.example.test", "auth.example.test")
         with (private / "cloud.env").open("a") as f:
             f.write("CONTRACT_EMBEDDING_BASE_URL=http://fixture:8080/v1\n"
                     "CONTRACT_EMBEDDING_MODEL=synthetic\nCONTRACT_EMBEDDING_API_KEY=fixture\n")
@@ -42,9 +45,20 @@ def isolated():
                  f"    volumes: ['{ROOT}/deploy/docker/model_fixture.py:/fixture.py:ro']"]
         for service in (*APPS, "migrate", "vector-init"):
             lines += [f"  {service}:", "    pull_policy: never", "    image: " + json.dumps(ui if service == "frontend" else api)]
+            if tunnel and service == "api":
+                # Serve the two public bootstrap responses without starting a real model, worker or application.
+                static = base / "static"
+                for path, data in (("health/ready", {"status": "ready"}), ("ui/config", {
+                        "issuer": model["services"]["api"]["environment"]["CONTRACT_OIDC_ISSUER"],
+                        "client_id": "contract-workspace", "base_path": "", "max_upload_bytes": 1024,
+                        "analysis_provider": None})):
+                    (static / path).parent.mkdir(parents=True)
+                    (static / path).write_text(json.dumps(data))
+                lines += ["    command: [python, -m, http.server, '8000', --directory, /probe]",
+                          "    mem_limit: 96m", f"    volumes: ['{static}:/probe:ro']"]
         overlay.write_text("\n".join(lines) + "\n")
-        caddy = (ROOT / "deploy/cloud/Caddyfile").read_text()
-        (base / "Caddyfile").write_text(caddy.replace("admin off", "admin off\n    local_certs"))
+        caddy = (ROOT / "deploy/cloud" / ("Caddyfile.ssh" if tunnel else "Caddyfile")).read_text()
+        (base / "Caddyfile").write_text(caddy if tunnel else caddy.replace("admin off", "admin off\n    local_certs"))
         s.cmd.extend(["-f", str(overlay)])
         model = s.config()
         require(model["name"] == name and not s.compose("ps", "-aq"), "Drill project conflict")
@@ -237,6 +251,35 @@ with tempfile.NamedTemporaryFile() as f:
     print("Internal test CA, HTTPS, OIDC, maintenance, private paths and anonymous rejection OK", flush=True)
 
 
+def tunnel_login(s):
+    from release import up
+    # Only the disposable, network-isolated realm receives a synthetic login.
+    realm_path = s.private / "realm.json"
+    realm = json.loads(realm_path.read_text())
+    require(not realm.get("users"), "Nonempty realm")
+    password = secrets.token_hex(24)
+    realm["users"] = [dict(username="probe", enabled=True, firstName="Test", lastName="Only",
+                           email="probe@example.invalid", emailVerified=True,
+                           credentials=[dict(type="password", value=password, temporary=False)])]
+    realm_path.chmod(0o600)
+    realm_path.write_text(json.dumps(realm))
+    realm_path.chmod(0o444)
+    start(s, "keycloak")
+    up(s, "api", "frontend", "edge")
+    code = Path(__file__).with_name("tunnel_probe.py").read_text()
+    for status in ("closed", "open"):
+        if status == "open":
+            (s.state / "gate/maintenance").unlink()
+        result = subprocess.run([*s.cmd, "exec", "-T", "api", "python", "-c", code, status],
+                                input=password.encode(), env=s.env, capture_output=True, timeout=75)
+        if result.returncode:
+            for line in result.stderr.decode(errors="replace").splitlines():
+                if line.startswith('  File "<string>", line'):
+                    print(line[:184])
+            raise Failure("Isolated tunnel probe failed: " + status)
+    print("Loopback login, PKCE, origin, maintenance and access boundaries OK", flush=True)
+
+
 def pull_infrastructure():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -299,14 +342,16 @@ def rollback(s):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("groups", nargs="+", choices=["identity", "vectors", "storage", "edge", "rollback"])
+    groups = {"identity": identity, "vectors": vectors, "storage": storage, "edge": edge,
+              "tunnel": tunnel_login, "rollback": rollback}
+    parser.add_argument("groups", nargs="+", choices=sorted(groups))
     parser.add_argument("--pull", action="store_true")
     args = parser.parse_args()
     if args.pull:
         pull_infrastructure()
     for group in args.groups:
-        with isolated() as s:
-            {"identity": identity, "vectors": vectors, "storage": storage, "edge": edge, "rollback": rollback}[group](s)
+        with isolated(tunnel=group == "tunnel") as s:
+            groups[group](s)
 
 
 if __name__ == "__main__":

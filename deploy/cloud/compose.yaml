@@ -1,5 +1,5 @@
-# Last overlay after compose.yaml, compose.services.yaml and compose.monitoring.yaml.
-# All relative bind paths start at deploy/compose. Only the edge publishes public ports.
+# Common cloud overlay. Only the selected ingress file can publish the web listener.
+# Bind paths are relative to deploy/compose.
 x-vector: &vector
   CONTRACT_VECTOR_MODE: milvus
   CONTRACT_MILVUS_URI: http://contract-milvus:19530
@@ -17,11 +17,10 @@ services:
     logging: *logs
     image: ${MIRROR_CADDY:?Missing locked image}
     environment:
-      APP_HOST: ${APP_HOST:?Set public application domain}
-      AUTH_HOST: ${AUTH_HOST:?Set public identity domain}
-    ports: ["80:80", "443:443"]
+      APP_HOST: ${APP_HOST:?Set application host}
+      AUTH_HOST: ${AUTH_HOST:?Set identity host}
+      DEPLOY_TARGET: ${DEPLOY_TARGET:?Set approved deployment target}
     volumes:
-      - ../cloud/Caddyfile:/etc/caddy/Caddyfile:ro
       - ${CLOUD_STATE:?}/gate:/gate:ro
       - edge-data:/data
       - edge-config:/config
@@ -67,7 +66,7 @@ services:
     image: ${MIRROR_KEYCLOAK:?Missing locked image}
     command: [start, --import-realm]
     environment: !override
-      KC_HOSTNAME: https://${AUTH_HOST}
+      KC_HOSTNAME: ${CONTRACT_LOGIN_ORIGIN:?Set login origin}
       KC_PROXY_HEADERS: xforwarded
       KC_HTTP_ENABLED: 'true'
       KC_HEALTH_ENABLED: 'true'
@@ -80,7 +79,7 @@ services:
       KC_DB_POOL_MAX_SIZE: '10'
       KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap-admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${CONTRACT_KEYCLOAK_ADMIN_PASSWORD:-}
-      CONTRACT_BROWSER_ORIGIN: https://${APP_HOST}
+      CONTRACT_BROWSER_ORIGIN: ${CONTRACT_BROWSER_ORIGIN:?Set browser origin}
       JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=55 -XX:InitialRAMPercentage=15"
     volumes: !override
       - ${CLOUD_PRIVATE:?}/realm.json:/opt/keycloak/data/import/contracts-realm.json:ro

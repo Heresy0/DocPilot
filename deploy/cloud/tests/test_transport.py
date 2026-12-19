@@ -32,7 +32,7 @@ class Transport(unittest.TestCase):
         self.stub("ssh-keygen", '[ "$PIN" = ok ]')
         self.stub("ssh", r'''
 test -z "${GH_TOKEN:-}${SSH_PRIVATE_KEY:-}${SSH_KNOWN_HOSTS:-}"
-[[ $* == *"StrictHostKeyChecking=yes"* && $* == *"docpilot-deploy -- cloud.example.test docpilot-release" ]]
+[[ $* == *"StrictHostKeyChecking=yes"* && $* == *"docpilot-deploy -- $SSH_HOST docpilot-release" ]]
 cat > "$TMPDIR/payload"
 ''')
 
@@ -61,6 +61,14 @@ cat > "$TMPDIR/payload"
             with self.subTest(key=key):
                 self.assertNotEqual(self.call("request", **{key: value}), 0)
                 self.assertFalse((self.folder/"payload").exists())
+
+    def test_tunnel_binds_the_approved_address(self):
+        addr = "192.0.2.42"
+        self.assertNotEqual(self.call("request", APP_HOST=addr), 0)
+        self.assertFalse((self.folder/"payload").exists())
+        self.assertEqual(self.call("request", APP_HOST=addr, SSH_HOST=addr), 0)
+        payload = read_request((self.folder/"payload").read_bytes())
+        self.assertEqual(payload["target"], addr)
 
     @unittest.skipUnless(shutil.which("jq"), "GitHub Ubuntu runner supplies jq")
     def test_approval_gate(self):
