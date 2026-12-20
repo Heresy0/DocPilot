@@ -12,6 +12,11 @@
 		X-Frame-Options DENY
 	}
 
+	@upload path /api/uploads /api/uploads/* /api/imports /api/imports/*
+	handle @upload {
+		reverse_proxy {$UPLOAD_UPSTREAM:api:8000}
+	}
+
 	@upstream path /api /api/* /ui/config /health/ready
 	handle @upstream {
 		reverse_proxy api:8000 {

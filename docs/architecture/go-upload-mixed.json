@@ -1,0 +1,5208 @@
+{
+  "mixed-1-1-1797781895679233800": {
+    "streams": 1,
+    "commits": 1,
+    "interval_ms": 0,
+    "ordered_input_hash": "395d534cdbd3a8a275f75bf67a6174e0c56e89db4c4e45f5f01f90ebc5703c07",
+    "deltas_after_review": {
+      "contracts": 60,
+      "versions": 90,
+      "tasks": 90,
+      "events": 95,
+      "initial": 90,
+      "ready": 90,
+      "receipts": 95,
+      "reused": 5,
+      "old_receipts": 0,
+      "audits": 90,
+      "created": 60
+    },
+    "replay_unchanged": true,
+    "bytes": 762536,
+    "files": {
+      "pdf": 70,
+      "docx": 15,
+      "scan": 5,
+      "reuse": 5,
+      "reject": 5
+    },
+    "before": {
+      "awaiting_review": 5,
+      "failed": 5,
+      "ready": 90
+    },
+    "after": {
+      "failed": 5,
+      "ready": 95
+    },
+    "status": {
+      "202": 95,
+      "422": 5
+    },
+    "429": 1,
+    "submit_window": 8.6193,
+    "mib_s": 0.0844,
+    "batch_to_accept": {
+      "n": 95,
+      "p50": 5.29107,
+      "p95": 8.21656,
+      "p99": 8.40831
+    },
+    "review_start": 93.5067,
+    "auto_drain_after_submit": 84.8874,
+    "last_ready": 100.5703,
+    "review_and_finish": 7.0636,
+    "new_ready_per_min": 53.694,
+    "accepted": {
+      "n": 95,
+      "p50": 0.05958,
+      "p95": 0.10028,
+      "p99": 2.08472
+    },
+    "staged": {
+      "n": 100,
+      "p50": 0.02179,
+      "p95": 0.03892,
+      "p99": 0.05037
+    },
+    "created": {
+      "n": 60,
+      "p50": 0.06243,
+      "p95": 0.1072,
+      "p99": 2.08472
+    },
+    "appended": {
+      "n": 30,
+      "p50": 0.05484,
+      "p95": 0.09406,
+      "p99": 0.10028
+    },
+    "system": {
+      "samples": 19,
+      "missing_samples": 0,
+      "cpu_peak_pct": {
+        "uploads": 24.02,
+        "api": 53.61,
+        "document-worker": 77.75,
+        "outbox-relay": 6.88,
+        "contract-originals": 24.0,
+        "contract-milvus": 15.68,
+        "contract-model-fixture": 41.83,
+        "postgres": 39.6,
+        "rabbitmq": 298.88,
+        "frontend": 3.33,
+        "redis": 1.65,
+        "contract-cache": 1.62
+      },
+      "sampled_memory_peak_mib": {
+        "uploads": 16.38,
+        "api": 284.3,
+        "document-worker": 262.4,
+        "outbox-relay": 62.07,
+        "contract-originals": 103.6,
+        "contract-milvus": 251.2,
+        "contract-model-fixture": 26.18,
+        "postgres": 53.47,
+        "rabbitmq": 100.1,
+        "frontend": 19.96,
+        "redis": 4.336,
+        "contract-cache": 3.699
+      },
+      "db_peak": {
+        "connections": 2,
+        "blocked": 0,
+        "lock_age": 0,
+        "backlog": 10,
+        "outbox_age": 0.744251,
+        "queued": 82,
+        "unsettled": 1,
+        "deadlocks": 0
+      },
+      "upload_net_io": "10.3MB / 10.6MB",
+      "upload_disk_io": "406kB / 1.36MB",
+      "go_cgroup_peak": 22126592
+    },
+    "phases": {
+      "content": {
+        "operations": 100,
+        "attempts": 101,
+        "429": 1,
+        "timeouts": 0,
+        "wait_seconds": 2.0,
+        "failed": 0,
+        "failure_pct": 0.0,
+        "final_status": {
+          "200": 100
+        },
+        "success_per_min": 696.111,
+        "attempt_seconds": {
+          "n": 101,
+          "p50": 0.016,
+          "p95": 0.032,
+          "p99": 0.032
+        },
+        "success_seconds": {
+          "n": 100,
+          "p50": 0.016,
+          "p95": 0.032,
+          "p99": 0.047
+        }
+      },
+      "submit": {
+        "operations": 100,
+        "attempts": 100,
+        "429": 0,
+        "timeouts": 0,
+        "wait_seconds": 0.0,
+        "failed": 5,
+        "failure_pct": 5.0,
+        "final_status": {
+          "202": 95,
+          "422": 5
+        },
+        "success_per_min": 661.305,
+        "attempt_seconds": {
+          "n": 100,
+          "p50": 0.032,
+          "p95": 0.063,
+          "p99": 0.079
+        },
+        "success_seconds": {
+          "n": 95,
+          "p50": 0.032,
+          "p95": 0.063,
+          "p99": 0.094
+        }
+      }
+    },
+    "service": {
+      "keep_service": true,
+      "streams": 1,
+      "commits": 1,
+      "native": false
+    },
+    "ready_seconds": {
+      "n": 90,
+      "p50": 41.46245,
+      "p95": 88.91001,
+      "p99": 92.60741
+    },
+    "queue_seconds": {
+      "n": 90,
+      "p50": 40.68494,
+      "p95": 80.09955,
+      "p99": 84.08569
+    },
+    "parse_seconds": {
+      "n": 90,
+      "p50": 0.01866,
+      "p95": 0.52792,
+      "p99": 1.48815
+    },
+    "index_seconds": {
+      "n": 90,
+      "p50": 0.759,
+      "p95": 0.78017,
+      "p99": 1.46855
+    },
+    "review_seconds": {
+      "n": 5,
+      "p50": 3.15848,
+      "p95": 4.95537,
+      "p99": 4.95537
+    },
+    "total_seconds": {
+      "n": 90,
+      "p50": 41.53237,
+      "p95": 88.98679,
+      "p99": 92.67625
+    },
+    "batch_to_ready": {
+      "n": 90,
+      "p50": 46.42413,
+      "p95": 96.77937,
+      "p99": 100.78274
+    },
+    "io": {
+      "stage_write": {
+        "bytes": 782436,
+        "seconds": 0.91557,
+        "failed": 0,
+        "n": 120,
+        "p50": 0.00665,
+        "p95": 0.01365,
+        "p99": 0.01667
+      },
+      "stage_read_local_write": {
+        "bytes": 782436,
+        "seconds": 0.24655,
+        "failed": 0,
+        "n": 120,
+        "p50": 0.00195,
+        "p95": 0.00297,
+        "p99": 0.00572
+      },
+      "local_read": {
+        "bytes": 757454,
+        "seconds": 0.00739,
+        "failed": 0,
+        "n": 90,
+        "p50": 7e-05,
+        "p95": 0.00014,
+        "p99": 0.00016
+      },
+      "conditional_put": {
+        "bytes": 757454,
+        "seconds": 0.65655,
+        "failed": 0,
+        "n": 90,
+        "p50": 0.00614,
+        "p95": 0.0125,
+        "p99": 0.02579
+      },
+      "formal_full_read": {
+        "bytes": 757454,
+        "seconds": 0.15175,
+        "failed": 0,
+        "n": 90,
+        "p50": 0.00157,
+        "p95": 0.00244,
+        "p99": 0.00514
+      },
+      "registration": {
+        "bytes": 0,
+        "seconds": 0.77571,
+        "failed": 0,
+        "n": 115,
+        "p50": 0.00645,
+        "p95": 0.01051,
+        "p99": 0.01205
+      }
+    },
+    "fixture": {
+      "embeddings": 90,
+      "rerank": 4,
+      "summary": 0
+    },
+    "pipeline": {
+      "embedding": {
+        "n": 90,
+        "p50": 0.00665,
+        "p95": 0.01692,
+        "p99": 0.02593,
+        "total": 0.72662,
+        "bytes": 12936,
+        "items": 120,
+        "failed": 0
+      },
+      "milvus": {
+        "n": 90,
+        "p50": 0.73571,
+        "p95": 0.75978,
+        "p99": 1.15468,
+        "total": 66.31909,
+        "bytes": 0,
+        "items": 120,
+        "failed": 0
+      }
+    },
+    "interactive": {
+      "compare": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.094,
+          "p95": 0.172,
+          "p99": 0.188,
+          "observed_seconds": 95.2758,
+          "success_per_min": 12.595,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "compare": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.595,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.094,
+                "p95": 0.172,
+                "p99": 0.188
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.094,
+                "p95": 0.172,
+                "p99": 0.188
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.094,
+          "p95": 0.297,
+          "p99": 0.312,
+          "observed_seconds": 95.1966,
+          "success_per_min": 12.605,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "compare": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.605,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.094,
+                "p95": 0.297,
+                "p99": 0.312
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.094,
+                "p95": 0.297,
+                "p99": 0.312
+              }
+            }
+          },
+          "maximum_launch_lag": 1.39,
+          "timeouts": 0
+        },
+        "p95_change_pct": 72.7
+      },
+      "list": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.016,
+          "p95": 0.047,
+          "p99": 0.063,
+          "observed_seconds": 95.2758,
+          "success_per_min": 12.595,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "contracts": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.595,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.016,
+                "p95": 0.047,
+                "p99": 0.063
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.016,
+                "p95": 0.047,
+                "p99": 0.063
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.015,
+          "p95": 0.047,
+          "p99": 0.047,
+          "observed_seconds": 95.1966,
+          "success_per_min": 12.605,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "contracts": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.605,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.015,
+                "p95": 0.047,
+                "p99": 0.047
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.015,
+                "p95": 0.047,
+                "p99": 0.047
+              }
+            }
+          },
+          "maximum_launch_lag": 1.39,
+          "timeouts": 0
+        },
+        "p95_change_pct": 0.0
+      },
+      "search": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.031,
+          "p95": 0.047,
+          "p99": 0.062,
+          "observed_seconds": 95.2758,
+          "success_per_min": 12.595,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "full-text": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.595,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.031,
+                "p95": 0.047,
+                "p99": 0.062
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.031,
+                "p95": 0.047,
+                "p99": 0.062
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.032,
+          "p95": 0.047,
+          "p99": 0.062,
+          "observed_seconds": 95.1966,
+          "success_per_min": 12.605,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "full-text": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.605,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.032,
+                "p95": 0.047,
+                "p99": 0.062
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.032,
+                "p95": 0.047,
+                "p99": 0.062
+              }
+            }
+          },
+          "maximum_launch_lag": 1.39,
+          "timeouts": 0
+        },
+        "p95_change_pct": 0.0
+      },
+      "single": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.047,
+          "p95": 0.063,
+          "p99": 0.078,
+          "observed_seconds": 95.2758,
+          "success_per_min": 12.595,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "uploads": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.595,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.015,
+                "p95": 0.016,
+                "p99": 0.016
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.015,
+                "p95": 0.016,
+                "p99": 0.016
+              }
+            },
+            "content": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.595,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.016,
+                "p95": 0.032,
+                "p99": 0.032
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.016,
+                "p95": 0.032,
+                "p99": 0.032
+              }
+            },
+            "submit": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "202": 20
+              },
+              "success_per_min": 12.595,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.016,
+                "p95": 0.032,
+                "p99": 0.046
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.016,
+                "p95": 0.032,
+                "p99": 0.046
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.047,
+          "p95": 0.11,
+          "p99": 6.078,
+          "observed_seconds": 95.1966,
+          "success_per_min": 12.605,
+          "429": 2,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "uploads": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.605,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.015,
+                "p95": 0.016,
+                "p99": 0.063
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.015,
+                "p95": 0.016,
+                "p99": 0.063
+              }
+            },
+            "content": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.605,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.016,
+                "p95": 0.031,
+                "p99": 0.031
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.016,
+                "p95": 0.031,
+                "p99": 0.031
+              }
+            },
+            "submit": {
+              "operations": 20,
+              "attempts": 22,
+              "429": 2,
+              "timeouts": 0,
+              "wait_seconds": 6.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "202": 20
+              },
+              "success_per_min": 12.605,
+              "attempt_seconds": {
+                "n": 22,
+                "p50": 0.016,
+                "p95": 0.032,
+                "p99": 0.047
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.016,
+                "p95": 0.047,
+                "p99": 6.031
+              }
+            }
+          },
+          "maximum_launch_lag": 1.39,
+          "timeouts": 0
+        },
+        "p95_change_pct": 74.6
+      }
+    }
+  },
+  "mixed-1-1-1797782179374295200": {
+    "streams": 1,
+    "commits": 1,
+    "interval_ms": 1200,
+    "ordered_input_hash": "395d534cdbd3a8a275f75bf67a6174e0c56e89db4c4e45f5f01f90ebc5703c07",
+    "deltas_after_review": {
+      "contracts": 60,
+      "versions": 90,
+      "tasks": 90,
+      "events": 95,
+      "initial": 90,
+      "ready": 90,
+      "receipts": 95,
+      "reused": 5,
+      "old_receipts": 0,
+      "audits": 90,
+      "created": 60
+    },
+    "replay_unchanged": true,
+    "bytes": 762536,
+    "files": {
+      "pdf": 70,
+      "docx": 15,
+      "scan": 5,
+      "reuse": 5,
+      "reject": 5
+    },
+    "before": {
+      "awaiting_review": 5,
+      "failed": 5,
+      "ready": 90
+    },
+    "after": {
+      "failed": 5,
+      "ready": 95
+    },
+    "status": {
+      "202": 95,
+      "422": 5
+    },
+    "429": 0,
+    "submit_window": 118.922,
+    "mib_s": 0.0061,
+    "batch_to_accept": {
+      "n": 95,
+      "p50": 56.53665,
+      "p95": 108.12499,
+      "p99": 112.92412
+    },
+    "review_start": 118.9578,
+    "auto_drain_after_submit": 0.0358,
+    "last_ready": 128.5288,
+    "review_and_finish": 9.571,
+    "new_ready_per_min": 42.014,
+    "accepted": {
+      "n": 95,
+      "p50": 0.05741,
+      "p95": 0.08899,
+      "p99": 0.12124
+    },
+    "staged": {
+      "n": 100,
+      "p50": 0.0216,
+      "p95": 0.03568,
+      "p99": 0.05603
+    },
+    "created": {
+      "n": 60,
+      "p50": 0.05791,
+      "p95": 0.08899,
+      "p99": 0.11697
+    },
+    "appended": {
+      "n": 30,
+      "p50": 0.0624,
+      "p95": 0.08733,
+      "p99": 0.12124
+    },
+    "system": {
+      "samples": 25,
+      "missing_samples": 0,
+      "cpu_peak_pct": {
+        "uploads": 2.13,
+        "api": 46.62,
+        "document-worker": 11.63,
+        "outbox-relay": 1.44,
+        "contract-originals": 6.65,
+        "contract-milvus": 15.76,
+        "contract-model-fixture": 47.51,
+        "postgres": 10.8,
+        "rabbitmq": 328.9,
+        "frontend": 1.78,
+        "redis": 1.02,
+        "contract-cache": 1.74
+      },
+      "sampled_memory_peak_mib": {
+        "uploads": 16.03,
+        "api": 291.9,
+        "document-worker": 197.3,
+        "outbox-relay": 59.97,
+        "contract-originals": 102.2,
+        "contract-milvus": 262.9,
+        "contract-model-fixture": 23.61,
+        "postgres": 52.34,
+        "rabbitmq": 104.9,
+        "frontend": 20.91,
+        "redis": 4.289,
+        "contract-cache": 3.895
+      },
+      "db_peak": {
+        "connections": 2,
+        "blocked": 0,
+        "lock_age": 0,
+        "backlog": 1,
+        "outbox_age": 0.641998,
+        "queued": 2,
+        "unsettled": 0,
+        "deadlocks": 0
+      },
+      "upload_net_io": "17.9MB / 17.5MB",
+      "upload_disk_io": "541kB / 2.82MB",
+      "go_cgroup_peak": 23326720
+    },
+    "phases": {
+      "content": {
+        "operations": 100,
+        "attempts": 100,
+        "429": 0,
+        "timeouts": 0,
+        "wait_seconds": 0.0,
+        "failed": 0,
+        "failure_pct": 0.0,
+        "final_status": {
+          "200": 100
+        },
+        "success_per_min": 50.453,
+        "attempt_seconds": {
+          "n": 100,
+          "p50": 0.01732,
+          "p95": 0.03168,
+          "p99": 0.04353
+        },
+        "success_seconds": {
+          "n": 100,
+          "p50": 0.01732,
+          "p95": 0.03168,
+          "p99": 0.04353
+        }
+      },
+      "submit": {
+        "operations": 100,
+        "attempts": 100,
+        "429": 0,
+        "timeouts": 0,
+        "wait_seconds": 0.0,
+        "failed": 5,
+        "failure_pct": 5.0,
+        "final_status": {
+          "202": 95,
+          "422": 5
+        },
+        "success_per_min": 47.931,
+        "attempt_seconds": {
+          "n": 100,
+          "p50": 0.03538,
+          "p95": 0.05515,
+          "p99": 0.06825
+        },
+        "success_seconds": {
+          "n": 95,
+          "p50": 0.03594,
+          "p95": 0.05806,
+          "p99": 0.07227
+        }
+      }
+    },
+    "service": {
+      "keep_service": true,
+      "streams": 1,
+      "commits": 1,
+      "native": false,
+      "elapsed_clock": "QueryPerformanceCounter()",
+      "clock_resolution": 1e-07
+    },
+    "ready_seconds": {
+      "n": 90,
+      "p50": 1.80897,
+      "p95": 21.49386,
+      "p99": 21.91117
+    },
+    "queue_seconds": {
+      "n": 90,
+      "p50": 0.99081,
+      "p95": 1.79134,
+      "p99": 3.64147
+    },
+    "parse_seconds": {
+      "n": 90,
+      "p50": 0.01617,
+      "p95": 0.54118,
+      "p99": 0.97753
+    },
+    "index_seconds": {
+      "n": 90,
+      "p50": 0.76806,
+      "p95": 0.85127,
+      "p99": 2.51631
+    },
+    "review_seconds": {
+      "n": 5,
+      "p50": 16.81711,
+      "p95": 17.97579,
+      "p99": 17.97579
+    },
+    "total_seconds": {
+      "n": 90,
+      "p50": 1.88489,
+      "p95": 21.56003,
+      "p99": 21.97759
+    },
+    "batch_to_ready": {
+      "n": 90,
+      "p50": 53.81268,
+      "p95": 124.06535,
+      "p99": 128.44923
+    },
+    "io": {
+      "stage_write": {
+        "bytes": 782436,
+        "seconds": 0.87718,
+        "failed": 0,
+        "n": 120,
+        "p50": 0.00622,
+        "p95": 0.01343,
+        "p99": 0.02389
+      },
+      "stage_read_local_write": {
+        "bytes": 782436,
+        "seconds": 0.25463,
+        "failed": 0,
+        "n": 120,
+        "p50": 0.00193,
+        "p95": 0.00331,
+        "p99": 0.00505
+      },
+      "local_read": {
+        "bytes": 757454,
+        "seconds": 0.00846,
+        "failed": 0,
+        "n": 90,
+        "p50": 7e-05,
+        "p95": 0.00013,
+        "p99": 0.00143
+      },
+      "conditional_put": {
+        "bytes": 757454,
+        "seconds": 0.61001,
+        "failed": 0,
+        "n": 90,
+        "p50": 0.00571,
+        "p95": 0.01466,
+        "p99": 0.01838
+      },
+      "formal_full_read": {
+        "bytes": 757454,
+        "seconds": 0.14882,
+        "failed": 0,
+        "n": 90,
+        "p50": 0.00151,
+        "p95": 0.00276,
+        "p99": 0.00374
+      },
+      "registration": {
+        "bytes": 0,
+        "seconds": 0.7144,
+        "failed": 0,
+        "n": 115,
+        "p50": 0.00592,
+        "p95": 0.00995,
+        "p99": 0.01393
+      }
+    },
+    "fixture": {
+      "embeddings": 90,
+      "rerank": 4,
+      "summary": 0
+    },
+    "pipeline": {
+      "embedding": {
+        "n": 90,
+        "p50": 0.00625,
+        "p95": 0.01089,
+        "p99": 0.01966,
+        "total": 0.61596,
+        "bytes": 12936,
+        "items": 120,
+        "failed": 0
+      },
+      "milvus": {
+        "n": 90,
+        "p50": 0.75079,
+        "p95": 0.78885,
+        "p99": 0.9462,
+        "total": 67.79363,
+        "bytes": 0,
+        "items": 120,
+        "failed": 0
+      }
+    },
+    "interactive": {
+      "compare": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.10336,
+          "p95": 0.13711,
+          "p99": 1.91373,
+          "observed_seconds": 95.2384,
+          "success_per_min": 12.6,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "compare": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.6,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.10329,
+                "p95": 0.13703,
+                "p99": 1.91364
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.10329,
+                "p95": 0.13703,
+                "p99": 1.91364
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0005,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.10234,
+          "p95": 0.17125,
+          "p99": 0.23919,
+          "observed_seconds": 95.2071,
+          "success_per_min": 12.604,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "compare": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.604,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.10229,
+                "p95": 0.17116,
+                "p99": 0.23901
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.10229,
+                "p95": 0.17116,
+                "p99": 0.23901
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0011,
+          "timeouts": 0
+        },
+        "p95_change_pct": 24.9
+      },
+      "list": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.02162,
+          "p95": 0.02609,
+          "p99": 0.0267,
+          "observed_seconds": 95.2384,
+          "success_per_min": 12.6,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "contracts": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.6,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02159,
+                "p95": 0.02606,
+                "p99": 0.02667
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02159,
+                "p95": 0.02606,
+                "p99": 0.02667
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0005,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.02099,
+          "p95": 0.03141,
+          "p99": 0.04504,
+          "observed_seconds": 95.2071,
+          "success_per_min": 12.604,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "contracts": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.604,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02095,
+                "p95": 0.03137,
+                "p99": 0.045
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02095,
+                "p95": 0.03137,
+                "p99": 0.045
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0011,
+          "timeouts": 0
+        },
+        "p95_change_pct": 20.4
+      },
+      "search": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.03031,
+          "p95": 0.04157,
+          "p99": 0.04198,
+          "observed_seconds": 95.2384,
+          "success_per_min": 12.6,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "full-text": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.6,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.03025,
+                "p95": 0.04151,
+                "p99": 0.0419
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.03025,
+                "p95": 0.04151,
+                "p99": 0.0419
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0005,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.02864,
+          "p95": 0.04258,
+          "p99": 0.05347,
+          "observed_seconds": 95.2071,
+          "success_per_min": 12.604,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "full-text": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.604,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02859,
+                "p95": 0.04253,
+                "p99": 0.0534
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02859,
+                "p95": 0.04253,
+                "p99": 0.0534
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0011,
+          "timeouts": 0
+        },
+        "p95_change_pct": 2.4
+      },
+      "single": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.04328,
+          "p95": 0.06478,
+          "p99": 0.08193,
+          "observed_seconds": 95.2384,
+          "success_per_min": 12.6,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "uploads": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.6,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.00869,
+                "p95": 0.01127,
+                "p99": 0.01516
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.00869,
+                "p95": 0.01127,
+                "p99": 0.01516
+              }
+            },
+            "content": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.6,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01568,
+                "p95": 0.02235,
+                "p99": 0.02393
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01568,
+                "p95": 0.02235,
+                "p99": 0.02393
+              }
+            },
+            "submit": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "202": 20
+              },
+              "success_per_min": 12.6,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01858,
+                "p95": 0.03516,
+                "p99": 0.04429
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01858,
+                "p95": 0.03516,
+                "p99": 0.04429
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0005,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.04332,
+          "p95": 0.06228,
+          "p99": 0.1375,
+          "observed_seconds": 95.2071,
+          "success_per_min": 12.604,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "uploads": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.604,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.00875,
+                "p95": 0.0111,
+                "p99": 0.03998
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.00875,
+                "p95": 0.0111,
+                "p99": 0.03998
+              }
+            },
+            "content": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.604,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01547,
+                "p95": 0.03156,
+                "p99": 0.04169
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01547,
+                "p95": 0.03156,
+                "p99": 0.04169
+              }
+            },
+            "submit": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "202": 20
+              },
+              "success_per_min": 12.604,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01817,
+                "p95": 0.03459,
+                "p99": 0.05562
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01817,
+                "p95": 0.03459,
+                "p99": 0.05562
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0011,
+          "timeouts": 0
+        },
+        "p95_change_pct": -3.9
+      }
+    }
+  },
+  "mixed-1-1-1797782486590753000": {
+    "streams": 1,
+    "commits": 1,
+    "interval_ms": 0,
+    "ordered_input_hash": "395d534cdbd3a8a275f75bf67a6174e0c56e89db4c4e45f5f01f90ebc5703c07",
+    "deltas_after_review": {
+      "contracts": 60,
+      "versions": 90,
+      "tasks": 90,
+      "events": 95,
+      "initial": 90,
+      "ready": 90,
+      "receipts": 95,
+      "reused": 5,
+      "old_receipts": 0,
+      "audits": 90,
+      "created": 60
+    },
+    "replay_unchanged": true,
+    "bytes": 762536,
+    "files": {
+      "pdf": 70,
+      "docx": 15,
+      "scan": 5,
+      "reuse": 5,
+      "reject": 5
+    },
+    "before": {
+      "awaiting_review": 5,
+      "failed": 5,
+      "ready": 90
+    },
+    "after": {
+      "failed": 5,
+      "ready": 95
+    },
+    "status": {
+      "202": 95,
+      "422": 5
+    },
+    "429": 1,
+    "submit_window": 9.1098,
+    "mib_s": 0.0798,
+    "batch_to_accept": {
+      "n": 95,
+      "p50": 3.62312,
+      "p95": 8.78489,
+      "p99": 8.9336
+    },
+    "review_start": 92.7835,
+    "auto_drain_after_submit": 83.6736,
+    "last_ready": 99.8606,
+    "review_and_finish": 7.0771,
+    "new_ready_per_min": 54.075,
+    "accepted": {
+      "n": 95,
+      "p50": 0.0717,
+      "p95": 0.09527,
+      "p99": 2.1046
+    },
+    "staged": {
+      "n": 100,
+      "p50": 0.02372,
+      "p95": 0.03896,
+      "p99": 0.04591
+    },
+    "created": {
+      "n": 60,
+      "p50": 0.07194,
+      "p95": 0.09468,
+      "p99": 2.1046
+    },
+    "appended": {
+      "n": 30,
+      "p50": 0.07117,
+      "p95": 0.09527,
+      "p99": 0.10076
+    },
+    "system": {
+      "samples": 19,
+      "missing_samples": 0,
+      "cpu_peak_pct": {
+        "uploads": 22.84,
+        "api": 31.77,
+        "document-worker": 81.82,
+        "outbox-relay": 4.83,
+        "contract-originals": 22.01,
+        "contract-milvus": 18.24,
+        "contract-model-fixture": 31.05,
+        "postgres": 21.87,
+        "rabbitmq": 304.05,
+        "frontend": 3.58,
+        "redis": 0.4,
+        "contract-cache": 1.1
+      },
+      "sampled_memory_peak_mib": {
+        "uploads": 17.23,
+        "api": 278.1,
+        "document-worker": 256.2,
+        "outbox-relay": 57.8,
+        "contract-originals": 143.1,
+        "contract-milvus": 243.2,
+        "contract-model-fixture": 21.29,
+        "postgres": 54.13,
+        "rabbitmq": 96.54,
+        "frontend": 20.82,
+        "redis": 4.266,
+        "contract-cache": 3.812
+      },
+      "db_peak": {
+        "connections": 2,
+        "blocked": 0,
+        "lock_age": 0,
+        "backlog": 6,
+        "outbox_age": 0.780797,
+        "queued": 82,
+        "unsettled": 1,
+        "deadlocks": 0
+      },
+      "upload_net_io": "29.6MB / 29.4MB",
+      "upload_disk_io": "541kB / 4.18MB",
+      "go_cgroup_peak": 24653824
+    },
+    "phases": {
+      "content": {
+        "operations": 100,
+        "attempts": 101,
+        "429": 1,
+        "timeouts": 0,
+        "wait_seconds": 2.00059,
+        "failed": 0,
+        "failure_pct": 0.0,
+        "final_status": {
+          "200": 100
+        },
+        "success_per_min": 658.629,
+        "attempt_seconds": {
+          "n": 101,
+          "p50": 0.01973,
+          "p95": 0.03214,
+          "p99": 0.03593
+        },
+        "success_seconds": {
+          "n": 100,
+          "p50": 0.01973,
+          "p95": 0.03214,
+          "p99": 0.03751
+        }
+      },
+      "submit": {
+        "operations": 100,
+        "attempts": 100,
+        "429": 0,
+        "timeouts": 0,
+        "wait_seconds": 0.0,
+        "failed": 5,
+        "failure_pct": 5.0,
+        "final_status": {
+          "202": 95,
+          "422": 5
+        },
+        "success_per_min": 625.697,
+        "attempt_seconds": {
+          "n": 100,
+          "p50": 0.0473,
+          "p95": 0.06004,
+          "p99": 0.06457
+        },
+        "success_seconds": {
+          "n": 95,
+          "p50": 0.04786,
+          "p95": 0.06135,
+          "p99": 0.0684
+        }
+      }
+    },
+    "service": {
+      "keep_service": true,
+      "streams": 1,
+      "commits": 1,
+      "native": false,
+      "elapsed_clock": "QueryPerformanceCounter()",
+      "clock_resolution": 1e-07
+    },
+    "ready_seconds": {
+      "n": 90,
+      "p50": 43.30674,
+      "p95": 86.40685,
+      "p99": 90.07123
+    },
+    "queue_seconds": {
+      "n": 90,
+      "p50": 42.52079,
+      "p95": 79.18158,
+      "p99": 82.6297
+    },
+    "parse_seconds": {
+      "n": 90,
+      "p50": 0.01884,
+      "p95": 0.64154,
+      "p99": 0.99256
+    },
+    "index_seconds": {
+      "n": 90,
+      "p50": 0.77326,
+      "p95": 0.8147,
+      "p99": 1.44222
+    },
+    "review_seconds": {
+      "n": 5,
+      "p50": 3.08399,
+      "p95": 4.94886,
+      "p99": 4.94886
+    },
+    "total_seconds": {
+      "n": 90,
+      "p50": 43.37044,
+      "p95": 86.50213,
+      "p99": 90.14426
+    },
+    "batch_to_ready": {
+      "n": 90,
+      "p50": 46.70846,
+      "p95": 94.84236,
+      "p99": 98.81656
+    },
+    "io": {
+      "stage_write": {
+        "bytes": 782436,
+        "seconds": 0.97361,
+        "failed": 0,
+        "n": 120,
+        "p50": 0.00724,
+        "p95": 0.01441,
+        "p99": 0.01935
+      },
+      "stage_read_local_write": {
+        "bytes": 782436,
+        "seconds": 0.29367,
+        "failed": 0,
+        "n": 120,
+        "p50": 0.00234,
+        "p95": 0.00328,
+        "p99": 0.00464
+      },
+      "local_read": {
+        "bytes": 757454,
+        "seconds": 0.00862,
+        "failed": 0,
+        "n": 90,
+        "p50": 9e-05,
+        "p95": 0.00015,
+        "p99": 0.00055
+      },
+      "conditional_put": {
+        "bytes": 757454,
+        "seconds": 0.76948,
+        "failed": 0,
+        "n": 90,
+        "p50": 0.00743,
+        "p95": 0.01774,
+        "p99": 0.01958
+      },
+      "formal_full_read": {
+        "bytes": 757454,
+        "seconds": 0.19316,
+        "failed": 0,
+        "n": 90,
+        "p50": 0.002,
+        "p95": 0.00338,
+        "p99": 0.00395
+      },
+      "registration": {
+        "bytes": 0,
+        "seconds": 0.80783,
+        "failed": 0,
+        "n": 115,
+        "p50": 0.00682,
+        "p95": 0.01186,
+        "p99": 0.02051
+      }
+    },
+    "fixture": {
+      "embeddings": 90,
+      "rerank": 4,
+      "summary": 0
+    },
+    "pipeline": {
+      "embedding": {
+        "n": 90,
+        "p50": 0.00708,
+        "p95": 0.01415,
+        "p99": 0.06788,
+        "total": 0.75276,
+        "bytes": 12936,
+        "items": 120,
+        "failed": 0
+      },
+      "milvus": {
+        "n": 90,
+        "p50": 0.75029,
+        "p95": 0.76739,
+        "p99": 0.96097,
+        "total": 67.46287,
+        "bytes": 0,
+        "items": 120,
+        "failed": 0
+      }
+    },
+    "interactive": {
+      "compare": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.10657,
+          "p95": 0.24351,
+          "p99": 2.32924,
+          "observed_seconds": 95.3162,
+          "success_per_min": 12.59,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "compare": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.59,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.10648,
+                "p95": 0.24341,
+                "p99": 2.32915
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.10648,
+                "p95": 0.24341,
+                "p99": 2.32915
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0005,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.11096,
+          "p95": 0.41558,
+          "p99": 0.49304,
+          "observed_seconds": 95.1852,
+          "success_per_min": 12.607,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "compare": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.607,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.1109,
+                "p95": 0.41552,
+                "p99": 0.49295
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.1109,
+                "p95": 0.41552,
+                "p99": 0.49295
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0014,
+          "timeouts": 0
+        },
+        "p95_change_pct": 70.7
+      },
+      "list": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.02006,
+          "p95": 0.02892,
+          "p99": 0.03678,
+          "observed_seconds": 95.3162,
+          "success_per_min": 12.59,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "contracts": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.59,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02003,
+                "p95": 0.02888,
+                "p99": 0.03674
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02003,
+                "p95": 0.02888,
+                "p99": 0.03674
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0005,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.02186,
+          "p95": 0.03476,
+          "p99": 0.04381,
+          "observed_seconds": 95.1852,
+          "success_per_min": 12.607,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "contracts": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.607,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02183,
+                "p95": 0.0347,
+                "p99": 0.04377
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02183,
+                "p95": 0.0347,
+                "p99": 0.04377
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0014,
+          "timeouts": 0
+        },
+        "p95_change_pct": 20.2
+      },
+      "search": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.02908,
+          "p95": 0.04995,
+          "p99": 0.05063,
+          "observed_seconds": 95.3162,
+          "success_per_min": 12.59,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "full-text": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.59,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02903,
+                "p95": 0.04985,
+                "p99": 0.05056
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02903,
+                "p95": 0.04985,
+                "p99": 0.05056
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0005,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.03148,
+          "p95": 0.04259,
+          "p99": 0.07569,
+          "observed_seconds": 95.1852,
+          "success_per_min": 12.607,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "full-text": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.607,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.03141,
+                "p95": 0.04248,
+                "p99": 0.07562
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.03141,
+                "p95": 0.04248,
+                "p99": 0.07562
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0014,
+          "timeouts": 0
+        },
+        "p95_change_pct": -14.7
+      },
+      "single": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.05366,
+          "p95": 0.06625,
+          "p99": 0.06731,
+          "observed_seconds": 95.3162,
+          "success_per_min": 12.59,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "uploads": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.59,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.0101,
+                "p95": 0.02023,
+                "p99": 0.02098
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.0101,
+                "p95": 0.02023,
+                "p99": 0.02098
+              }
+            },
+            "content": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.59,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01818,
+                "p95": 0.02557,
+                "p99": 0.03027
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01818,
+                "p95": 0.02557,
+                "p99": 0.03027
+              }
+            },
+            "submit": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "202": 20
+              },
+              "success_per_min": 12.59,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02122,
+                "p95": 0.02836,
+                "p99": 0.03325
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02122,
+                "p95": 0.02836,
+                "p99": 0.03325
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0005,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.04563,
+          "p95": 0.06292,
+          "p99": 0.06686,
+          "observed_seconds": 95.1852,
+          "success_per_min": 12.607,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "uploads": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.607,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.0091,
+                "p95": 0.01578,
+                "p99": 0.02187
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.0091,
+                "p95": 0.01578,
+                "p99": 0.02187
+              }
+            },
+            "content": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.607,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01634,
+                "p95": 0.02091,
+                "p99": 0.0261
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01634,
+                "p95": 0.02091,
+                "p99": 0.0261
+              }
+            },
+            "submit": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "202": 20
+              },
+              "success_per_min": 12.607,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.0199,
+                "p95": 0.02482,
+                "p99": 0.02694
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.0199,
+                "p95": 0.02482,
+                "p99": 0.02694
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0014,
+          "timeouts": 0
+        },
+        "p95_change_pct": -5.0
+      }
+    }
+  },
+  "mixed-1-1-1797782765166701100": {
+    "streams": 1,
+    "commits": 1,
+    "interval_ms": 1200,
+    "ordered_input_hash": "395d534cdbd3a8a275f75bf67a6174e0c56e89db4c4e45f5f01f90ebc5703c07",
+    "deltas_after_review": {
+      "contracts": 60,
+      "versions": 90,
+      "tasks": 90,
+      "events": 95,
+      "initial": 90,
+      "ready": 90,
+      "receipts": 95,
+      "reused": 5,
+      "old_receipts": 0,
+      "audits": 90,
+      "created": 60
+    },
+    "replay_unchanged": true,
+    "bytes": 762536,
+    "files": {
+      "pdf": 70,
+      "docx": 15,
+      "scan": 5,
+      "reuse": 5,
+      "reject": 5
+    },
+    "before": {
+      "awaiting_review": 5,
+      "failed": 5,
+      "ready": 90
+    },
+    "after": {
+      "failed": 5,
+      "ready": 95
+    },
+    "status": {
+      "202": 95,
+      "422": 5
+    },
+    "429": 1,
+    "submit_window": 119.899,
+    "mib_s": 0.0061,
+    "batch_to_accept": {
+      "n": 95,
+      "p50": 56.63212,
+      "p95": 109.09214,
+      "p99": 113.89866
+    },
+    "review_start": 119.9444,
+    "auto_drain_after_submit": 0.0454,
+    "last_ready": 130.0959,
+    "review_and_finish": 10.1515,
+    "new_ready_per_min": 41.508,
+    "accepted": {
+      "n": 95,
+      "p50": 0.07132,
+      "p95": 0.13828,
+      "p99": 2.09138
+    },
+    "staged": {
+      "n": 100,
+      "p50": 0.02796,
+      "p95": 0.05113,
+      "p99": 0.07131
+    },
+    "created": {
+      "n": 60,
+      "p50": 0.07199,
+      "p95": 0.14786,
+      "p99": 2.09138
+    },
+    "appended": {
+      "n": 30,
+      "p50": 0.06822,
+      "p95": 0.1124,
+      "p99": 0.11265
+    },
+    "system": {
+      "samples": 25,
+      "missing_samples": 0,
+      "cpu_peak_pct": {
+        "uploads": 2.96,
+        "api": 103.49,
+        "document-worker": 80.78,
+        "outbox-relay": 1.31,
+        "contract-originals": 6.39,
+        "contract-milvus": 16.39,
+        "contract-model-fixture": 45.99,
+        "postgres": 13.94,
+        "rabbitmq": 319.65,
+        "frontend": 1.23,
+        "redis": 1.19,
+        "contract-cache": 1.46
+      },
+      "sampled_memory_peak_mib": {
+        "uploads": 14.06,
+        "api": 278.3,
+        "document-worker": 184.0,
+        "outbox-relay": 54.08,
+        "contract-originals": 115.4,
+        "contract-milvus": 257.7,
+        "contract-model-fixture": 24.09,
+        "postgres": 54.92,
+        "rabbitmq": 104.9,
+        "frontend": 21.98,
+        "redis": 4.285,
+        "contract-cache": 4.012
+      },
+      "db_peak": {
+        "connections": 2,
+        "blocked": 0,
+        "lock_age": 0,
+        "backlog": 1,
+        "outbox_age": 0.88081,
+        "queued": 2,
+        "unsettled": 0,
+        "deadlocks": 0
+      },
+      "upload_net_io": "37MB / 36.1MB",
+      "upload_disk_io": "565kB / 5.57MB",
+      "go_cgroup_peak": 24653824
+    },
+    "phases": {
+      "content": {
+        "operations": 100,
+        "attempts": 101,
+        "429": 1,
+        "timeouts": 0,
+        "wait_seconds": 2.00036,
+        "failed": 0,
+        "failure_pct": 0.0,
+        "final_status": {
+          "200": 100
+        },
+        "success_per_min": 50.042,
+        "attempt_seconds": {
+          "n": 101,
+          "p50": 0.01937,
+          "p95": 0.04099,
+          "p99": 0.05017
+        },
+        "success_seconds": {
+          "n": 100,
+          "p50": 0.01937,
+          "p95": 0.0419,
+          "p99": 0.0692
+        }
+      },
+      "submit": {
+        "operations": 100,
+        "attempts": 100,
+        "429": 0,
+        "timeouts": 0,
+        "wait_seconds": 0.0,
+        "failed": 5,
+        "failure_pct": 5.0,
+        "final_status": {
+          "202": 95,
+          "422": 5
+        },
+        "success_per_min": 47.54,
+        "attempt_seconds": {
+          "n": 100,
+          "p50": 0.04284,
+          "p95": 0.08229,
+          "p99": 0.10323
+        },
+        "success_seconds": {
+          "n": 95,
+          "p50": 0.04428,
+          "p95": 0.08652,
+          "p99": 0.16729
+        }
+      }
+    },
+    "service": {
+      "keep_service": true,
+      "streams": 1,
+      "commits": 1,
+      "native": false,
+      "elapsed_clock": "QueryPerformanceCounter()",
+      "clock_resolution": 1e-07
+    },
+    "ready_seconds": {
+      "n": 90,
+      "p50": 1.89164,
+      "p95": 20.55542,
+      "p99": 22.00353
+    },
+    "queue_seconds": {
+      "n": 90,
+      "p50": 1.08405,
+      "p95": 1.93632,
+      "p99": 2.22386
+    },
+    "parse_seconds": {
+      "n": 90,
+      "p50": 0.01869,
+      "p95": 0.55618,
+      "p99": 0.99546
+    },
+    "index_seconds": {
+      "n": 90,
+      "p50": 0.7648,
+      "p95": 0.83897,
+      "p99": 1.36745
+    },
+    "review_seconds": {
+      "n": 5,
+      "p50": 15.8294,
+      "p95": 17.4731,
+      "p99": 17.4731
+    },
+    "total_seconds": {
+      "n": 90,
+      "p50": 1.98876,
+      "p95": 20.66808,
+      "p99": 22.07471
+    },
+    "batch_to_ready": {
+      "n": 90,
+      "p50": 54.77296,
+      "p95": 125.1261,
+      "p99": 128.52117
+    },
+    "io": {
+      "stage_write": {
+        "bytes": 782436,
+        "seconds": 1.11187,
+        "failed": 0,
+        "n": 120,
+        "p50": 0.00728,
+        "p95": 0.01855,
+        "p99": 0.03052
+      },
+      "stage_read_local_write": {
+        "bytes": 782436,
+        "seconds": 0.31494,
+        "failed": 0,
+        "n": 120,
+        "p50": 0.00234,
+        "p95": 0.00397,
+        "p99": 0.00524
+      },
+      "local_read": {
+        "bytes": 757454,
+        "seconds": 0.0132,
+        "failed": 0,
+        "n": 90,
+        "p50": 8e-05,
+        "p95": 0.00016,
+        "p99": 0.00397
+      },
+      "conditional_put": {
+        "bytes": 757454,
+        "seconds": 0.92407,
+        "failed": 0,
+        "n": 90,
+        "p50": 0.00729,
+        "p95": 0.02063,
+        "p99": 0.11542
+      },
+      "formal_full_read": {
+        "bytes": 757454,
+        "seconds": 0.19124,
+        "failed": 0,
+        "n": 90,
+        "p50": 0.00194,
+        "p95": 0.00346,
+        "p99": 0.00928
+      },
+      "registration": {
+        "bytes": 0,
+        "seconds": 0.8024,
+        "failed": 0,
+        "n": 115,
+        "p50": 0.00669,
+        "p95": 0.01161,
+        "p99": 0.01791
+      }
+    },
+    "fixture": {
+      "embeddings": 90,
+      "rerank": 4,
+      "summary": 0
+    },
+    "pipeline": {
+      "embedding": {
+        "n": 90,
+        "p50": 0.00719,
+        "p95": 0.01189,
+        "p99": 0.0179,
+        "total": 0.69736,
+        "bytes": 12936,
+        "items": 120,
+        "failed": 0
+      },
+      "milvus": {
+        "n": 90,
+        "p50": 0.74191,
+        "p95": 0.77237,
+        "p99": 1.35593,
+        "total": 67.21977,
+        "bytes": 0,
+        "items": 120,
+        "failed": 0
+      }
+    },
+    "interactive": {
+      "compare": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.11492,
+          "p95": 0.17839,
+          "p99": 0.4226,
+          "observed_seconds": 95.2797,
+          "success_per_min": 12.595,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "compare": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.595,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.11483,
+                "p95": 0.17833,
+                "p99": 0.4225
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.11483,
+                "p95": 0.17833,
+                "p99": 0.4225
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0008,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.15988,
+          "p95": 0.32669,
+          "p99": 2.28582,
+          "observed_seconds": 95.3256,
+          "success_per_min": 12.588,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "compare": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.588,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.15979,
+                "p95": 0.32658,
+                "p99": 2.28573
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.15979,
+                "p95": 0.32658,
+                "p99": 2.28573
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "p95_change_pct": 83.1
+      },
+      "list": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.02071,
+          "p95": 0.03541,
+          "p99": 0.05863,
+          "observed_seconds": 95.2797,
+          "success_per_min": 12.595,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "contracts": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.595,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02068,
+                "p95": 0.03537,
+                "p99": 0.0586
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02068,
+                "p95": 0.03537,
+                "p99": 0.0586
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0008,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.02401,
+          "p95": 0.03573,
+          "p99": 0.04248,
+          "observed_seconds": 95.3256,
+          "success_per_min": 12.588,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "contracts": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.588,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02398,
+                "p95": 0.03569,
+                "p99": 0.04243
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02398,
+                "p95": 0.03569,
+                "p99": 0.04243
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "p95_change_pct": 0.9
+      },
+      "search": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.03156,
+          "p95": 0.05683,
+          "p99": 0.06,
+          "observed_seconds": 95.2797,
+          "success_per_min": 12.595,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "full-text": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.595,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.03152,
+                "p95": 0.05677,
+                "p99": 0.05993
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.03152,
+                "p95": 0.05677,
+                "p99": 0.05993
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0008,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.03219,
+          "p95": 0.05606,
+          "p99": 0.06255,
+          "observed_seconds": 95.3256,
+          "success_per_min": 12.588,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "full-text": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.588,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.03214,
+                "p95": 0.05598,
+                "p99": 0.06247
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.03214,
+                "p95": 0.05598,
+                "p99": 0.06247
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "p95_change_pct": -1.4
+      },
+      "single": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.04943,
+          "p95": 0.07651,
+          "p99": 0.08422,
+          "observed_seconds": 95.2797,
+          "success_per_min": 12.595,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "uploads": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.595,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.00969,
+                "p95": 0.01619,
+                "p99": 0.01717
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.00969,
+                "p95": 0.01619,
+                "p99": 0.01717
+              }
+            },
+            "content": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.595,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01805,
+                "p95": 0.03447,
+                "p99": 0.03577
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01805,
+                "p95": 0.03447,
+                "p99": 0.03577
+              }
+            },
+            "submit": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "202": 20
+              },
+              "success_per_min": 12.595,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02014,
+                "p95": 0.04881,
+                "p99": 0.05086
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02014,
+                "p95": 0.04881,
+                "p99": 0.05086
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0008,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.05266,
+          "p95": 0.15436,
+          "p99": 2.05449,
+          "observed_seconds": 95.3256,
+          "success_per_min": 12.588,
+          "429": 1,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "uploads": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.588,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01031,
+                "p95": 0.01703,
+                "p99": 0.04185
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01031,
+                "p95": 0.01703,
+                "p99": 0.04185
+              }
+            },
+            "content": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.588,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01971,
+                "p95": 0.03738,
+                "p99": 0.06293
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01971,
+                "p95": 0.03738,
+                "p99": 0.06293
+              }
+            },
+            "submit": {
+              "operations": 20,
+              "attempts": 21,
+              "429": 1,
+              "timeouts": 0,
+              "wait_seconds": 2.00041,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "202": 20
+              },
+              "success_per_min": 12.588,
+              "attempt_seconds": {
+                "n": 21,
+                "p50": 0.02249,
+                "p95": 0.03956,
+                "p99": 0.07426
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02267,
+                "p95": 0.07426,
+                "p99": 2.02853
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "p95_change_pct": 101.8
+      }
+    }
+  },
+  "mixed-1-1-1797783115329714300": {
+    "streams": 1,
+    "commits": 1,
+    "interval_ms": 0,
+    "ordered_input_hash": "395d534cdbd3a8a275f75bf67a6174e0c56e89db4c4e45f5f01f90ebc5703c07",
+    "deltas_after_review": {
+      "contracts": 60,
+      "versions": 90,
+      "tasks": 90,
+      "events": 95,
+      "initial": 90,
+      "ready": 90,
+      "receipts": 95,
+      "reused": 5,
+      "old_receipts": 0,
+      "audits": 90,
+      "created": 60
+    },
+    "replay_unchanged": true,
+    "bytes": 762536,
+    "files": {
+      "pdf": 70,
+      "docx": 15,
+      "scan": 5,
+      "reuse": 5,
+      "reject": 5
+    },
+    "before": {
+      "awaiting_review": 5,
+      "failed": 5,
+      "ready": 90
+    },
+    "after": {
+      "failed": 5,
+      "ready": 95
+    },
+    "status": {
+      "202": 95,
+      "422": 5
+    },
+    "429": 0,
+    "submit_window": 6.0807,
+    "mib_s": 0.1196,
+    "batch_to_accept": {
+      "n": 95,
+      "p50": 2.87159,
+      "p95": 5.73124,
+      "p99": 5.91202
+    },
+    "review_start": 91.1753,
+    "auto_drain_after_submit": 85.0946,
+    "last_ready": 97.0558,
+    "review_and_finish": 5.8805,
+    "new_ready_per_min": 55.638,
+    "accepted": {
+      "n": 95,
+      "p50": 0.05863,
+      "p95": 0.08697,
+      "p99": 0.09812
+    },
+    "staged": {
+      "n": 100,
+      "p50": 0.02279,
+      "p95": 0.03571,
+      "p99": 0.04225
+    },
+    "created": {
+      "n": 60,
+      "p50": 0.05863,
+      "p95": 0.07315,
+      "p99": 0.08712
+    },
+    "appended": {
+      "n": 30,
+      "p50": 0.0594,
+      "p95": 0.09204,
+      "p99": 0.09812
+    },
+    "system": {
+      "samples": 19,
+      "missing_samples": 0,
+      "cpu_peak_pct": {
+        "uploads": 25.65,
+        "api": 29.98,
+        "document-worker": 70.82,
+        "outbox-relay": 6.68,
+        "contract-originals": 27.85,
+        "contract-milvus": 11.25,
+        "contract-model-fixture": 46.4,
+        "postgres": 25.44,
+        "rabbitmq": 298.47,
+        "frontend": 5.42,
+        "redis": 1.03,
+        "contract-cache": 0.57
+      },
+      "sampled_memory_peak_mib": {
+        "uploads": 15.74,
+        "api": 272.8,
+        "document-worker": 201.0,
+        "outbox-relay": 54.09,
+        "contract-originals": 119.9,
+        "contract-milvus": 225.4,
+        "contract-model-fixture": 28.11,
+        "postgres": 57.39,
+        "rabbitmq": 99.71,
+        "frontend": 22.02,
+        "redis": 4.211,
+        "contract-cache": 3.855
+      },
+      "db_peak": {
+        "connections": 2,
+        "blocked": 0,
+        "lock_age": 0,
+        "backlog": 4,
+        "outbox_age": 0.26956,
+        "queued": 83,
+        "unsettled": 1,
+        "deadlocks": 0
+      },
+      "upload_net_io": "48.6MB / 47.9MB",
+      "upload_disk_io": "737kB / 6.91MB",
+      "go_cgroup_peak": 24653824
+    },
+    "phases": {
+      "content": {
+        "operations": 100,
+        "attempts": 100,
+        "429": 0,
+        "timeouts": 0,
+        "wait_seconds": 0.0,
+        "failed": 0,
+        "failure_pct": 0.0,
+        "final_status": {
+          "200": 100
+        },
+        "success_per_min": 986.723,
+        "attempt_seconds": {
+          "n": 100,
+          "p50": 0.01684,
+          "p95": 0.02405,
+          "p99": 0.03106
+        },
+        "success_seconds": {
+          "n": 100,
+          "p50": 0.01684,
+          "p95": 0.02405,
+          "p99": 0.03106
+        }
+      },
+      "submit": {
+        "operations": 100,
+        "attempts": 100,
+        "429": 0,
+        "timeouts": 0,
+        "wait_seconds": 0.0,
+        "failed": 5,
+        "failure_pct": 5.0,
+        "final_status": {
+          "202": 95,
+          "422": 5
+        },
+        "success_per_min": 937.387,
+        "attempt_seconds": {
+          "n": 100,
+          "p50": 0.03473,
+          "p95": 0.05002,
+          "p99": 0.06183
+        },
+        "success_seconds": {
+          "n": 95,
+          "p50": 0.03485,
+          "p95": 0.05007,
+          "p99": 0.06394
+        }
+      }
+    },
+    "service": {
+      "keep_service": true,
+      "streams": 1,
+      "commits": 1,
+      "native": false,
+      "elapsed_clock": "QueryPerformanceCounter()",
+      "clock_resolution": 1e-07
+    },
+    "ready_seconds": {
+      "n": 90,
+      "p50": 42.87519,
+      "p95": 87.89065,
+      "p99": 91.15556
+    },
+    "queue_seconds": {
+      "n": 90,
+      "p50": 42.1231,
+      "p95": 80.69508,
+      "p99": 84.11338
+    },
+    "parse_seconds": {
+      "n": 90,
+      "p50": 0.018,
+      "p95": 0.49507,
+      "p99": 1.1512
+    },
+    "index_seconds": {
+      "n": 90,
+      "p50": 0.74498,
+      "p95": 0.77212,
+      "p99": 0.94217
+    },
+    "review_seconds": {
+      "n": 5,
+      "p50": 3.29357,
+      "p95": 4.64012,
+      "p99": 4.64012
+    },
+    "total_seconds": {
+      "n": 90,
+      "p50": 42.92412,
+      "p95": 87.97762,
+      "p99": 91.23653
+    },
+    "batch_to_ready": {
+      "n": 90,
+      "p50": 45.59008,
+      "p95": 93.20433,
+      "p99": 96.81043
+    },
+    "io": {
+      "stage_write": {
+        "bytes": 782436,
+        "seconds": 0.86035,
+        "failed": 0,
+        "n": 120,
+        "p50": 0.00613,
+        "p95": 0.01218,
+        "p99": 0.01655
+      },
+      "stage_read_local_write": {
+        "bytes": 782436,
+        "seconds": 0.25002,
+        "failed": 0,
+        "n": 120,
+        "p50": 0.00194,
+        "p95": 0.00326,
+        "p99": 0.00378
+      },
+      "local_read": {
+        "bytes": 757454,
+        "seconds": 0.00716,
+        "failed": 0,
+        "n": 90,
+        "p50": 7e-05,
+        "p95": 0.00013,
+        "p99": 0.00038
+      },
+      "conditional_put": {
+        "bytes": 757454,
+        "seconds": 0.6027,
+        "failed": 0,
+        "n": 90,
+        "p50": 0.00562,
+        "p95": 0.01165,
+        "p99": 0.01467
+      },
+      "formal_full_read": {
+        "bytes": 757454,
+        "seconds": 0.16662,
+        "failed": 0,
+        "n": 90,
+        "p50": 0.00167,
+        "p95": 0.00306,
+        "p99": 0.00848
+      },
+      "registration": {
+        "bytes": 0,
+        "seconds": 0.69637,
+        "failed": 0,
+        "n": 115,
+        "p50": 0.0056,
+        "p95": 0.00971,
+        "p99": 0.01122
+      }
+    },
+    "fixture": {
+      "embeddings": 90,
+      "rerank": 4,
+      "summary": 0
+    },
+    "pipeline": {
+      "embedding": {
+        "n": 90,
+        "p50": 0.0067,
+        "p95": 0.01249,
+        "p99": 0.01764,
+        "total": 0.68078,
+        "bytes": 12936,
+        "items": 120,
+        "failed": 0
+      },
+      "milvus": {
+        "n": 90,
+        "p50": 0.72305,
+        "p95": 0.75423,
+        "p99": 0.92037,
+        "total": 65.13697,
+        "bytes": 0,
+        "items": 120,
+        "failed": 0
+      }
+    },
+    "interactive": {
+      "compare": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.09405,
+          "p95": 0.14472,
+          "p99": 0.16481,
+          "observed_seconds": 95.1668,
+          "success_per_min": 12.609,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "compare": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.609,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.09398,
+                "p95": 0.14466,
+                "p99": 0.16474
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.09398,
+                "p95": 0.14466,
+                "p99": 0.16474
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.10893,
+          "p95": 0.57491,
+          "p99": 1.85834,
+          "observed_seconds": 95.1765,
+          "success_per_min": 12.608,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "compare": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.608,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.10883,
+                "p95": 0.57485,
+                "p99": 1.85825
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.10883,
+                "p95": 0.57485,
+                "p99": 1.85825
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "p95_change_pct": 297.3
+      },
+      "list": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.01961,
+          "p95": 0.02815,
+          "p99": 0.03488,
+          "observed_seconds": 95.1668,
+          "success_per_min": 12.609,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "contracts": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.609,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01958,
+                "p95": 0.02812,
+                "p99": 0.03484
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01958,
+                "p95": 0.02812,
+                "p99": 0.03484
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.02269,
+          "p95": 0.02779,
+          "p99": 0.03831,
+          "observed_seconds": 95.1765,
+          "success_per_min": 12.608,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "contracts": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.608,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02267,
+                "p95": 0.02776,
+                "p99": 0.03827
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02267,
+                "p95": 0.02776,
+                "p99": 0.03827
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "p95_change_pct": -1.3
+      },
+      "search": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.02632,
+          "p95": 0.03752,
+          "p99": 0.04247,
+          "observed_seconds": 95.1668,
+          "success_per_min": 12.609,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "full-text": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.609,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02628,
+                "p95": 0.03745,
+                "p99": 0.0424
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02628,
+                "p95": 0.03745,
+                "p99": 0.0424
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.0316,
+          "p95": 0.05022,
+          "p99": 0.05224,
+          "observed_seconds": 95.1765,
+          "success_per_min": 12.608,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "full-text": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.608,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.03155,
+                "p95": 0.05015,
+                "p99": 0.05217
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.03155,
+                "p95": 0.05015,
+                "p99": 0.05217
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "p95_change_pct": 33.8
+      },
+      "single": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.04313,
+          "p95": 0.07655,
+          "p99": 0.08257,
+          "observed_seconds": 95.1668,
+          "success_per_min": 12.609,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "uploads": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.609,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.0088,
+                "p95": 0.01486,
+                "p99": 0.0184
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.0088,
+                "p95": 0.01486,
+                "p99": 0.0184
+              }
+            },
+            "content": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.609,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01605,
+                "p95": 0.02679,
+                "p99": 0.0278
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01605,
+                "p95": 0.02679,
+                "p99": 0.0278
+              }
+            },
+            "submit": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "202": 20
+              },
+              "success_per_min": 12.609,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01852,
+                "p95": 0.03373,
+                "p99": 0.0372
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01852,
+                "p95": 0.03373,
+                "p99": 0.0372
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.042,
+          "p95": 0.06274,
+          "p99": 0.07281,
+          "observed_seconds": 95.1765,
+          "success_per_min": 12.608,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "uploads": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.608,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.00941,
+                "p95": 0.01357,
+                "p99": 0.01666
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.00941,
+                "p95": 0.01357,
+                "p99": 0.01666
+              }
+            },
+            "content": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.608,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.0163,
+                "p95": 0.02683,
+                "p99": 0.02704
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.0163,
+                "p95": 0.02683,
+                "p99": 0.02704
+              }
+            },
+            "submit": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "202": 20
+              },
+              "success_per_min": 12.608,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01784,
+                "p95": 0.0245,
+                "p99": 0.02882
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01784,
+                "p95": 0.0245,
+                "p99": 0.02882
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "p95_change_pct": -18.0
+      }
+    }
+  },
+  "mixed-1-1-1797783383953340000": {
+    "streams": 1,
+    "commits": 1,
+    "interval_ms": 1200,
+    "ordered_input_hash": "395d534cdbd3a8a275f75bf67a6174e0c56e89db4c4e45f5f01f90ebc5703c07",
+    "deltas_after_review": {
+      "contracts": 60,
+      "versions": 90,
+      "tasks": 90,
+      "events": 95,
+      "initial": 90,
+      "ready": 90,
+      "receipts": 95,
+      "reused": 5,
+      "old_receipts": 0,
+      "audits": 90,
+      "created": 60
+    },
+    "replay_unchanged": true,
+    "bytes": 762536,
+    "files": {
+      "pdf": 70,
+      "docx": 15,
+      "scan": 5,
+      "reuse": 5,
+      "reject": 5
+    },
+    "before": {
+      "awaiting_review": 5,
+      "failed": 5,
+      "ready": 90
+    },
+    "after": {
+      "failed": 5,
+      "ready": 95
+    },
+    "status": {
+      "202": 95,
+      "422": 5
+    },
+    "429": 1,
+    "submit_window": 119.8817,
+    "mib_s": 0.0061,
+    "batch_to_accept": {
+      "n": 95,
+      "p50": 57.48397,
+      "p95": 109.08013,
+      "p99": 113.89865
+    },
+    "review_start": 119.9253,
+    "auto_drain_after_submit": 0.0436,
+    "last_ready": 129.0887,
+    "review_and_finish": 9.1634,
+    "new_ready_per_min": 41.832,
+    "accepted": {
+      "n": 95,
+      "p50": 0.06303,
+      "p95": 0.10158,
+      "p99": 2.06406
+    },
+    "staged": {
+      "n": 100,
+      "p50": 0.02399,
+      "p95": 0.04244,
+      "p99": 0.05034
+    },
+    "created": {
+      "n": 60,
+      "p50": 0.0618,
+      "p95": 0.09279,
+      "p99": 2.06406
+    },
+    "appended": {
+      "n": 30,
+      "p50": 0.0676,
+      "p95": 0.10158,
+      "p99": 0.11275
+    },
+    "system": {
+      "samples": 25,
+      "missing_samples": 0,
+      "cpu_peak_pct": {
+        "uploads": 2.61,
+        "api": 35.9,
+        "document-worker": 69.73,
+        "outbox-relay": 1.09,
+        "contract-originals": 22.14,
+        "contract-milvus": 25.2,
+        "contract-model-fixture": 36.33,
+        "postgres": 5.22,
+        "rabbitmq": 309.67,
+        "frontend": 2.22,
+        "redis": 0.37,
+        "contract-cache": 1.51
+      },
+      "sampled_memory_peak_mib": {
+        "uploads": 14.24,
+        "api": 274.4,
+        "document-worker": 181.7,
+        "outbox-relay": 54.08,
+        "contract-originals": 122.1,
+        "contract-milvus": 243.6,
+        "contract-model-fixture": 27.37,
+        "postgres": 58.77,
+        "rabbitmq": 112.7,
+        "frontend": 24.31,
+        "redis": 4.387,
+        "contract-cache": 4.379
+      },
+      "db_peak": {
+        "connections": 2,
+        "blocked": 0,
+        "lock_age": 0,
+        "backlog": 1,
+        "outbox_age": 0.720885,
+        "queued": 2,
+        "unsettled": 0,
+        "deadlocks": 0
+      },
+      "upload_net_io": "56.1MB / 54.6MB",
+      "upload_disk_io": "905kB / 8.27MB",
+      "go_cgroup_peak": 24653824
+    },
+    "phases": {
+      "content": {
+        "operations": 100,
+        "attempts": 101,
+        "429": 1,
+        "timeouts": 0,
+        "wait_seconds": 2.00022,
+        "failed": 0,
+        "failure_pct": 0.0,
+        "final_status": {
+          "200": 100
+        },
+        "success_per_min": 50.049,
+        "attempt_seconds": {
+          "n": 101,
+          "p50": 0.01808,
+          "p95": 0.03019,
+          "p99": 0.03782
+        },
+        "success_seconds": {
+          "n": 100,
+          "p50": 0.01811,
+          "p95": 0.0311,
+          "p99": 0.04066
+        }
+      },
+      "submit": {
+        "operations": 100,
+        "attempts": 100,
+        "429": 0,
+        "timeouts": 0,
+        "wait_seconds": 0.0,
+        "failed": 5,
+        "failure_pct": 5.0,
+        "final_status": {
+          "202": 95,
+          "422": 5
+        },
+        "success_per_min": 47.547,
+        "attempt_seconds": {
+          "n": 100,
+          "p50": 0.03696,
+          "p95": 0.05833,
+          "p99": 0.07021
+        },
+        "success_seconds": {
+          "n": 95,
+          "p50": 0.03765,
+          "p95": 0.0591,
+          "p99": 0.07885
+        }
+      }
+    },
+    "service": {
+      "keep_service": true,
+      "streams": 1,
+      "commits": 1,
+      "native": false,
+      "elapsed_clock": "QueryPerformanceCounter()",
+      "clock_resolution": 1e-07
+    },
+    "ready_seconds": {
+      "n": 90,
+      "p50": 1.82839,
+      "p95": 21.06117,
+      "p99": 22.11682
+    },
+    "queue_seconds": {
+      "n": 90,
+      "p50": 1.01813,
+      "p95": 1.65878,
+      "p99": 2.05461
+    },
+    "parse_seconds": {
+      "n": 90,
+      "p50": 0.01802,
+      "p95": 0.51223,
+      "p99": 1.13849
+    },
+    "index_seconds": {
+      "n": 90,
+      "p50": 0.76333,
+      "p95": 0.83766,
+      "p99": 1.16165
+    },
+    "review_seconds": {
+      "n": 5,
+      "p50": 17.31418,
+      "p95": 18.44081,
+      "p99": 18.44081
+    },
+    "total_seconds": {
+      "n": 90,
+      "p50": 1.89826,
+      "p95": 21.14126,
+      "p99": 22.1888
+    },
+    "batch_to_ready": {
+      "n": 90,
+      "p50": 55.50338,
+      "p95": 125.23234,
+      "p99": 128.98588
+    },
+    "io": {
+      "stage_write": {
+        "bytes": 782436,
+        "seconds": 0.90446,
+        "failed": 0,
+        "n": 120,
+        "p50": 0.00611,
+        "p95": 0.01467,
+        "p99": 0.02293
+      },
+      "stage_read_local_write": {
+        "bytes": 782436,
+        "seconds": 0.25342,
+        "failed": 0,
+        "n": 120,
+        "p50": 0.00188,
+        "p95": 0.00358,
+        "p99": 0.00484
+      },
+      "local_read": {
+        "bytes": 757454,
+        "seconds": 0.00981,
+        "failed": 0,
+        "n": 90,
+        "p50": 8e-05,
+        "p95": 0.00018,
+        "p99": 0.0019
+      },
+      "conditional_put": {
+        "bytes": 757454,
+        "seconds": 0.67505,
+        "failed": 0,
+        "n": 90,
+        "p50": 0.0062,
+        "p95": 0.01775,
+        "p99": 0.0208
+      },
+      "formal_full_read": {
+        "bytes": 757454,
+        "seconds": 0.15497,
+        "failed": 0,
+        "n": 90,
+        "p50": 0.00154,
+        "p95": 0.00293,
+        "p99": 0.00709
+      },
+      "registration": {
+        "bytes": 0,
+        "seconds": 0.75619,
+        "failed": 0,
+        "n": 115,
+        "p50": 0.00624,
+        "p95": 0.01127,
+        "p99": 0.01562
+      }
+    },
+    "fixture": {
+      "embeddings": 90,
+      "rerank": 4,
+      "summary": 0
+    },
+    "pipeline": {
+      "embedding": {
+        "n": 90,
+        "p50": 0.00696,
+        "p95": 0.01248,
+        "p99": 0.01633,
+        "total": 0.67166,
+        "bytes": 12936,
+        "items": 120,
+        "failed": 0
+      },
+      "milvus": {
+        "n": 90,
+        "p50": 0.7439,
+        "p95": 0.81411,
+        "p99": 1.12882,
+        "total": 67.32319,
+        "bytes": 0,
+        "items": 120,
+        "failed": 0
+      }
+    },
+    "interactive": {
+      "compare": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.11629,
+          "p95": 0.16751,
+          "p99": 0.16848,
+          "observed_seconds": 95.1822,
+          "success_per_min": 12.607,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "compare": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.607,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.11619,
+                "p95": 0.16744,
+                "p99": 0.16839
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.11619,
+                "p95": 0.16744,
+                "p99": 0.16839
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0037,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.11797,
+          "p95": 0.16451,
+          "p99": 0.47162,
+          "observed_seconds": 95.1996,
+          "success_per_min": 12.605,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "compare": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.605,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.11792,
+                "p95": 0.16445,
+                "p99": 0.47152
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.11792,
+                "p95": 0.16445,
+                "p99": 0.47152
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0008,
+          "timeouts": 0
+        },
+        "p95_change_pct": -1.8
+      },
+      "list": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.02417,
+          "p95": 0.03161,
+          "p99": 0.03437,
+          "observed_seconds": 95.1822,
+          "success_per_min": 12.607,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "contracts": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.607,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02415,
+                "p95": 0.03157,
+                "p99": 0.03434
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02415,
+                "p95": 0.03157,
+                "p99": 0.03434
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0037,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.02435,
+          "p95": 0.03365,
+          "p99": 0.03375,
+          "observed_seconds": 95.1996,
+          "success_per_min": 12.605,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "contracts": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.605,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02431,
+                "p95": 0.03357,
+                "p99": 0.03371
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02431,
+                "p95": 0.03357,
+                "p99": 0.03371
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0008,
+          "timeouts": 0
+        },
+        "p95_change_pct": 6.5
+      },
+      "search": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.03231,
+          "p95": 0.04729,
+          "p99": 0.04914,
+          "observed_seconds": 95.1822,
+          "success_per_min": 12.607,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "full-text": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.607,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.03227,
+                "p95": 0.04722,
+                "p99": 0.04907
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.03227,
+                "p95": 0.04722,
+                "p99": 0.04907
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0037,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.03641,
+          "p95": 0.04573,
+          "p99": 0.04687,
+          "observed_seconds": 95.1996,
+          "success_per_min": 12.605,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "full-text": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.605,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.03636,
+                "p95": 0.04566,
+                "p99": 0.04679
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.03636,
+                "p95": 0.04566,
+                "p99": 0.04679
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0008,
+          "timeouts": 0
+        },
+        "p95_change_pct": -3.3
+      },
+      "single": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.04925,
+          "p95": 0.0616,
+          "p99": 0.07933,
+          "observed_seconds": 95.1822,
+          "success_per_min": 12.607,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "uploads": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.607,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.0098,
+                "p95": 0.01812,
+                "p99": 0.0187
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.0098,
+                "p95": 0.01812,
+                "p99": 0.0187
+              }
+            },
+            "content": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.607,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01622,
+                "p95": 0.0265,
+                "p99": 0.03703
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01622,
+                "p95": 0.0265,
+                "p99": 0.03703
+              }
+            },
+            "submit": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "202": 20
+              },
+              "success_per_min": 12.607,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01906,
+                "p95": 0.03153,
+                "p99": 0.03411
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01906,
+                "p95": 0.03153,
+                "p99": 0.03411
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0037,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.0441,
+          "p95": 0.06632,
+          "p99": 2.05612,
+          "observed_seconds": 95.1996,
+          "success_per_min": 12.605,
+          "429": 1,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "uploads": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.605,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.00887,
+                "p95": 0.01367,
+                "p99": 0.01539
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.00887,
+                "p95": 0.01367,
+                "p99": 0.01539
+              }
+            },
+            "content": {
+              "operations": 20,
+              "attempts": 21,
+              "429": 1,
+              "timeouts": 0,
+              "wait_seconds": 2.00044,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.605,
+              "attempt_seconds": {
+                "n": 21,
+                "p50": 0.01542,
+                "p95": 0.0263,
+                "p99": 0.02754
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01542,
+                "p95": 0.02754,
+                "p99": 2.02467
+              }
+            },
+            "submit": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "202": 20
+              },
+              "success_per_min": 12.605,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01848,
+                "p95": 0.02573,
+                "p99": 0.03424
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01848,
+                "p95": 0.02573,
+                "p99": 0.03424
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0008,
+          "timeouts": 0
+        },
+        "p95_change_pct": 7.7
+      }
+    }
+  },
+  "mixed-1-1-1797783692348309700": {
+    "streams": 1,
+    "commits": 1,
+    "interval_ms": 0,
+    "ordered_input_hash": "395d534cdbd3a8a275f75bf67a6174e0c56e89db4c4e45f5f01f90ebc5703c07",
+    "deltas_after_review": {
+      "contracts": 60,
+      "versions": 90,
+      "tasks": 90,
+      "events": 95,
+      "initial": 90,
+      "ready": 90,
+      "receipts": 95,
+      "reused": 5,
+      "old_receipts": 0,
+      "audits": 90,
+      "created": 60
+    },
+    "replay_unchanged": true,
+    "bytes": 762536,
+    "files": {
+      "pdf": 70,
+      "docx": 15,
+      "scan": 5,
+      "reuse": 5,
+      "reject": 5
+    },
+    "before": {
+      "awaiting_review": 5,
+      "failed": 5,
+      "ready": 90
+    },
+    "after": {
+      "failed": 5,
+      "ready": 95
+    },
+    "status": {
+      "202": 95,
+      "422": 5
+    },
+    "429": 1,
+    "submit_window": 8.3458,
+    "mib_s": 0.0871,
+    "batch_to_accept": {
+      "n": 95,
+      "p50": 4.85487,
+      "p95": 7.98073,
+      "p99": 8.16969
+    },
+    "review_start": 90.7654,
+    "auto_drain_after_submit": 82.4195,
+    "last_ready": 100.7082,
+    "review_and_finish": 9.9429,
+    "new_ready_per_min": 53.62,
+    "accepted": {
+      "n": 95,
+      "p50": 0.05822,
+      "p95": 0.09532,
+      "p99": 2.06535
+    },
+    "staged": {
+      "n": 100,
+      "p50": 0.02008,
+      "p95": 0.03935,
+      "p99": 0.04495
+    },
+    "created": {
+      "n": 60,
+      "p50": 0.05715,
+      "p95": 0.09508,
+      "p99": 2.06535
+    },
+    "appended": {
+      "n": 30,
+      "p50": 0.06657,
+      "p95": 0.10283,
+      "p99": 0.11187
+    },
+    "system": {
+      "samples": 20,
+      "missing_samples": 0,
+      "cpu_peak_pct": {
+        "uploads": 24.63,
+        "api": 39.11,
+        "document-worker": 86.7,
+        "outbox-relay": 8.82,
+        "contract-originals": 23.7,
+        "contract-milvus": 13.03,
+        "contract-model-fixture": 32.17,
+        "postgres": 22.52,
+        "rabbitmq": 277.53,
+        "frontend": 3.71,
+        "redis": 1.52,
+        "contract-cache": 1.01
+      },
+      "sampled_memory_peak_mib": {
+        "uploads": 16.59,
+        "api": 266.0,
+        "document-worker": 244.1,
+        "outbox-relay": 54.05,
+        "contract-originals": 146.6,
+        "contract-milvus": 237.4,
+        "contract-model-fixture": 16.26,
+        "postgres": 59.86,
+        "rabbitmq": 105.9,
+        "frontend": 21.96,
+        "redis": 4.324,
+        "contract-cache": 4.148
+      },
+      "db_peak": {
+        "connections": 2,
+        "blocked": 0,
+        "lock_age": 0,
+        "backlog": 9,
+        "outbox_age": 0.444095,
+        "queued": 81,
+        "unsettled": 0,
+        "deadlocks": 0
+      },
+      "upload_net_io": "67.7MB / 66.4MB",
+      "upload_disk_io": "1.09MB / 9.62MB",
+      "go_cgroup_peak": 24653824
+    },
+    "phases": {
+      "content": {
+        "operations": 100,
+        "attempts": 100,
+        "429": 0,
+        "timeouts": 0,
+        "wait_seconds": 0.0,
+        "failed": 0,
+        "failure_pct": 0.0,
+        "final_status": {
+          "200": 100
+        },
+        "success_per_min": 718.922,
+        "attempt_seconds": {
+          "n": 100,
+          "p50": 0.01821,
+          "p95": 0.02847,
+          "p99": 0.03504
+        },
+        "success_seconds": {
+          "n": 100,
+          "p50": 0.01821,
+          "p95": 0.02847,
+          "p99": 0.03504
+        }
+      },
+      "submit": {
+        "operations": 100,
+        "attempts": 101,
+        "429": 1,
+        "timeouts": 0,
+        "wait_seconds": 2.00008,
+        "failed": 5,
+        "failure_pct": 5.0,
+        "final_status": {
+          "202": 95,
+          "422": 5
+        },
+        "success_per_min": 682.976,
+        "attempt_seconds": {
+          "n": 101,
+          "p50": 0.03738,
+          "p95": 0.05434,
+          "p99": 0.06339
+        },
+        "success_seconds": {
+          "n": 95,
+          "p50": 0.03754,
+          "p95": 0.05637,
+          "p99": 2.04824
+        }
+      }
+    },
+    "service": {
+      "keep_service": true,
+      "streams": 1,
+      "commits": 1,
+      "native": false,
+      "elapsed_clock": "QueryPerformanceCounter()",
+      "clock_resolution": 1e-07
+    },
+    "ready_seconds": {
+      "n": 90,
+      "p50": 40.39763,
+      "p95": 88.71185,
+      "p99": 92.33923
+    },
+    "queue_seconds": {
+      "n": 90,
+      "p50": 39.60715,
+      "p95": 78.12668,
+      "p99": 81.76576
+    },
+    "parse_seconds": {
+      "n": 90,
+      "p50": 0.01755,
+      "p95": 0.59479,
+      "p99": 1.11282
+    },
+    "index_seconds": {
+      "n": 90,
+      "p50": 0.759,
+      "p95": 0.94348,
+      "p99": 1.18355
+    },
+    "review_seconds": {
+      "n": 5,
+      "p50": 5.80645,
+      "p95": 7.19104,
+      "p99": 7.19104
+    },
+    "total_seconds": {
+      "n": 90,
+      "p50": 40.44798,
+      "p95": 88.79301,
+      "p99": 92.43455
+    },
+    "batch_to_ready": {
+      "n": 90,
+      "p50": 45.09951,
+      "p95": 96.26288,
+      "p99": 100.26071
+    },
+    "io": {
+      "stage_write": {
+        "bytes": 782436,
+        "seconds": 0.9792,
+        "failed": 0,
+        "n": 120,
+        "p50": 0.00684,
+        "p95": 0.01285,
+        "p99": 0.02038
+      },
+      "stage_read_local_write": {
+        "bytes": 782436,
+        "seconds": 0.26826,
+        "failed": 0,
+        "n": 120,
+        "p50": 0.00209,
+        "p95": 0.00319,
+        "p99": 0.00657
+      },
+      "local_read": {
+        "bytes": 757454,
+        "seconds": 0.00817,
+        "failed": 0,
+        "n": 90,
+        "p50": 7e-05,
+        "p95": 0.0002,
+        "p99": 0.00033
+      },
+      "conditional_put": {
+        "bytes": 757454,
+        "seconds": 0.6458,
+        "failed": 0,
+        "n": 90,
+        "p50": 0.0061,
+        "p95": 0.01337,
+        "p99": 0.0179
+      },
+      "formal_full_read": {
+        "bytes": 757454,
+        "seconds": 0.1498,
+        "failed": 0,
+        "n": 90,
+        "p50": 0.00156,
+        "p95": 0.00241,
+        "p99": 0.00458
+      },
+      "registration": {
+        "bytes": 0,
+        "seconds": 0.77821,
+        "failed": 0,
+        "n": 115,
+        "p50": 0.00667,
+        "p95": 0.01033,
+        "p99": 0.0117
+      }
+    },
+    "fixture": {
+      "embeddings": 90,
+      "rerank": 4,
+      "summary": 0
+    },
+    "pipeline": {
+      "embedding": {
+        "n": 90,
+        "p50": 0.00627,
+        "p95": 0.01299,
+        "p99": 0.02103,
+        "total": 0.65682,
+        "bytes": 12936,
+        "items": 120,
+        "failed": 0
+      },
+      "milvus": {
+        "n": 90,
+        "p50": 0.73733,
+        "p95": 0.93841,
+        "p99": 1.16874,
+        "total": 67.52296,
+        "bytes": 0,
+        "items": 120,
+        "failed": 0
+      }
+    },
+    "interactive": {
+      "compare": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.121,
+          "p95": 0.20301,
+          "p99": 0.22915,
+          "observed_seconds": 95.2052,
+          "success_per_min": 12.604,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "compare": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.604,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.1209,
+                "p95": 0.20293,
+                "p99": 0.22882
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.1209,
+                "p95": 0.20293,
+                "p99": 0.22882
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.11426,
+          "p95": 0.1527,
+          "p99": 0.48151,
+          "observed_seconds": 95.2458,
+          "success_per_min": 12.599,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "compare": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.599,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.1142,
+                "p95": 0.15264,
+                "p99": 0.48145
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.1142,
+                "p95": 0.15264,
+                "p99": 0.48145
+              }
+            }
+          },
+          "maximum_launch_lag": 1.2386,
+          "timeouts": 0
+        },
+        "p95_change_pct": -24.8
+      },
+      "list": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.02242,
+          "p95": 0.03552,
+          "p99": 0.04097,
+          "observed_seconds": 95.2052,
+          "success_per_min": 12.604,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "contracts": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.604,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02239,
+                "p95": 0.03548,
+                "p99": 0.04093
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02239,
+                "p95": 0.03548,
+                "p99": 0.04093
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.02446,
+          "p95": 0.0332,
+          "p99": 0.03586,
+          "observed_seconds": 95.2458,
+          "success_per_min": 12.599,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "contracts": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.599,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02443,
+                "p95": 0.03316,
+                "p99": 0.03581
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02443,
+                "p95": 0.03316,
+                "p99": 0.03581
+              }
+            }
+          },
+          "maximum_launch_lag": 1.2386,
+          "timeouts": 0
+        },
+        "p95_change_pct": -6.5
+      },
+      "search": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.03278,
+          "p95": 0.04807,
+          "p99": 0.06674,
+          "observed_seconds": 95.2052,
+          "success_per_min": 12.604,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "full-text": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.604,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.03273,
+                "p95": 0.048,
+                "p99": 0.06666
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.03273,
+                "p95": 0.048,
+                "p99": 0.06666
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.0339,
+          "p95": 0.05356,
+          "p99": 0.06248,
+          "observed_seconds": 95.2458,
+          "success_per_min": 12.599,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "full-text": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.599,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.03384,
+                "p95": 0.05349,
+                "p99": 0.06242
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.03384,
+                "p95": 0.05349,
+                "p99": 0.06242
+              }
+            }
+          },
+          "maximum_launch_lag": 1.2386,
+          "timeouts": 0
+        },
+        "p95_change_pct": 11.4
+      },
+      "single": {
+        "ordinary": {
+          "n": 20,
+          "p50": 0.05236,
+          "p95": 0.07134,
+          "p99": 0.07236,
+          "observed_seconds": 95.2052,
+          "success_per_min": 12.604,
+          "429": 0,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "uploads": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.604,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.00959,
+                "p95": 0.01877,
+                "p99": 0.0206
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.00959,
+                "p95": 0.01877,
+                "p99": 0.0206
+              }
+            },
+            "content": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.604,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01889,
+                "p95": 0.02979,
+                "p99": 0.03139
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01889,
+                "p95": 0.02979,
+                "p99": 0.03139
+              }
+            },
+            "submit": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "202": 20
+              },
+              "success_per_min": 12.604,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.02044,
+                "p95": 0.03594,
+                "p99": 0.03628
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.02044,
+                "p95": 0.03594,
+                "p99": 0.03628
+              }
+            }
+          },
+          "maximum_launch_lag": 0.0006,
+          "timeouts": 0
+        },
+        "mixed": {
+          "n": 20,
+          "p50": 0.04866,
+          "p95": 2.05643,
+          "p99": 6.06025,
+          "observed_seconds": 95.2458,
+          "success_per_min": 12.599,
+          "429": 3,
+          "failed": 0,
+          "failure_pct": 0.0,
+          "phases": {
+            "uploads": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.599,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.0093,
+                "p95": 0.0123,
+                "p99": 0.02522
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.0093,
+                "p95": 0.0123,
+                "p99": 0.02522
+              }
+            },
+            "content": {
+              "operations": 20,
+              "attempts": 20,
+              "429": 0,
+              "timeouts": 0,
+              "wait_seconds": 0.0,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "200": 20
+              },
+              "success_per_min": 12.599,
+              "attempt_seconds": {
+                "n": 20,
+                "p50": 0.01755,
+                "p95": 0.02557,
+                "p99": 0.05482
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.01755,
+                "p95": 0.02557,
+                "p99": 0.05482
+              }
+            },
+            "submit": {
+              "operations": 20,
+              "attempts": 23,
+              "429": 3,
+              "timeouts": 0,
+              "wait_seconds": 8.00123,
+              "failed": 0,
+              "failure_pct": 0.0,
+              "final_status": {
+                "202": 20
+              },
+              "success_per_min": 12.599,
+              "attempt_seconds": {
+                "n": 23,
+                "p50": 0.01918,
+                "p95": 0.02598,
+                "p99": 0.02624
+              },
+              "success_seconds": {
+                "n": 20,
+                "p50": 0.0204,
+                "p95": 2.02431,
+                "p99": 6.03509
+              }
+            }
+          },
+          "maximum_launch_lag": 1.2386,
+          "timeouts": 0
+        },
+        "p95_change_pct": 2782.6
+      }
+    }
+  }
+}

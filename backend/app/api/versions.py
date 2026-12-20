@@ -16,12 +16,18 @@ from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from ..contracts.access import record_audit, require_contract, require_permission, require_version
+from ..contracts.access import (
+    record_audit,
+    require_contract,
+    require_permission,
+    require_version,
+)
 from ..contracts.records import validate_fields
 from ..contracts.schemas import (
     ContractFields,
     OcrReview,
 )
+from ..contracts.upload_mode import require_legacy_writer
 from ..contracts.version_diff import VersionDiffError, compare_versions
 from ..core.dependencies import Database, Identity
 from ..db.contracts import (
@@ -101,6 +107,7 @@ def upload(
     fields: Annotated[str, Form()] = "{}",
 ):
     require_contract(database, identity, contract_id, "editor")
+    require_legacy_writer(database)
     filename = (file.filename or "").replace("\\", "/").split("/")[-1].strip()
     stem, separator, file_format = filename.lower().rpartition(".")
     if (

@@ -1,0 +1,6 @@
+# Local outputs of go build, go test -c and go test -coverprofile
+/api
+/api.exe
+*.test
+*.test.exe
+coverage.out
