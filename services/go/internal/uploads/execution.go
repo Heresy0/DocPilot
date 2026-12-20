@@ -189,7 +189,7 @@ func (a *Executor) archive(ctx context.Context, s *Session) (int, string) {
 		return storageFailure(err)
 	}
 	defer p.Discard()
-	in := contracts.Submission{Owner: s.owner(), Target: s.Spec.Target, Filename: s.Spec.Filename, Format: format, SHA: s.SHA, Size: s.Spec.Size}
+	in := contracts.Submission{Owner: s.owner(), History: s.Spec.History != nil, Target: s.effectiveTarget(), Filename: s.Spec.Filename, Format: format, SHA: s.SHA, Size: s.Spec.Size}
 	reuse, err := contracts.CanReuse(ctx, a.Repo.DB, in)
 	if err != nil {
 		code := databaseFailure("preflight", err)

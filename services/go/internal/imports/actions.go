@@ -23,7 +23,7 @@ func (a *API) confirm(w http.ResponseWriter, r *http.Request) {
 		platform.Fail(w, code)
 		return
 	}
-	if req.Digest != b.Digest {
+	if req.Digest != b.Digest || b.Status != "active" {
 		platform.Fail(w, 409)
 		return
 	}
@@ -47,7 +47,7 @@ func (a *API) bind(r *http.Request, b Batch, scope contracts.Scope) int {
 		return code
 	}
 	tag, err := tx.Exec(ctx, `UPDATE uploads.batches SET confirmed=now()
- WHERE id=$1 AND tenant=$2 AND actor=$3 AND digest=$4 AND confirmed IS NULL`, b.ID, scope.Tenant, scope.Actor, b.Digest)
+ WHERE id=$1 AND tenant=$2 AND actor=$3 AND digest=$4 AND confirmed IS NULL AND status='active'`, b.ID, scope.Tenant, scope.Actor, b.Digest)
 	if err != nil {
 		return 503
 	}
@@ -93,7 +93,7 @@ func (a *API) retry(w http.ResponseWriter, r *http.Request) {
 		platform.Fail(w, code)
 		return
 	}
-	if !b.Confirmed {
+	if !b.Confirmed || b.Status != "active" {
 		platform.Fail(w, 409)
 		return
 	}
@@ -158,7 +158,7 @@ func (a *API) replace(r *http.Request, b Batch, it Item, scope contracts.Scope, 
 	err = tx.QueryRow(ctx, `SELECT true FROM uploads.sessions
  WHERE id=$1 AND actor=$2 AND tenant=$3 AND batch_revision=$4 AND receipt IS NULL
  AND accepted_at IS NULL AND (state='expired' OR (state='rejected' AND failure=422)
- OR (state IN ('waiting','staged') AND expires<=now())) FOR UPDATE`, it.ID, scope.Actor, scope.Tenant, it.Revision).Scan(&eligible)
+ OR (state IN ('waiting','staged','parts','merging') AND expires<=now())) FOR UPDATE`, it.ID, scope.Actor, scope.Tenant, it.Revision).Scan(&eligible)
 	if err == pgx.ErrNoRows {
 		return 409
 	}
@@ -172,6 +172,11 @@ func (a *API) replace(r *http.Request, b Batch, it Item, scope contracts.Scope, 
 		return 409
 	}
 	if err != nil {
+		return 503
+	}
+	if err = tx.QueryRow(ctx, "SELECT true FROM uploads.batches WHERE id=$1 AND status='active' FOR SHARE", b.ID).Scan(&eligible); err == pgx.ErrNoRows {
+		return 409
+	} else if err != nil {
 		return 503
 	}
 	ids, code := a.Repo.ReserveGroup(ctx, tx, scope, []uploads.Spec{it.Spec}, it.Revision+1)

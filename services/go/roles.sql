@@ -10,7 +10,9 @@ GRANT UPDATE(state,changed,revision,object_key,version_id,sha,receipt,failure,
     fingerprint,candidate,formal_version,accepted_at,transfers) ON uploads.sessions TO upload_app;
 REVOKE UPDATE(batch_revision) ON uploads.sessions FROM upload_app;
 GRANT UPDATE(attempt,formal_version,verified) ON uploads.candidates TO upload_app;
-GRANT UPDATE(confirmed) ON uploads.batches TO upload_app;
+GRANT SELECT,INSERT ON uploads.parts, uploads.controls TO upload_app;
+GRANT UPDATE(multipart,part_bytes,provider_id,merged_version) ON uploads.sessions TO upload_app;
+GRANT UPDATE(status,confirmed) ON uploads.batches TO upload_app;
 GRANT UPDATE(spec,revision,session_id) ON uploads.items TO upload_app;
 
 GRANT SELECT(id,tenant_id,knowledge_base_id,number,latest_version_no,current_version_id),

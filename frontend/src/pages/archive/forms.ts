@@ -1,6 +1,6 @@
-import { checkSignature, type Upload, transfer } from '../../api/uploads.ts';
-import { invalid } from '../../api/client.ts';
-import { Modal, select } from '../../components/controls.ts';
+import { checkSignature, descriptor, type Upload, transfer } from '../../api/uploads.ts';
+import { invalid, message } from '../../api/client.ts';
+import { button, Modal, select } from '../../components/controls.ts';
 import { html } from '../../components/html.ts';
 import type { Workspace } from '../../layouts/workspace.ts';
 import { fieldLabels, kinds, versionPath, type Contract, type Detail, type Version } from '../../types/contracts.ts';
@@ -39,6 +39,32 @@ export function versionForm(app: Workspace, owner: AbortSignal, detail: Detail, 
   const max = app.config.max_upload_bytes;
   const resume = Boolean(pending);
   const key = crypto.randomUUID();
+  let current: AbortController | undefined;
+  let cancelling = false;
+  function pause() {
+    if (!current) return;
+    current.abort();
+  }
+  async function cancelUpload() {
+    const id = sessionStorage.getItem(slot);
+    if (!id) return app.notify('尚无已确认会话。');
+    if (cancelling) return;
+    cancelling = true;
+    pause();
+    try {
+      const result = await app.api.write<Upload>('/api/uploads/'+id+'/cancel',modal.signal);
+      if (!result.receipt && result.state!=='cancelled') invalid('请核对原操作结果。');
+      sessionStorage.removeItem(slot);
+      app.notify(result.receipt ? '已受理 V'+result.receipt.number+'，原件与任务保留。' : '已取消本次上传。');
+      modal.close();
+      saved();
+    } catch (error) {
+      if (!modal.signal.aborted) app.notify(message(error));
+    } finally { cancelling=false; }
+  }
+  const control = !version && (app.config.upload_service || resume) ? html`
+      ${button('暂停上传',pause,'text-button')}
+      ${button('取消本次上传',cancelUpload,'text-button')}` : undefined;
   const inputs = (Object.keys(fieldLabels) as Array<keyof typeof fieldLabels>).map(key => {
     const attrs = key === 'currency' ? html`maxlength="3" placeholder="如 CNY" pattern="[A-Za-z]{3}"` :
       key === 'amount' ? html`inputmode="decimal" placeholder="最多两位小数"` :
@@ -53,12 +79,16 @@ export function versionForm(app: Workspace, owner: AbortSignal, detail: Detail, 
       <span>PDF 或 DOCX · 上限 ${max.toLocaleString('zh-CN')} 字节</span></label>`}
     ${!resume && html`<div class="fields">${inputs}</div>`}
     <p role="status" class="upload-progress"></p>
+    ${control && html`<p class="hint">超过 5 MiB 自动分片。暂停后点击提交按钮继续，刷新后可重新选择相同原件。</p>`}
     <p class="hint">${version ? '清空已填写的字段并保存，将移除该字段的值。' : '字段可选。相同原件会返回已有版本，解析完成前保留原生效版本。'}</p>`,
   version ? '保存字段' : resume ? '核对上次上传' : '上传并处理', async (data, form) => {
+    if (cancelling) return;
     if (version) {
       await app.api.write(versionPath(detail.id, version.id) + '/fields', modal.signal, readFields(data, true), 'PATCH');
     } else if (app.config.upload_service || resume) {
-      const progress = (text: string) => { form.querySelector('.upload-progress')!.textContent = text; };
+      const label = form.querySelector('.upload-progress')!;
+      label.textContent = '';
+      const progress = (text: string) => { label.textContent = text; };
       const id = sessionStorage.getItem(slot);
       const selected = data.get('file');
       const file = resume && (!(selected instanceof File) || !selected.size) ? null : uploadData(data, max).get('file') as File;
@@ -67,9 +97,9 @@ export function versionForm(app: Workspace, owner: AbortSignal, detail: Detail, 
         : await app.api.create<Upload>('/api/uploads', modal.signal, {
           target: { library_id: detail.library_id, contract_id: detail.id,
             expected_version_no: detail.latest_version_no, fields: readFields(data, false) },
-          filename: file!.name, size: file!.size,
+          ...await descriptor(file!,modal.signal),
         }, key);
-      if (['expired','rejected'].includes(session.state)) {
+      if (['expired','rejected','cancelled'].includes(session.state)) {
         sessionStorage.removeItem(slot);
         modal.close();
         app.notify('该操作未登记，请重新打开上传表单。');
@@ -77,20 +107,25 @@ export function versionForm(app: Workspace, owner: AbortSignal, detail: Detail, 
       }
       if (session.state !== 'accepted' && !app.config.upload_service)
         invalid('原操作尚未受理，上传入口已关闭，请联系管理员核对。');
-      if (session.state === 'waiting' && !file) invalid('传输未完成，请重选原件后继续。');
+      if (['waiting','parts'].includes(session.state) && !file) invalid('传输未完成，请重选原件后继续。');
       sessionStorage.setItem(slot, session.id);
       try {
-        const result = await transfer(app.api, modal.signal, session, file, progress);
+        current = new AbortController();
+        const result = await transfer(app.api, AbortSignal.any([modal.signal,current.signal]), session, file, progress);
         sessionStorage.removeItem(slot);
         app.notify((result.reused ? '已复用' : '已受理') + ' V' + result.number + (result.current ? ' · 当前版本' : ''));
       } catch (error) {
-        progress('待核对，可重新打开上传表单查询原操作。');
+        if (current?.signal.aborted) {
+          progress('已暂停。请点击提交按钮继续，已传分片会先核对。');
+          return;
+        }
+        if (label.textContent) progress('待核对，可重新打开上传表单查询原操作。');
         throw error;
-      }
+      } finally { current=undefined; }
     } else {
       await app.api.write(`/api/contracts/${detail.id}/versions`, modal.signal, uploadData(data, max));
     }
     modal.close();
     saved();
-  });
+  },control);
 }

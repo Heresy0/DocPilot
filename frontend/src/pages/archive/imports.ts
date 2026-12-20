@@ -1,5 +1,5 @@
 import { invalid, message, RequestError } from '../../api/client.ts';
-import { transfer, type Progress, type Receipt, type Upload } from '../../api/uploads.ts';
+import { descriptor, transfer, type Progress, type Receipt, type Upload } from '../../api/uploads.ts';
 import { button, Modal, pager, select, when } from '../../components/controls.ts';
 import { html, on, render } from '../../components/html.ts';
 import { openSource } from '../../components/source.ts';
@@ -13,7 +13,7 @@ interface Item extends Progress {
   row_key: string;
   upload_id?: string;
   revision: number;
-  spec: Upload['spec'] & { target: { create?: { number:string; title:string }; contract_id?:string; expected_version_no?:number } };
+  spec: Upload['spec'] & { history?: { group_key:string; version_order:number; previous?:string }; target: { from_row?:string; create?: { number:string; title:string }; contract_id?:string; expected_version_no?:number } };
   state: string;
   issue?: string;
   receipt?: Receipt;
@@ -24,6 +24,7 @@ interface Batch {
   library_id: string;
   digest: string;
   confirmed: boolean;
+  status: 'active' | 'paused' | 'cancelled';
   counts: Record<string,number>;
   registered: number;
   bytes: number;
@@ -31,6 +32,7 @@ interface Batch {
   items: Item[];
 }
 const labels: Record<string,string> = {
+  parts:'分片上传中', merging:'合并核验中', blocked:'等待前一版发布', cancelled:'已取消', paused:'已暂停', active:'进行中',
   waiting:'待上传', receiving:'上传中', staged:'待提交', submitting:'登记中', unknown:'待核对',
   processing:'处理中', awaiting_review:'待复核', ready:'可检索', failed:'失败',
 };
@@ -39,6 +41,7 @@ const progressLabels: Record<string,string> = {
   quarantined:'已隔离', expired:'已过期',
 };
 const issues: Record<string,string> = {
+  invalid_group:'同组有错误，请核对该组所有版本',
   invalid_fields:'核对金额、币种和日期', missing_file:'缺少原件，请补选', invalid_create:'核对编号、标题和类型',
   invalid_append:'核对合同 ID 和预期版本', invalid_mode:'模式须为 create 或 append',
   invalid_target:'核对本库目标及编辑权限', number_conflict:'编号已占用，请核对', version_conflict:'预期版本已变化',
@@ -66,6 +69,8 @@ export function imports(app: Workspace, owner: AbortSignal, changed: () => void)
   let delay = 1800;
   let timer = 0;
   let busy = false;
+  let active: AbortController | undefined;
+  let changing = false;
   let epoch = 0;
   let lastChecked = '';
   const targets = new Map<string,Contract>();
@@ -83,7 +88,7 @@ export function imports(app: Workspace, owner: AbortSignal, changed: () => void)
     modal.form(html`<label>目标合同库${select('library','目标合同库',app.editors.map(l => [l.id,l.name]),app.library,on('change',resetTargets))}</label>
       <label>UTF-8 清单<input type="file" accept=".csv" name="manifest" required ${on('change',resetTargets)}></label>
       <details><summary>CSV 列名与追加规则</summary><p class="note">${template}</p>
-        <p>新建用 create，填写编号、标题与类型。追加用 append，填写目标 ID 和最新版本号，或将这两列留空后按行键选择目标。每行对应唯一文件和目标。</p>
+        <p>新建用 create，填写编号、标题与类型。追加用 append，填写目标 ID 和最新版本号，或将这两列留空后按行键选择目标。每行对应唯一文件。</p><p>迁移历史版本时，在末尾增加 group_key,version_order 两列。组内从 1 递增。新建组的后续行用 append，留空合同 ID。已有档案组重复填写相同 ID。预期最新版本号逐行加 1，上一版发布后继续。</p>
         ${button('查询追加目标', lookup, 'text-button')}</details><div class="selected-targets"></div>
       ${fileControl}<p class="hint">每批最多 100 份。预检后仅导入有效行。关闭窗口会停止后续上传，已受理任务继续处理。</p>`,
     '预检清单', async data => {
@@ -93,10 +98,15 @@ export function imports(app: Workspace, owner: AbortSignal, changed: () => void)
       try { text = new TextDecoder('utf-8', {fatal:true}).decode(await csv.arrayBuffer()); }
       catch { invalid('请使用 UTF-8 编码。'); }
       files = inventory(data.getAll('originals') as File[]);
+      const inputs = [];
+      for (const f of files.values()) {
+        if (f.size>app.config.max_upload_bytes) inputs.push({filename:f.name,size:f.size});
+        else inputs.push(await descriptor(f,signal));
+      }
       const batch = await api.create<Batch>('/api/imports?limit=100', signal, {
         library_id:data.get('library'), csv:text,
         targets:[...targets].map(([row_key,c])=>({row_key,contract_id:c.id,expected_version_no:c.latest_version_no})),
-        files:[...files.values()].map(f => ({filename:f.name,size:f.size})),
+        files:inputs,
       }, key);
       path = '/api/imports/' + batch.id;
       show(batch);
@@ -131,7 +141,7 @@ export function imports(app: Workspace, owner: AbortSignal, changed: () => void)
     });
   }
   async function refresh() {
-    if (busy) return;
+    if (busy || changing) return;
     clearTimeout(timer);
     const generation = ++epoch;
     try {
@@ -143,9 +153,44 @@ export function imports(app: Workspace, owner: AbortSignal, changed: () => void)
           ${lastChecked && html`<p>上次核对 ${when(lastChecked)}</p>`}${button('重新核对', refresh)}`);
     }
   }
+  async function control(action: 'pause'|'resume'|'cancel') {
+    if (changing || signal.aborted) return;
+    changing = true;
+    clearTimeout(timer);
+    epoch++;
+    active?.abort();
+    try {
+      await api.write<Batch>(path+'/'+action+'?limit=100',signal);
+    } catch (error) {
+      if (!signal.aborted) app.notify(message(error));
+    } finally {
+      changing=false;
+      if (!signal.aborted) await refresh();
+    }
+  }
+  function confirmCancel() {
+    const d=new Modal(signal,'取消未登记项');
+    d.form(html`<p>停止剩余上传和登记。已受理的版本、原件和文档任务保留。取消后不可继续此批次。</p>`, '确认取消',async()=>{
+      d.close();
+      await control('cancel');
+    });
+  }
+  async function exportFailures() {
+    try {
+      const report = await api.file(path+'/failures.csv',signal);
+      const url=URL.createObjectURL(report);
+      const link=document.createElement('a');
+      link.href=url;
+      link.download='合同导入失败清单.csv';
+      link.click();
+      window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+    } catch(error) { if (!signal.aborted) app.notify(message(error)); }
+  }
   async function run(items: Item[], batch?: Batch) {
     if (busy) return;
     busy = true;
+    const owner=active=new AbortController();
+    const sending=AbortSignal.any([signal,owner.signal]);
     epoch++;
     clearTimeout(timer);
     const report = (text: string) => {
@@ -155,36 +200,62 @@ export function imports(app: Workspace, owner: AbortSignal, changed: () => void)
     const errors: string[] = [];
     try {
       if (batch && !batch.confirmed) {
-        const result = await api.write<Batch>(path+'/confirm?limit=100',signal,{digest:batch.digest});
+        const result = await api.write<Batch>(path+'/confirm?limit=100',sending,{digest:batch.digest});
+        show(result);
         items = result.items.filter(i => !i.issue);
       }
-      // One active transfer/registration by default. All retries keep their original ID.
-      for (const [index,item] of items.entries()) {
-        signal.throwIfAborted();
-        if (!item.upload_id || item.receipt) continue;
-        const progress = (text: string) => report(`${index+1} / ${items.length} · ${item.row_key} · ${text}`);
-        try {
-          const session = await api.get<Upload>('/api/uploads/'+item.upload_id,signal);
-          await transfer(api,signal,session,files.get(item.spec.filename) ?? null,progress);
-        } catch (error) {
-          if (error instanceof RequestError && [409,422].includes(error.status)) {
-            errors.push(item.row_key);
-            continue;
+      // A single batch poll releases the next eligible row in each group.
+      // Never wait on a failed or unreviewed predecessor in another group.
+      const keys = new Set(items.map(i=>i.row_key));
+      const history = items.some(i=>i.spec.history);
+      const seen = new Set<string>();
+      let remaining = items;
+      for (;;) {
+        const queue = remaining.filter(i=>i.upload_id && !i.receipt && !i.issue && !seen.has(i.row_key)
+          && ['waiting','parts','merging','staged','unknown','submitting'].includes(i.state));
+        const lane = async () => {
+          while (queue.length) {
+            sending.throwIfAborted();
+            const item=queue.shift()!;
+            seen.add(item.row_key);
+            const index=seen.size-1;
+            const progress = (text: string) => report(`${index+1} / ${items.length} · ${item.row_key} · ${text}`);
+            try {
+              const session = await api.get<Upload>('/api/uploads/'+item.upload_id,sending);
+              await transfer(api,sending,session,files.get(item.spec.filename) ?? null,progress);
+            } catch (error) {
+              if (error instanceof RequestError && [0,409,422].includes(error.status)) {
+                errors.push(item.row_key);
+                if (error.status===0) app.notify(message(error));
+                continue;
+              }
+              throw error;
+            }
           }
-          throw error;
-        }
+        };
+        await Promise.all(history ? [lane(),lane()] : [lane()]);
+        if (!history || !remaining.some(i=>i.state==='blocked')) break;
+        await new Promise(resolve=>window.setTimeout(resolve,1500));
+        const check=await api.get<Batch>(path+'?limit=100',sending);
+        show(check);
+        if (check.status!=='active') break;
+        remaining=check.items.filter(i=>keys.has(i.row_key));
+        if (!remaining.some(i=>!seen.has(i.row_key) && !i.issue && !i.receipt && ['parts','merging','waiting','staged'].includes(i.state)) &&
+            !remaining.some(i=>i.state==='processing')) break;
       }
       if (errors.length) app.notify(errors.length+' 行需核对，请查看失败原因。');
     } catch (error) {
-      if (!signal.aborted) app.notify(message(error));
+      if (!sending.aborted) app.notify(message(error));
     } finally {
+      owner.abort();
+      active=undefined;
       busy = false;
       if (!signal.aborted) await refresh();
     }
   }
   function resume(batch: Batch, items:Item[]) {
     if (busy) return;
-    const missing = items.filter(i => i.state==='waiting' && files.get(i.spec.filename)?.size !== i.spec.size);
+    const missing = items.filter(i => ['waiting','parts','blocked'].includes(i.state) && i.transfer!=='staged' && files.get(i.spec.filename)?.size !== i.spec.size);
     if (!missing.length) return void run(items,batch);
     const dialog = new Modal(signal,'重新选择本机文件');
     dialog.form(html`<p>${missing.map(i => i.spec.filename).join('、')}</p>${fileControl}`, '继续导入', async data => {
@@ -204,7 +275,7 @@ export function imports(app: Workspace, owner: AbortSignal, changed: () => void)
       const f = data.get('file') as File | null;
       if (f && f.name !== item.spec.filename) invalid('请选择同名文件。');
       const updated = await api.write<Item>(path+'/items/'+item.row_key+'/retry',dialog.signal,{
-        revision:item.revision, file:f ? {filename:f.name,size:f.size} : undefined,
+        revision:item.revision, file:f ? await descriptor(f,dialog.signal) : undefined,
       });
       dialog.close();
       if (f) { files.set(f.name,f); void run([updated]); }
@@ -225,34 +296,38 @@ export function imports(app: Workspace, owner: AbortSignal, changed: () => void)
     clearTimeout(timer);
     const items = (b.items || []).filter(i => !filter || i.state===filter);
     if (offset >= items.length) offset = 0;
-    const pending = b.items.filter(i => !i.issue && ['waiting','staged','unknown','submitting'].includes(i.state));
+    const pending = b.items.filter(i => !i.issue && ['waiting','parts','merging','staged','unknown','submitting','blocked'].includes(i.state));
     const creates = b.items.filter(i => i.spec.target.create).length;
     const appends = b.items.filter(i => i.spec.target.expected_version_no != null).length;
     const change = (n:number) => { offset=n; show(b); };
     const choose = (e: Event) => { filter=(e.target as HTMLSelectElement).value; change(0); };
     modal.show(html`<div class="dialog-content stack">
-      <strong>${app.libraries.find(l => l.id===b.library_id)?.name} · 新建 ${creates} · 追加 ${appends}</strong>
-      <div role="status">${(b.bytes/1048576).toFixed(2)} MiB 已传 · 已登记 ${b.registered} · 可检索 ${b.counts.ready || 0}
+      <strong>${app.libraries.find(l => l.id===b.library_id)?.name} · ${labels[b.status] || ''} · 新建 ${creates} · 追加 ${appends}</strong>
+      <div role="status">${(b.bytes/1048576).toFixed(2)} MiB 已暂存 · 已登记 ${b.registered} · 可检索 ${b.counts.ready || 0}
         · 待复核 ${b.counts.awaiting_review || 0} · 失败 ${b.counts.failed || 0}</div>
       <div class="inline-actions">${select('state','按状态筛选',[['','全部状态'],...Object.entries(labels) as [string,string][]],filter,on('change',choose))}
-        <small>上次核对 ${when(b.checked)}</small>${button('刷新进度',refresh,'text-button')}</div>
+        <small>上次核对 ${when(b.checked)}</small>${button('刷新进度',refresh,'text-button')}
+        ${b.confirmed && b.status!=='cancelled' && b.status!=='paused' && pending.length>0 && button('暂停批次',()=>control('pause'),'text-button')}
+        ${b.status==='paused' && button('恢复批次',()=>control('resume'),'text-button')}
+        ${b.confirmed && b.status!=='cancelled' && pending.length>0 && button('取消批次',confirmCancel,'text-button')}
+        ${Boolean(b.counts.failed) && button('导出失败清单',exportFailures,'text-button')}</div>
       <div class="table-wrap"><table><thead><tr><th>行 / 文件</th><th>目标</th><th>状态</th><th>操作</th></tr></thead>
       <tbody>${items.slice(offset,offset+20).map(i => {
         const t=i.spec.target;
         const v=i.receipt;
-        return html`<tr><td>${i.row_key}<small>${i.spec.filename}</small></td>
-          <td>${t.create ? t.create.number+' · '+t.create.title : t.contract_id && t.expected_version_no != null ? '追加至 '+t.contract_id+'（最新 V'+t.expected_version_no+'）' : '请核对目标'}</td>
+        return html`<tr><td>${i.row_key}<small>${i.spec.filename}</small>${i.spec.history && html`<small>${i.spec.history.group_key} · 第 ${i.spec.history.version_order} 版</small>`}</td>
+          <td>${t.create ? t.create.number+' · '+t.create.title : t.from_row ? '追加至 '+(v?.contract_id || t.from_row+' 所属档案') : t.contract_id && t.expected_version_no != null ? '追加至 '+t.contract_id+'（最新 V'+t.expected_version_no+'）' : '请核对目标'}</td>
           <td>${labels[i.state]}${i.upload_id && html`<small>传输 ${progressLabels[i.transfer]} · 登记 ${progressLabels[i.registration]} · 文档 ${progressLabels[i.document]}</small>`}
             ${v && html`<small>${v.reused && '复用 '}V${v.number}${v.current ? ' · 当前' : ''}</small>`}
             ${i.issue && html`<small>${issues[i.issue] || i.issue}</small>`}</td>
           <td>${v && button('档案',()=>openDetail(app,signal,v.contract_id,refresh),'text-button')}
             ${v && button(i.state==='awaiting_review'?'复核':'原件',()=>source(v),'text-button')}
-            ${['invalid_content','expired','task_failed'].includes(i.issue || '') && button('重试',()=>fix(i),'text-button')}
-            ${b.confirmed && pending.includes(i) && button('继续',()=>resume(b,[i]),'text-button')}</td></tr>`;
+            ${b.status==='active' && ['invalid_content','expired','task_failed'].includes(i.issue || '') && button('重试',()=>fix(i),'text-button')}
+            ${b.status==='active' && i.state!=='blocked' && b.confirmed && pending.includes(i) && button('继续',()=>resume(b,[i]),'text-button')}</td></tr>`;
       })}</tbody></table></div>
       ${pager('共 '+items.length+' 行',offset ? ()=>change(offset-20) : undefined,offset+20<items.length ? ()=>change(offset+20) : undefined)}
       </div><footer class="actions">${button('关闭',()=>modal.close())}
-      ${pending.length>0 && button((b.confirmed?'继续':'确认导入')+' '+pending.length+' 项',()=>resume(b,pending),'button primary')}</footer>`);
+      ${b.status==='active' && pending.some(i=>i.state!=='blocked') && button((b.confirmed?'继续':'确认导入')+' '+pending.length+' 项',()=>resume(b,pending),'button primary')}</footer>`);
     if (!busy && ['processing','receiving','submitting','unknown'].some(k => b.counts[k])) {
       timer = window.setTimeout(refresh,delay);
       delay = Math.min(15000,Math.ceil(delay*1.5));

@@ -154,13 +154,13 @@ func (r Repo) Reconcile(ctx context.Context, a *storage.Originals) (Inventory, e
 			d.Session = c.ID
 			d.Generation = c.Generation
 			d.Kind = "deferred_" + where
-			terminal := c.State == "rejected" || c.State == "expired" || c.State == "accepted"
+			terminal := c.State == "rejected" || c.State == "expired" || c.State == "accepted" || c.State == "cancelled"
 			if terminal && obj.Modified.Before(cutoff) && c.Changed.Before(cutoff) &&
 				(where == "local" || where == "formal" && obj.Version == c.Version) {
 				var safe bool
 				err := r.DB.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM public.contract_versions WHERE object_key=$1)
      AND NOT EXISTS(SELECT 1 FROM uploads.sessions WHERE candidate=$1 AND
-     (state NOT IN ('rejected','expired','accepted') OR state='accepted' AND formal_version IS NOT NULL))`, obj.Key).Scan(&safe)
+     (state NOT IN ('rejected','expired','accepted','cancelled') OR state='accepted' AND formal_version IS NOT NULL))`, obj.Key).Scan(&safe)
 				if err != nil {
 					return err
 				}

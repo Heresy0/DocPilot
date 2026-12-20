@@ -129,7 +129,7 @@ func (c *Client) Check(ctx context.Context, t Target) (Scope, int) {
 		return scope, code
 	}
 	scope.Limit = c.Limit
-	if t.Create == nil {
+	if t.Create == nil && t.FromRow == "" {
 		var exists bool
 		err := c.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public.contracts
  WHERE tenant_id=$1 AND knowledge_base_id=$2 AND id=$3)`, scope.Tenant, t.Library, t.Contract).Scan(&exists)

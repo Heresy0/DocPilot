@@ -3,13 +3,22 @@ import { chromium } from 'playwright-core';
 import { readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
-const root = 'http://127.0.0.1:29842';
+const root = 'http://127.0.0.1:30842';
 const file = new URL('../../backend/tests/fixtures/pdfs/structured_policy.pdf', import.meta.url);
 const {users} = JSON.parse(readFileSync(new URL('../../tmp/go-reg-lab/realm.json',import.meta.url)));
 const library = process.env.LAB_UPLOAD_LIBRARY_ID;
 if (library) assert.match(library, /^[a-f0-9-]{36}$/);
 const legacy = process.argv.includes('--legacy');
 const batch = process.argv.includes('--batch');
+const resume = process.argv.includes('--resume');
+const refresh = process.argv.includes('--refresh');
+const controls = process.argv.includes('--controls');
+assert.ok(!controls || (batch && !resume));
+assert.ok(!refresh || (resume && !batch && !legacy));
+const partCalls = [];
+let stopped, release;
+const onSecond = new Promise(resolve=>{stopped=resolve;});
+const waiting = new Promise(resolve=>{release=resolve;});
 const repair = process.argv.includes('--repair');
 const drop = process.argv.includes('--lost');
 assert.ok(!legacy || !(batch || repair || drop));
@@ -43,7 +52,7 @@ try {
   let submits = 0;
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (![root,'http://127.0.0.1:29843'].includes(url.origin)) return route.abort();
+    if (![root,'http://127.0.0.1:30843'].includes(url.origin)) return route.abort();
     if (url.origin===root && url.pathname.startsWith('/api/')) {
       // The sandbox's Java and WSL clocks can drift by several seconds.
       // Delay the first API requests after login. Keep both verifiers strict.
@@ -55,6 +64,15 @@ try {
     if (route.request().method() === 'POST') {
       if (url.pathname === '/api/uploads') reservations++;
       if (url.pathname.endsWith('/versions')) legacyUploads++;
+    }
+    if ((resume || controls) && route.request().method()==='PUT' && url.pathname.includes('/parts/')) {
+      const n=Number(url.pathname.split('/').pop());
+      partCalls.push(n);
+      if (n===2 && partCalls.length===2) {
+        stopped();
+        await waiting;
+        return route.abort('aborted').catch(()=>{});
+      }
     }
     if (url.pathname.endsWith('/submit')) {
       submits++;
@@ -83,9 +101,16 @@ try {
     const csv = 'row_key,mode,filename,number,title,kind,contract_id,expected_version_no,party_a,party_b,amount,currency,signed_on,expires_on\n' +
       'R1,create,browser.pdf,'+number+',浏览器批量,service,,,,,,,,';
     await page.locator('dialog [name=manifest]').setInputFiles({name:'sample.csv', mimeType:'text/csv',buffer:Buffer.from(csv)});
-    await page.locator('dialog [name=originals]').setInputFiles({name:'browser.pdf',mimeType:'application/pdf',buffer:readFileSync(file)});
+    await page.locator('dialog [name=originals]').setInputFiles({name:'browser.pdf',mimeType:'application/pdf',buffer:controls ? Buffer.concat([readFileSync(file),Buffer.alloc(5*1024*1024,32)]) : readFileSync(file)});
     await click('预检清单');
     await click('确认导入 1 项');
+    if (controls) {
+      await Promise.race([onSecond,page.waitForTimeout(25000).then(()=>{throw Error('missing batch part 2');})]);
+      await click('暂停批次');
+      release();
+      await click('恢复批次');
+      await click('继续 1 项');
+    }
     await page.getByText(/已登记 1 · 可检索 1/).waitFor({timeout:30000});
     await page.getByText(/传输 已暂存 · 登记 已受理 · 文档 可检索/).waitFor();
     await click('关闭');
@@ -114,6 +139,7 @@ try {
     await page.getByRole('button',{name:/已确认/}).first().click();
     await page.getByText('V2 · 当前',{exact:true}).waitFor();
     assert.equal(submits,2);
+    if (controls) assert.deepEqual(partCalls,[1,2,2]);
     if (drop) assert.equal(lost,true);
     console.log('Browser batch ready, append target, history and version checked');
     if (repair) {
@@ -132,6 +158,13 @@ try {
       await click('确认导入 1 项');
       await page.getByText('传输 失败 · 登记 待提交 · 文档 未开始').waitFor();
       await page.getByText('文件内容不符，请选择同名修正件').waitFor();
+      const downloaded=page.waitForEvent('download');
+      await click('导出失败清单');
+      const download=await downloaded;
+      const report=readFileSync(await download.path(),'utf8').trim().split(/\r?\n/);
+      assert.equal(report.length,2);
+      assert.equal(report[0],'row_key,filename,code,action');
+      assert.ok(report[1].startsWith('R3,repair.pdf,invalid_content,'));
       await click('重试');
       await page.locator('dialog [name=file]').setInputFiles({
         name:'repair.pdf', mimeType:'application/pdf', buffer:readFileSync(file),
@@ -148,7 +181,8 @@ try {
   } else {
     await click('新建合同');
     await selectLibrary('library_id');
-    await page.locator('dialog [name=number]').fill('UI-' + Date.now());
+    const uiNumber='UI-' + Date.now();
+    await page.locator('dialog [name=number]').fill(uiNumber);
     await page.locator('dialog [name=title]').fill('浏览器合成档案');
     await click('创建并继续');
     if (!legacy) {
@@ -158,10 +192,41 @@ try {
       assert.equal(submits,0);
       assert.equal(reservations,0);
     }
-    await page.locator('dialog [name=file]').setInputFiles({name:'test.pdf', mimeType:'application/pdf',buffer:readFileSync(file)});
+    const body=readFileSync(file);
+    const selected={name:'test.pdf', mimeType:'application/pdf',buffer:resume ? Buffer.concat([body,Buffer.alloc(5*1024*1024,32)]) : body};
+    await page.locator('dialog [name=file]').setInputFiles(selected);
+    if (resume) {
+      await click('上传并处理');
+      await Promise.race([onSecond,page.waitForTimeout(25000).then(()=>{throw Error('missing part 2');})]);
+      await click('暂停上传');
+      release();
+      await page.getByText(/已暂停。请点击/).waitFor();
+      if (refresh) {
+        loginDelay=undefined;
+        await page.reload();
+        await click('企业账号登录');
+        await click('合同档案');
+        await page.getByRole('searchbox',{name:'合同编号'}).fill(uiNumber);
+        const found=page.waitForResponse(r=>r.url().includes(uiNumber));
+        await click('查询编号');
+        assert.equal((await found).status(),200);
+        await click('打开浏览器合成档案');
+      } else {
+        await click('取消');
+      }
+      await click('上传版本');
+      const wrong=Buffer.from(selected.buffer);
+      wrong[wrong.length-1]=99;
+      await page.locator('dialog [name=file]').setInputFiles({...selected,buffer:wrong});
+      await click('核对上次上传');
+      await page.getByText(/原件内容与上次选择不符/).waitFor();
+      assert.deepEqual(partCalls,[1,2]);
+      assert.equal(await page.locator('.upload-progress').innerText(),'');
+      await page.locator('dialog [name=file]').setInputFiles(selected);
+    }
     const response=drop ? undefined : page.waitForResponse(r => r.request().method()==='POST' &&
         r.url().endsWith(legacy ? '/versions':'/submit'));
-    await click('上传并处理');
+    await click(resume ? '核对上次上传' : '上传并处理');
     if (response) assert.equal((await response).status(),202);
     else {
       await page.getByText(/待核对，可重新打开/).waitFor();
@@ -179,6 +244,7 @@ try {
     await page.getByRole('dialog',{name:'上传版本'}).waitFor({state:'hidden'});
     assert.equal(await page.evaluate(() => Object.keys(sessionStorage)
       .filter(key=>key.startsWith('docpilot-upload-')).length),0);
+    if (resume) assert.deepEqual(partCalls,[1,2,2]);
     console.log('Browser upload accepted');
   }
   assert.deepEqual(errors, []);
@@ -188,7 +254,7 @@ try {
   assert.equal(legacyUploads,legacy ? 1 : 0);
   const dest = 'browser-'+Date.now()+'.json';
   writeFileSync(new URL('../../tmp/go-reg-lab/'+dest,import.meta.url),
-    JSON.stringify({library,legacy,batch,repair,lost,reservations,submits,legacyUploads,statuses,errors}),
+    JSON.stringify({library,legacy,batch,resume,refresh,controls,partCalls,repair,lost,reservations,submits,legacyUploads,statuses,errors}),
     {flag:'wx'});
   console.log(dest);
 } finally { await browser.close(); }

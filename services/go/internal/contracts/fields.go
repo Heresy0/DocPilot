@@ -18,6 +18,8 @@ type NewContract struct {
 }
 
 type Target struct {
+	// Only the server's CSV mapper can derive a target from a previous receipt.
+	FromRow  string             `json:"from_row,omitempty"`
 	Create   *NewContract       `json:"create,omitempty"`
 	Library  string             `json:"library_id"`
 	Contract string             `json:"contract_id,omitempty"`
@@ -63,7 +65,7 @@ func (t *Target) Normalize() bool {
 	if c := t.Create; c != nil {
 		c.Number = strings.TrimSpace(c.Number)
 		c.Title = strings.TrimSpace(c.Title)
-		if t.Contract != "" || t.Expected != nil || !label(c.Number, 100) || !label(c.Title, 200) {
+		if t.FromRow != "" || t.Contract != "" || t.Expected != nil || !label(c.Number, 100) || !label(c.Title, 200) {
 			return false
 		}
 		switch c.Kind {
@@ -71,7 +73,13 @@ func (t *Target) Normalize() bool {
 		default:
 			return false
 		}
-	} else if !canonicalID(t.Contract) || t.Expected == nil || *t.Expected < 0 || *t.Expected > 2147483647 {
+	} else if t.Expected == nil || *t.Expected < 0 || *t.Expected > 2147483647 {
+		return false
+	} else if t.FromRow != "" {
+		if t.Contract != "" || *t.Expected == 0 || len(t.FromRow) > 64 {
+			return false
+		}
+	} else if !canonicalID(t.Contract) {
 		return false
 	}
 	fields := t.Fields

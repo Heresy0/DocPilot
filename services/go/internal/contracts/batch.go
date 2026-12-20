@@ -100,6 +100,9 @@ func (c *Client) preflight(ctx context.Context, s Scope, library string, targets
 		}
 		t := targets[i]
 		switch {
+		case t.FromRow != "":
+			// A new contract ID does not exist until the group's first registration.
+			continue
 		case t.Create != nil:
 			if latest != nil {
 				issues[i] = "number_conflict"

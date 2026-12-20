@@ -12,6 +12,7 @@ import (
 // Submission contains only normalized, server-verified data. Tenant and actor
 // come from the locked upload, with ACLs rechecked on the same transaction.
 type Submission struct {
+	History                          bool
 	Owner                            Scope
 	Target                           Target
 	Filename, Format, SHA, ObjectKey string
@@ -104,6 +105,9 @@ func CanReuse(ctx context.Context, q queryer, in Submission) (bool, error) {
 		return false, ErrConflict
 	}
 	r, err := prior(ctx, q, in)
+	if r != nil && in.History {
+		return false, ErrConflict
+	}
 	return r != nil, err
 }
 
@@ -115,6 +119,9 @@ func audit(ctx context.Context, tx pgx.Tx, s Scope, id string, version *string, 
 
 func lockContract(ctx context.Context, tx pgx.Tx, in Submission) (string, int, error) {
 	s, t := in.Owner, in.Target
+	if t.FromRow != "" {
+		return "", 0, ErrConflict
+	}
 	if c := t.Create; c != nil {
 		id := uuid.NewString()
 		_, err := tx.Exec(ctx, `INSERT INTO public.contracts(id,tenant_id,knowledge_base_id,number,title,kind,
@@ -148,6 +155,9 @@ func Register(ctx context.Context, tx pgx.Tx, in Submission) (*Receipt, error) {
 		return nil, err
 	}
 	if old, err := prior(ctx, tx, in); old != nil || err != nil {
+		if old != nil && in.History {
+			return nil, ErrConflict
+		}
 		return old, err
 	}
 	if in.ObjectKey == "" {

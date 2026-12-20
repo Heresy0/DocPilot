@@ -35,6 +35,7 @@ type Overview struct {
 	Digest    string    `json:"digest"`
 	Created   time.Time `json:"created"`
 	Confirmed bool      `json:"confirmed"`
+	Status    string    `json:"status"`
 }
 
 type Batch struct {
@@ -64,6 +65,10 @@ func (a *API) Routes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/imports", a.list)
 	m.HandleFunc("GET /api/imports/{batch}", a.view)
 	m.HandleFunc("GET /api/imports/{batch}/items", a.view)
+	m.HandleFunc("GET /api/imports/{batch}/failures.csv", a.failures)
+	for _, action := range []string{"pause", "resume", "cancel"} {
+		m.HandleFunc("POST /api/imports/{batch}/"+action, a.write(a.control(action)))
+	}
 	m.HandleFunc("POST /api/imports/{batch}/confirm", a.write(a.confirm))
 	m.HandleFunc("POST /api/imports/{batch}/items/{item}/retry", a.write(a.retry))
 }
@@ -86,7 +91,13 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		if !items[i].Spec.Target.Normalize() && items[i].Issue == "" {
 			items[i].Issue = "invalid_fields"
 		}
-		q.Targets = append(q.Targets, items[i].Spec.Target)
+		t := items[i].Spec.Target
+		// Only the first expected number of a series exists at preflight.
+		if h := items[i].Spec.History; h != nil && h.Order > 1 && t.Contract != "" && t.Expected != nil {
+			base := *t.Expected - h.Order + 1
+			t.Expected = &base
+		}
+		q.Targets = append(q.Targets, t)
 	}
 	scope, code := a.Auth.Query(ctx, q)
 	if code != 0 {
@@ -126,12 +137,22 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 	} else {
 		var required int64
 		rows := make([][]any, len(items))
-		for i, it := range items {
+		badGroups := map[string]bool{}
+		for i := range items {
+			it := &items[i]
 			if it.Issue == "" {
 				it.Issue = scope.Errors[i]
 			}
 			if it.Spec.Size > scope.Limit {
 				it.Issue = "too_large"
+			}
+			if it.Issue != "" && it.Spec.History != nil {
+				badGroups[it.Spec.History.Group] = true
+			}
+		}
+		for i, it := range items {
+			if h := it.Spec.History; h != nil && badGroups[h.Group] && it.Issue == "" {
+				it.Issue = "invalid_group"
 			}
 			if it.Issue == "" {
 				required += it.Spec.Size
@@ -168,7 +189,7 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 		platform.Fail(w, 422)
 		return
 	}
-	rows, err := a.Repo.DB.Query(ctx, `SELECT id::text,library::text,digest,created,confirmed IS NOT NULL FROM uploads.batches
+	rows, err := a.Repo.DB.Query(ctx, `SELECT id::text,library::text,digest,created,confirmed IS NOT NULL,status FROM uploads.batches
  WHERE tenant=$1 AND actor=$2 AND library::text=ANY($3) ORDER BY created DESC,id LIMIT 20 OFFSET $4`, scope.Tenant, scope.Actor, scope.Libraries, start)
 	if err != nil {
 		platform.Fail(w, 503)
@@ -178,7 +199,7 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 	batches := []Overview{}
 	for rows.Next() {
 		var b Overview
-		if rows.Scan(&b.ID, &b.Library, &b.Digest, &b.Created, &b.Confirmed) != nil {
+		if rows.Scan(&b.ID, &b.Library, &b.Digest, &b.Created, &b.Confirmed, &b.Status) != nil {
 			platform.Fail(w, 503)
 			return
 		}
@@ -199,15 +220,15 @@ func (a *API) load(r *http.Request) (Batch, contracts.Scope, int) {
 	if uuid.Validate(id) != nil {
 		return b, empty, 404
 	}
-	err := a.Repo.DB.QueryRow(ctx, `SELECT id::text,library::text,tenant::text,actor::text,digest,created,confirmed IS NOT NULL
- FROM uploads.batches WHERE id=$1`, id).Scan(&b.ID, &b.Library, &b.tenant, &b.actor, &b.Digest, &b.Created, &b.Confirmed)
+	err := a.Repo.DB.QueryRow(ctx, `SELECT id::text,library::text,tenant::text,actor::text,digest,created,confirmed IS NOT NULL,status
+ FROM uploads.batches WHERE id=$1`, id).Scan(&b.ID, &b.Library, &b.tenant, &b.actor, &b.Digest, &b.Created, &b.Confirmed, &b.Status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return b, empty, 404
 	}
 	if err != nil {
 		return b, empty, 503
 	}
-	rows, err := a.Repo.DB.Query(ctx, `SELECT i.row_key,i.spec,i.issue,i.revision,coalesce(i.session_id::text,''),CASE WHEN s.expires<=now() AND s.state IN ('waiting','staged') THEN 'expired' ELSE coalesce(s.state,'waiting') END,coalesce(s.failure,0),coalesce(s.state='rejected' AND s.version_id IS NULL,false)
+	rows, err := a.Repo.DB.Query(ctx, `SELECT i.row_key,i.spec,i.issue,i.revision,coalesce(i.session_id::text,''),CASE WHEN s.expires<=now() AND s.state IN ('waiting','staged','parts','merging') THEN 'expired' ELSE coalesce(s.state,'waiting') END,coalesce(s.failure,0),coalesce(s.state='rejected' AND s.version_id IS NULL,false)
  FROM uploads.items i LEFT JOIN uploads.sessions s ON s.id=i.session_id AND s.actor=$2 AND s.tenant=$3
  WHERE i.batch=$1 ORDER BY i.ordinal`, id, b.actor, b.tenant)
 	if err != nil {
@@ -253,6 +274,7 @@ func (b *Batch) summarize(st contracts.Status) {
 	b.Total = len(b.Items)
 	b.Counts = map[string]int{}
 	b.Checked = time.Now().UTC()
+	prior := map[string]*Item{}
 	for i := range b.Items {
 		it := &b.Items[i]
 		it.Receipt = st.Receipts[it.ID]
@@ -276,6 +298,13 @@ func (b *Batch) summarize(st contracts.Status) {
 				it.Issue = "task_failed"
 			}
 		}
+		if h := it.Spec.History; h != nil && h.Order > 1 && it.Receipt == nil && it.Issue == "" && it.State != "cancelled" && b.Confirmed {
+			p := prior[h.Previous]
+			if p == nil || p.State != "ready" || p.Receipt == nil || !p.Receipt.Current || p.Receipt.Reused || it.Spec.Target.Expected == nil || p.Receipt.Number != *it.Spec.Target.Expected {
+				it.State = "blocked"
+			}
+		}
+		prior[it.Key] = it
 		b.Counts[it.State]++
 	}
 }

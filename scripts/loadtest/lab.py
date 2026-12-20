@@ -11,13 +11,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / "deploy/compose"
 LAB = ROOT / "tmp/go-reg-lab"
-PROJECT = "dp-reg-9ad212b"
-KC = "http://127.0.0.1:29843"
-WEB = "http://127.0.0.1:29842"
+PROJECT = "dp-resume-f6b8572"
+KC = "http://127.0.0.1:30843"
+WEB = "http://127.0.0.1:30842"
 
 
 def initialize():
     LAB.mkdir(parents=True, exist_ok=False)
+    (LAB / "bin").mkdir()
     realm = json.loads(
         (ROOT / "deploy/keycloak/contracts-realm.json").read_text("utf8")
     )
@@ -61,8 +62,8 @@ def initialize():
         "DATABASE_URL": f"postgresql+psycopg://contracts:{pg}@postgres/contracts",
         "RABBITMQ_PASSWORD": mq,
         "AMQP_URL": f"amqp://contracts:{mq}@rabbitmq/contracts",
-        "PORT": 29842,
-        "KEYCLOAK_PORT": 29843,
+        "PORT": 30842,
+        "KEYCLOAK_PORT": 30843,
         "KEYCLOAK_PUBLIC_ORIGIN": KC,
         "BROWSER_ORIGIN": WEB,
         "KEYCLOAK_ADMIN_PASSWORD": secrets.token_hex(20),

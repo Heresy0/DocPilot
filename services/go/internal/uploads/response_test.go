@@ -22,7 +22,7 @@ func TestLostHTTPResponse(t *testing.T) {
 	if uuid.Validate(id) != nil {
 		t.Fatal("invalid session")
 	}
-	local := "http://127.0.0.1:29842/api/uploads/" + id
+	local := "http://127.0.0.1:30842/api/uploads/" + id
 	c := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	fetch := func(method string) (Session, error) {
 		target := local

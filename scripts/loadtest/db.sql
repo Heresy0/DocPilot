@@ -24,6 +24,7 @@ SET LOCAL ROLE upload_migrator;
 \i /migrations/003.sql
 \i /migrations/004.sql
 \i /migrations/005.sql
+\i /migrations/006.sql
 RESET ROLE;
 REVOKE CREATE ON DATABASE contracts FROM upload_migrator;
 \i /roles.sql

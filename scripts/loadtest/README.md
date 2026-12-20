@@ -1,10 +1,10 @@
 # 上传隔离验收
 
-在本工作树根目录运行。所有命令仅适用于本机合成数据。参考[服务与切换说明](../../services/go/README.md)、[接口](../../api-contracts/uploads.md)和[已测结果](../../docs/architecture/go-upload-results.md)。不要用仓库根目录的默认 Compose 或正式服务验证。
+在本工作树根目录运行。所有命令仅适用于本机合成数据。参考[服务与切换说明](../../services/go/README.md)、[接口](../../api-contracts/uploads.md)、[前三阶段基线](../../docs/architecture/go-upload-results.md)和[第四阶段结果](../../docs/architecture/go-resumable-results.md)。不要用仓库根目录的默认 Compose 或正式服务验证。
 
 ## 环境边界
 
-[lab.py](lab.py) 固定使用本机 Docker Desktop 的 desktop-linux 上下文、项目 `dp-reg-9ad212b`、工作树的 `tmp/go-reg-lab/lab.env`、显式的四个 Compose 文件和 local-oidc、local-redis、hybrid-fixture 三个 profile。上传覆盖文件是 [compose.upload-lab.yaml](../../deploy/compose/compose.upload-lab.yaml)。只有前端和 Keycloak 映射到回环端口 29842、29843。Go、Python、数据库、合同 MinIO、RabbitMQ、Redis、Milvus、etcd、向量存储 MinIO 和模型替身位于内部网络。原有文档 Worker 在隔离环境套用 [profile_documents.py](profile_documents.py) 记录向量调用与 Milvus 的耗时、调用数、字节数，不产生新的服务。
+[lab.py](lab.py) 固定使用本机 Docker Desktop 的 desktop-linux 上下文、项目 `dp-resume-f6b8572`、工作树的 `tmp/go-reg-lab/lab.env`、显式的四个 Compose 文件和 local-oidc、local-redis、hybrid-fixture 三个 profile。上传覆盖文件是 [compose.upload-lab.yaml](../../deploy/compose/compose.upload-lab.yaml)。只有前端和 Keycloak 映射到回环端口 30842、30843。Go、Python、数据库、合同 MinIO、RabbitMQ、Redis、Milvus、etcd、向量存储 MinIO 和模型替身位于内部网络。原有文档 Worker 在隔离环境套用 [profile_documents.py](profile_documents.py) 记录向量调用与 Milvus 的耗时、调用数、字节数，不产生新的服务。
 
 - 先确认独立项目名、卷、网络与端口没有被别的工作树占用。脚本会启停这个项目的单个服务，注入数据库触发器、修改合成账号权限和生成损坏测试对象。不得指向共享数据库、真实身份或已有业务卷。请串行执行各组。
 - 本机使用 Go 1.26 及以上、Node 24、Python 3.12、Chrome 和 Docker Desktop。Python 环境需安装 backend/requirements/dev.txt 以及 requests、python-docx 等合成数据依赖。Docker 需预有 [lab.py](lab.py) 中标识的本地 API 测试镜像或在新实验中换成兼容的本地镜像，并预备各中间件镜像。前端按仓库锁文件安装。示例命令为 PowerShell，使用已激活的 Python 虚拟环境。
@@ -13,7 +13,7 @@
 
 ## 在保留现场的实验中复测
 
-先用 `lab.py ps` 与 [environment.py](environment.py) 核对服务、映射、数据库、镜像和网络，确认合成账号及原件卷归属。以下示例要求现有上传容器已在 1 路上传、1 路登记、完整回读的配置下运行，合同写入模式为 go。与实际配置不符时停止，不替换容器。不要执行后文首次初始化、重建、故障清理或应用清理的命令。
+先用 `lab.py ps` 与 [environment.py](environment.py) 核对服务、映射、数据库、镜像和网络，确认合成账号及原件卷归属。下列两条 1/1 历史对照示例要求现有上传容器已在 1 路上传、1 路登记、完整回读的配置下运行。第四阶段新项目默认 2/1，按下文专节执行。合同写入模式为 go。与实际配置不符时停止，不替换容器。不要执行后文首次初始化、重建、故障清理或应用清理的命令。
 
 ```powershell
 python scripts/loadtest/lab.py ps
@@ -55,7 +55,8 @@ go test ./internal/uploads -run '^$' -bench BenchmarkReceive -benchtime=4x -benc
 go test -c -o ../../tmp/go-reg-lab/upload-test.exe ./internal/uploads
 $env:GOOS='linux'
 $env:CGO_ENABLED='0'
-go build -o ../../tmp/go-reg-lab/upload ./cmd/api
+go build -o ../../tmp/go-reg-lab/bin/upload ./cmd/api
+Copy-Item ../../tmp/go-reg-lab/bin/upload ../../tmp/go-reg-lab/upload
 go test -c -o ../../tmp/go-reg-lab/core-test ./cmd/api
 go test -c -o ../../tmp/go-reg-lab/storage-test ./internal/storage
 Remove-Item Env:GOOS,Env:CGO_ENABLED
@@ -77,7 +78,7 @@ python scripts/loadtest/environment.py
 
 [环境核对脚本](environment.py)只在服务就绪后执行。它仅读取实验项目的服务标识、镜像、CPU 和内存上限、网络、卷名、映射端口、数据库版本和构建摘要，禁止将未经筛选的 Docker 详情写入报告。
 
-首次启动需等待 PostgreSQL、Keycloak、对象存储、向量库和 API 就绪。bucket-init 完成后退出。若已有实验只启动上表中的服务，保留现有模式并查询状态。只重载 Go 用 `python scripts/loadtest/lab.py up -d --no-deps --no-build --force-recreate uploads`。不要只 restart 旧绑定文件。
+首次启动需等待 PostgreSQL、Keycloak、对象存储、向量库和 API 就绪。bucket-init 完成后退出。若已有实验只启动上表中的服务，保留现有模式并查询状态。若只重载 Go，先排空写入并用 `lab.py stop uploads`，构建二进制并同步以上两份副本，再 `lab.py start uploads`。API 挂载 bin 目录，工具挂载 upload 文件。不得覆盖运行中的文件。
 
 ## 验收顺序
 
@@ -156,6 +157,37 @@ python scripts/loadtest/report.py --rows $sample
 ```
 
 浏览器显式限制为实验的两个回环地址。新旧端点演练通过 `--legacy` 选择旧流程。对照使用同一文件字节和顺序，逐组新建独立库并预置 37 版。混跑另设一库，直接复用同一件已就绪原件，不污染批量的数据库增量。日常负载每 5 秒发起列表、搜索、比较及单份上传各一次，每种接口各 20 个观测，包含两轮预热之外的固定测量周期。预热另计。逐次记录请求耗时、状态和实际等待。与浏览器一致，仅文件传输和登记遇到明确 429 时按原操作等待 2 秒、4 秒，各最多再试两次。其他请求的 429 直接计入失败，超时单列。按需重新运行以上对照命令，保留每次独立目录。限速仅调整压测客户端，不改变服务配置或用户数据。report.py 只读，按最近秩法给出百分位。有效吞吐从本轮首次请求开始到最后一项返回计，重试耗时算在原请求内。phases 分解按原操作、阶段和尝试次序归组，attempt_seconds 包括所有尝试，success_seconds 只统计最终成功操作并含等待。批次登记的 5 项 422 作为预期输入拒绝单列，不能算作系统故障。旧记录缺少尝试计时时不补造明细。保持容器时，内存峰值、网络和磁盘计数可能跨多轮累积。
+
+## 第四阶段
+
+仅在独立项目运行。确保写入模式 go，保留 Python Relay 和文档 Worker。先核实公开配置、原生分片行为，再串行执行网络中断、存储与进程故障、权限、历史迁移、百份回归及浏览器。parts_recovery 会在新会话合并时强制中止本项目上传进程并重新启动。permissions 会临时改变本实验用户的权限。历史脚本各建一库，互不覆盖。
+
+```powershell
+python scripts/loadtest/gateway.py
+$binary=(Resolve-Path 'tmp/go-reg-lab/storage-test').Path.Replace('\','/')
+python scripts/loadtest/lab.py run --no-deps -T -v "${binary}:/storage-test:ro" -e DOC_PILOT_MINIO_LAB=1 --entrypoint /storage-test storage-probe '-test.run' '^TestNativePartsLab$' '-test.v'
+python scripts/loadtest/resumable.py
+python scripts/loadtest/parts_recovery.py
+python scripts/loadtest/history.py
+python scripts/loadtest/history_retry.py
+python scripts/loadtest/permissions.py
+python scripts/loadtest/broker_test.py
+# 用上文第三阶段 prepare、send、check、events、fix 和 report --rows 生成独立样本
+$env:CHROME_BIN='C:/Program Files/Google/Chrome/Application/chrome.exe'
+$env:LAB_UPLOAD_LIBRARY_ID=python -c 'import sys;sys.path.insert(0,"scripts/loadtest");from lab import fresh_library; print(fresh_library())'
+node frontend/tests/upload-lab.mjs --resume --refresh --lost
+node frontend/tests/upload-lab.mjs --lost
+node frontend/tests/upload-lab.mjs --batch --controls --lost --repair
+python scripts/loadtest/contrast.py $sample 2/1 --mixed --keep-service
+python scripts/loadtest/report.py 'mixed-2-1-<本轮时间戳>'
+# 以下为独立实验限定的清理应用。先确认预览和该轮两个样本的文件名
+python scripts/loadtest/parts_cleanup.py 'resume-expired-<时间戳>.json' 'resume-large-<时间戳>.json'
+python scripts/loadtest/parts_cleanup.py 'resume-expired-<时间戳>.json' 'resume-large-<时间戳>.json' --apply
+python scripts/loadtest/lab.py run --no-deps -T reconcile
+python scripts/loadtest/lab.py exec -T api python -m backend.app.contracts originals --mode check
+```
+
+parts_cleanup 先确认失效样本的分片仍在，应用时会处理本实验满足条件的会话（最多 500 个），再重放另一条成功操作，不修改正式原件。清理器与故障脚本不可在已保留的往轮数据上运行。只读盘点放到最后。
 
 ## 既有离线题集
 

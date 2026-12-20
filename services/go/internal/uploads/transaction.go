@@ -40,7 +40,7 @@ func (s Session) bound() bool {
 	if s.batchRevision > 0 {
 		return s.requestKey == "batch:"+s.ID
 	}
-	return s.Spec.Target.Create == nil && RequestKey.MatchString(s.requestKey)
+	return s.Spec.History == nil && s.Spec.Target.FromRow == "" && s.Spec.Target.Create == nil && RequestKey.MatchString(s.requestKey)
 }
 
 // Both the short claim and the business transaction use this lock order.
@@ -58,18 +58,8 @@ func locked(ctx context.Context, tx pgx.Tx, expected Session) (Session, int) {
 	if !s.bound() || s.binding() != expected.binding() || s.fingerprint != "" && s.fingerprint != s.binding() {
 		return Session{}, 409
 	}
-	if s.batchRevision > 0 {
-		var ok bool
-		err := tx.QueryRow(ctx, `SELECT true FROM uploads.items i JOIN uploads.batches b ON b.id=i.batch
-   WHERE i.session_id=$1 AND i.revision=$2 AND i.spec=$3::jsonb AND i.issue=''
-   AND b.actor=$4 AND b.tenant=$5 AND b.library=$6 AND b.confirmed IS NOT NULL FOR SHARE OF i,b`,
-			s.ID, s.batchRevision, s.Spec, s.actor, s.tenant, s.Spec.Target.Library).Scan(&ok)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return Session{}, 409
-		}
-		if err != nil {
-			return Session{}, 503
-		}
+	if code = checkItem(ctx, tx, &s, true); code != 0 {
+		return Session{}, code
 	}
 	return s, 0
 }
@@ -185,6 +175,9 @@ func (r Repo) register(ctx context.Context, expected Session, in contracts.Submi
 		return 409, false
 	}
 	var version *string
+	if s.resolved != expected.resolved || in.Target.Contract != s.effectiveTarget().Contract || in.Target.FromRow != "" || in.History != (s.Spec.History != nil) {
+		return 409, false
+	}
 	if in.ObjectKey != "" {
 		if in.ObjectKey != s.candidate || expected.formal == "" {
 			return 409, false

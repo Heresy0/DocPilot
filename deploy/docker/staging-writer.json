@@ -4,7 +4,10 @@
     {
       "Effect": "Allow",
       "Action": [
-        "s3:PutObject"
+        "s3:PutObject",
+        "s3:ListMultipartUploadParts",
+        "s3:GetObject",
+        "s3:GetObjectVersion"
       ],
       "Resource": [
         "arn:aws:s3:::contract-staging/uploads/v1/*"

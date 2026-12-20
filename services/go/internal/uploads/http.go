@@ -30,11 +30,16 @@ type API struct {
 	SingleEnabled, BatchEnabled bool
 	Commits                     chan struct{}
 	Store                       Store
+	PartsStore                  MultipartStore
 	Streams                     chan struct{}
 }
 
 func (a *API) Routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/uploads", a.create)
+	m.HandleFunc("GET /api/uploads/{id}/parts", a.parts)
+	m.HandleFunc("PUT /api/uploads/{id}/parts/{n}", a.putPart)
+	m.HandleFunc("POST /api/uploads/{id}/complete", a.complete)
+	m.HandleFunc("POST /api/uploads/{id}/cancel", a.cancel)
 	m.HandleFunc("POST /api/uploads/{id}/submit", a.submit)
 	m.HandleFunc("GET /api/uploads/{id}", a.get)
 	m.HandleFunc("PUT /api/uploads/{id}/content", a.put)
@@ -73,7 +78,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 	}
 	var spec Spec
 	key := r.Header.Get("Idempotency-Key")
-	if len(r.Header.Values("Idempotency-Key")) != 1 || !RequestKey.MatchString(key) || !platform.Read(w, r, &spec, 16384) || spec.Target.Create != nil || !spec.Target.Normalize() {
+	if len(r.Header.Values("Idempotency-Key")) != 1 || !RequestKey.MatchString(key) || !platform.Read(w, r, &spec, 16384) || spec.History != nil || spec.Target.FromRow != "" || spec.Target.Create != nil || !spec.Target.Normalize() {
 		platform.Fail(w, 422)
 		return
 	}

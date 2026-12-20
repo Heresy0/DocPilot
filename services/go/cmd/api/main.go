@@ -121,7 +121,7 @@ func main() {
 	auth := platform.NewAuthenticator(required("CONTRACT_OIDC_ISSUER"), required("CONTRACT_OIDC_AUDIENCE"), required("CONTRACT_OIDC_JWKS_URL"))
 	executor := uploads.Executor{Repo: repo, Originals: originals, Auth: client, Results: client}
 	batchEnabled := os.Getenv("UPLOAD_BATCH") == "1"
-	a := uploads.API{SingleEnabled: os.Getenv("UPLOAD_SINGLE") == "1", BatchEnabled: batchEnabled, Executor: executor, Commits: make(chan struct{}, number("UPLOAD_COMMITS", 1)), Store: b, Streams: make(chan struct{}, number("UPLOAD_STREAMS", 2))}
+	a := uploads.API{SingleEnabled: os.Getenv("UPLOAD_SINGLE") == "1", BatchEnabled: batchEnabled, Executor: executor, Commits: make(chan struct{}, number("UPLOAD_COMMITS", 1)), Store: b, PartsStore: b, Streams: make(chan struct{}, number("UPLOAD_STREAMS", 2))}
 	mux := http.NewServeMux()
 	a.Routes(mux)
 	(&imports.API{Repo: repo, Auth: client, Enabled: batchEnabled}).Routes(mux)

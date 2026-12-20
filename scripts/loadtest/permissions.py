@@ -146,10 +146,10 @@ def check():
         redact(other, path + "/submit", "POST")
     try:
         duplicate_subject(reader, uid, path, cid)
-        with socket.create_connection(("127.0.0.1", 29842), timeout=30) as sock:
+        with socket.create_connection(("127.0.0.1", 30842), timeout=30) as sock:
             sock.sendall(
                 (
-                    f"PUT /api/{path}/content HTTP/1.1\r\nHost: 127.0.0.1:29842\r\nAuthorization: "
+                    f"PUT /api/{path}/content HTTP/1.1\r\nHost: 127.0.0.1:30842\r\nAuthorization: "
                     + reader.headers["Authorization"]
                     + f"\r\nContent-Length: {len(data)}\r\n\r\n"
                 ).encode()

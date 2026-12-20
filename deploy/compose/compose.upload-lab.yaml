@@ -6,6 +6,11 @@ x-app: &app
   - ../../backend:/app/backend:ro
   - ../../scripts:/app/scripts:ro
 services:
+  contract-milvus:
+    cpus: 2
+    cpuset: "0-1"
+    mem_limit: 850m
+    memswap_limit: 930m
   keycloak:
     networks: [default, edge]
     environment:
@@ -45,7 +50,7 @@ services:
     networks: [default, edge]
     environment:
       UPLOAD_UPSTREAM: uploads:8080
-      OIDC_ORIGIN: http://127.0.0.1:29843
+      OIDC_ORIGIN: http://127.0.0.1:30843
     volumes:
       - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ../../frontend/dist:/srv:ro
@@ -64,8 +69,8 @@ services:
   uploads:
     image: caddy:2-alpine
     user: "999:999"
-    entrypoint: [/upload]
-    volumes: [../../tmp/go-reg-lab/upload:/upload:ro, originals:/app/data/contracts]
+    entrypoint: [/binlab/upload]
+    volumes: [../../tmp/go-reg-lab/bin:/binlab:ro, originals:/app/data/contracts]
     secrets: [writer, archive, pg]
     environment:
       UPLOAD_DSN: postgres://upload_app@postgres/contracts?sslmode=disable&pool_max_conns=8

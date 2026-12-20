@@ -54,7 +54,7 @@ def inspect():
             "networks": networks,
             "volumes": sorted(filter(None, mounts.split(","))),
         }
-    assert exposed == {"frontend": 29842, "keycloak": 29843}
+    assert exposed == {"frontend": 30842, "keycloak": 30843}
     for service in ("api", "document-worker", "uploads"):
         assert PROJECT + "_originals" in services[service]["volumes"]
     for service in ("postgres", "contract-originals", "contract-milvus", "rabbitmq"):

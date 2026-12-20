@@ -17,7 +17,7 @@ type Progress struct {
 func Status(state string, receipt *contracts.Receipt) Progress {
 	p := Progress{Transfer: "staged", Registration: "pending", Document: "none"}
 	switch state {
-	case "waiting", "receiving", "expired":
+	case "waiting", "receiving", "expired", "parts", "merging", "cancelled":
 		p.Transfer = state
 	case "submitting", "unknown", "quarantined", "rejected":
 		p.Registration = state
