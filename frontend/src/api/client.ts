@@ -2,6 +2,9 @@ import type { AuthSession, LoginConfig } from '../auth/session.ts';
 
 export interface Config extends LoginConfig {
   base_path: string;
+  upload_service?: boolean;
+  upload_paused?: boolean;
+  batch_import?: boolean;
   max_upload_bytes: number;
   analysis_provider: string | null;
 }
@@ -33,7 +36,7 @@ export function parseConfig(value: unknown): Config {
       typeof c.base_path !== 'string' || !/^(\/[\w-]+)*$/.test(c.base_path) ||
       !Number.isSafeInteger(c.max_upload_bytes) || c.max_upload_bytes <= 0 ||
       (c.analysis_provider != null && typeof c.analysis_provider !== 'string')) invalid(error);
-  return { issuer: c.issuer, client_id: c.client_id, base_path: c.base_path,
+  return { upload_paused:c.upload_paused === true, batch_import:c.batch_import === true, upload_service: c.upload_service === true, issuer: c.issuer, client_id: c.client_id, base_path: c.base_path,
     max_upload_bytes: c.max_upload_bytes, analysis_provider: c.analysis_provider ?? null };
 }
 
@@ -95,16 +98,55 @@ export class Client {
   }
   file(path: string, signal: AbortSignal) { return this.request<Blob>(path, signal, 'GET', undefined, true); }
 
-  private async request<T>(path: string, signal: AbortSignal, method: Method, data?: object, file = false): Promise<T> {
-    if (!/^\/api\/[a-zA-Z0-9/_-]+(?:\?[^#]*)?$/.test(path)) invalid('接口路径无效。');
-    const combined = AbortSignal.any([signal, this.session, AbortSignal.timeout(file || method === 'POST' ? 60000 : 20000)]);
-    combined.throwIfAborted();
-    const token = await this.auth.token().catch(() => {
+  create<T>(path: string, signal: AbortSignal, data: object, key: string) {
+    return this.request<T>(path, signal, 'POST', data, false, key);
+  }
+
+  private currentToken() {
+    return this.auth.token().catch(() => {
       if (!this.session.aborted) this.end();
       throw new RequestError(401, messages[401]);
     });
+  }
+
+  async upload<T>(path: string, signal: AbortSignal, file: File, progress: (percent: number) => void): Promise<T> {
+    if (!/^\/api\/uploads\/[a-f0-9-]{36}\/content$/.test(path)) invalid('上传地址无效。');
+    const combined = AbortSignal.any([signal, this.session, AbortSignal.timeout(240000)]);
+    combined.throwIfAborted();
+    const token = await this.currentToken();
+    combined.throwIfAborted();
+    return new Promise<T>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', (this.auth.config.base_path || '') + path);
+      xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+      xhr.responseType = 'json';
+      xhr.upload.onprogress = event => progress(Math.floor(event.loaded * 100 / file.size));
+      const abort = () => xhr.abort();
+      combined.addEventListener('abort', abort, { once:true });
+      xhr.onloadend = () => combined.removeEventListener('abort', abort);
+      xhr.onabort = () => reject(combined.reason);
+      xhr.onerror = () => reject(new RequestError(0, '传输中断，请按原操作核对。'));
+      xhr.onload = () => {
+        if (combined.aborted) return reject(combined.reason);
+        if (xhr.status === 200 && xhr.response) return resolve(xhr.response);
+        const error = new RequestError(xhr.status, messages[xhr.status] || '上传未完成，请核对状态。');
+        if (xhr.status === 401 && token === this.auth.accessToken) this.end();
+        if (xhr.status === 403 || xhr.status === 404) this.onDenied?.(error);
+        reject(error);
+      };
+      xhr.send(file);
+    });
+  }
+
+  private async request<T>(path: string, signal: AbortSignal, method: Method, data?: object, file = false, key?: string): Promise<T> {
+    if (!/^\/api\/[a-zA-Z0-9/_-]+(?:\?[^#]*)?$/.test(path)) invalid('接口路径无效。');
+    const timeout = path.endsWith('/submit') ? 100000 : file || method === 'POST' ? 60000 : 20000;
+    const combined = AbortSignal.any([signal, this.session, AbortSignal.timeout(timeout)]);
+    combined.throwIfAborted();
+    const token = await this.currentToken();
     combined.throwIfAborted();
     const headers = new Headers({ Authorization: `Bearer ${token}` });
+    if (key) headers.set('Idempotency-Key', key);
     let body: BodyInit | undefined;
     if (data instanceof FormData) body = data;
     else if (data !== undefined) {

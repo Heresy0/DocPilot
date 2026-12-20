@@ -1,0 +1,252 @@
+package uploads
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"docpilot/upload/internal/contracts"
+	"docpilot/upload/internal/platform"
+)
+
+type Spec struct {
+	Target   contracts.Target `json:"target"`
+	Filename string           `json:"filename"`
+	Size     int64            `json:"size"`
+	Digest   string           `json:"sha256,omitempty"`
+}
+
+type Session struct {
+	MaxBytes                                   int64              `json:"max_upload_bytes,omitempty"`
+	Changed                                    time.Time          `json:"-"`
+	Receipt                                    *contracts.Receipt `json:"receipt,omitempty"`
+	Failure                                    int                `json:"failure,omitempty"`
+	ID                                         string             `json:"id"`
+	Spec                                       Spec               `json:"spec"`
+	State                                      string             `json:"state"`
+	Expires                                    time.Time          `json:"expires"`
+	SHA                                        string             `json:"sha256,omitempty"`
+	tenant, actor, key, version                string
+	revision                                   int64
+	transfers                                  int
+	requestKey, fingerprint, candidate, formal string
+	batchRevision                              int
+}
+
+func (s Session) prefix() string { return "uploads/v1/" + s.tenant + "/" + s.ID + "/" }
+
+type Repo struct {
+	DB     *pgxpool.Pool
+	Budget int64
+}
+
+const columns = "id::text,spec,CASE WHEN expires<=now() AND state IN ('waiting','staged') THEN 'expired' ELSE state END,expires,coalesce(sha,''),tenant::text,actor::text,coalesce(object_key,''),coalesce(version_id,''),revision,changed,receipt,failure,transfers,request_key,coalesce(fingerprint,''),coalesce(candidate,''),coalesce(formal_version,''),coalesce(batch_revision,0)"
+
+func read(row pgx.Row) (Session, int) {
+	var s Session
+	err := row.Scan(&s.ID, &s.Spec, &s.State, &s.Expires, &s.SHA, &s.tenant, &s.actor, &s.key, &s.version, &s.revision, &s.Changed, &s.Receipt, &s.Failure, &s.transfers, &s.requestKey, &s.fingerprint, &s.candidate, &s.formal, &s.batchRevision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, 404
+	}
+	if err != nil {
+		return s, 503
+	}
+	return s, 0
+}
+
+func (r Repo) Get(ctx context.Context, id string) (Session, int) {
+	return read(r.DB.QueryRow(ctx, "SELECT "+columns+" FROM uploads.sessions WHERE id=$1", id))
+}
+
+// Serialize reservation and idempotency decisions only. Do not hold the lock during I/O.
+func (r Repo) Reserve(ctx context.Context, scope contracts.Scope, key string, spec Spec) (Session, int) {
+	tx, err := r.DB.Begin(ctx)
+	if err != nil {
+		return Session{}, 503
+	}
+	defer tx.Rollback(ctx)
+	if code := contracts.Protect(ctx, tx, scope, spec.Target.Library); code != 0 {
+		return Session{}, code
+	}
+	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(428190)"); err != nil {
+		return Session{}, 503
+	}
+	s, code := read(tx.QueryRow(ctx, "SELECT "+columns+" FROM uploads.sessions WHERE tenant=$1 AND actor=$2 AND request_key=$3", scope.Tenant, scope.Actor, key))
+	if code == 0 {
+		if !equal(s.Spec, spec) {
+			return Session{}, 409
+		}
+		return s, 0
+	}
+	if code != 404 {
+		return s, code
+	}
+	if code = r.CheckBudget(ctx, tx, spec.Size); code != 0 {
+		return s, code
+	}
+	s, code = read(tx.QueryRow(ctx, "INSERT INTO uploads.sessions(id,tenant,actor,request_key,spec,bytes) VALUES($1,$2,$3,$4,$5,$6) RETURNING "+columns, uuid.New(), scope.Tenant, scope.Actor, key, spec, spec.Size))
+	if code != 0 || tx.Commit(ctx) != nil {
+		return Session{}, 503
+	}
+	return s, 0
+}
+
+// Reserve a full attempt before receiving any bytes. Even a lost response may
+// leave a complete prior version in the bucket. One session keeps one random
+// key so incomplete transfers can be enumerated by exact key on MinIO.
+const usageSQL = "SELECT coalesce(sum(bytes*greatest(transfers,1)),0) FROM uploads.sessions WHERE NOT cleaned"
+
+// CheckBudget is a point-in-time preflight check. Actual reservations always
+// repeat it under the transaction advisory lock, after idempotency checks.
+func (r Repo) CheckBudget(ctx context.Context, tx pgx.Tx, additional int64) int {
+	var used int64
+	if tx.QueryRow(ctx, usageSQL).Scan(&used) != nil {
+		return 503
+	}
+	if additional > r.Budget-used {
+		return 429
+	}
+	return 0
+}
+
+func (r Repo) claimTransfer(ctx context.Context, s *Session) int {
+	tx, err := r.DB.Begin(ctx)
+	if err != nil {
+		return 503
+	}
+	defer tx.Rollback(ctx)
+	if code := contracts.Protect(ctx, tx, s.owner(), s.Spec.Target.Library); code != 0 {
+		return code
+	}
+	if s.transfers > 0 {
+		if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(428190)"); err != nil {
+			return 503
+		}
+		if code := r.CheckBudget(ctx, tx, s.Spec.Size); code != 0 {
+			return code
+		}
+	}
+	if s.key == "" {
+		s.key = s.prefix() + uuid.NewString()
+	}
+	if !s.validKey() {
+		return 409
+	}
+	tag, err := tx.Exec(ctx, `UPDATE uploads.sessions SET object_key=$3,state='receiving',revision=revision+1,transfers=transfers+1,changed=now()
+ WHERE id=$1 AND revision=$2 AND state='waiting' AND expires>now() AND NOT cleaned`, s.ID, s.revision, s.key)
+	if err != nil {
+		return 503
+	}
+	if tag.RowsAffected() != 1 {
+		return 409
+	}
+	if tx.Commit(ctx) != nil {
+		return 503
+	}
+	s.State = "receiving"
+	s.revision++
+	return 0
+}
+
+func (s Session) validKey() bool {
+	name, ok := strings.CutPrefix(s.key, s.prefix())
+	id, err := uuid.Parse(name)
+	return ok && err == nil && id.String() == name
+}
+
+func (r Repo) finishTransfer(ctx context.Context, s *Session, next string) int {
+	if s.State != "receiving" || (next != "waiting" && next != "staged" && next != "rejected") {
+		return 409
+	}
+	// A short transaction only after all stream and object I/O has completed.
+	// Failure settlement is a CAS and must also work after a revocation.
+	exec := r.DB.Exec
+	var tx pgx.Tx
+	if next == "staged" {
+		var err error
+		tx, err = r.DB.Begin(ctx)
+		if err != nil {
+			return 503
+		}
+		defer tx.Rollback(ctx)
+		if code := contracts.Protect(ctx, tx, s.owner(), s.Spec.Target.Library); code != 0 {
+			return code
+		}
+		exec = tx.Exec
+	}
+	tag, err := exec(ctx, `UPDATE uploads.sessions SET state=$3, version_id=NULLIF($4,''),sha=NULLIF($5,''),
+ failure=$6,changed=now(),revision=revision+1
+ WHERE id=$1 AND revision=$2 AND state='receiving' AND object_key=$7 AND receipt IS NULL AND NOT cleaned`,
+		s.ID, s.revision, next, s.version, s.SHA, s.Failure, s.key)
+	if err != nil {
+		return 503
+	}
+	if tag.RowsAffected() != 1 {
+		return 409
+	}
+	if tx != nil {
+		if _, ok := platform.Subject(ctx); !ok {
+			return 401
+		}
+		if tx.Commit(ctx) != nil {
+			return 503
+		}
+	}
+	s.State = next
+	s.revision++
+	return 0
+}
+
+type Sweeper interface {
+	Sweep(context.Context, string, string, bool) (int, error)
+}
+
+func (r Repo) Clean(ctx context.Context, b Sweeper, apply bool) (int, int, error) {
+	rows, err := r.DB.Query(ctx, "SELECT id::text,tenant::text,state,revision,coalesce(object_key,'')"+` FROM uploads.sessions WHERE NOT cleaned AND
+ (state IN ('accepted','rejected','expired') OR (expires<=now() AND state IN ('waiting','staged'))
+ OR (state='receiving' AND changed<now()-interval '10 minutes')) ORDER BY expires LIMIT 500`)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	sessions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Session, error) {
+		var s Session
+		err := row.Scan(&s.ID, &s.tenant, &s.State, &s.revision, &s.key)
+		return s, err
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	count, objects := 0, 0
+	for _, s := range sessions {
+		if s.key != "" && !s.validKey() {
+			return count, objects, errors.New("untrusted session storage key")
+		}
+		if apply && (s.State == "waiting" || s.State == "staged" || s.State == "receiving") {
+			tag, err := r.DB.Exec(ctx, "UPDATE uploads.sessions SET state='expired',revision=revision+1 WHERE id=$1 AND revision=$2", s.ID, s.revision)
+			if err != nil {
+				return count, objects, err
+			}
+			if tag.RowsAffected() != 1 {
+				continue
+			}
+		}
+		n, err := b.Sweep(ctx, s.prefix(), s.key, apply)
+		if err != nil {
+			return count, objects, err
+		}
+		if apply {
+			if _, err = r.DB.Exec(ctx, "UPDATE uploads.sessions SET cleaned=true WHERE id=$1 AND state IN ('expired','accepted','rejected')", s.ID); err != nil {
+				return count, objects, err
+			}
+		}
+		count++
+		objects += n
+	}
+	return count, objects, nil
+}

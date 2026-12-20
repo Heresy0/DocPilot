@@ -1,0 +1,113 @@
+# Only for scripts/loadtest/lab.py
+networks:
+  default: {internal: true}
+  edge: {}
+x-app: &app
+  - ../../backend:/app/backend:ro
+  - ../../scripts:/app/scripts:ro
+services:
+  keycloak:
+    networks: [default, edge]
+    environment:
+      JAVA_OPTS_KC_HEAP: -Xms64m -Xmx320m
+    volumes:
+      - ../../tmp/go-reg-lab/realm.json:/opt/keycloak/data/import/contracts-realm.json:ro
+  postgres:
+    volumes:
+      - ../../services/go/migrations:/migrations:ro
+      - ../../services/go/roles.sql:/roles.sql:ro
+    secrets: [pg, pg_cleanup, pg_audit]
+  migrate:
+    volumes: *app
+  api:
+    command: [python, -m, uvicorn, backend.app.main:app, --host, 0.0.0.0, --port, '8000']
+    volumes: *app
+    environment:
+      UPLOAD_BATCH: ${LAB_BATCH:-1}
+      UPLOAD_SINGLE: ${LAB_SINGLE:-1}
+      CONTRACT_UPLOAD_MANAGED: "1"
+  document-worker:
+    command: [python, -m, scripts.loadtest.profile_documents, worker]
+    volumes: *app
+    environment:
+      CONTRACT_INDEX_QUEUE: ""
+      CONTRACT_OCR_ENABLED: "true"
+      OMP_THREAD_LIMIT: "1"
+  outbox-relay:
+    volumes: *app
+    environment:
+      CONTRACT_INDEX_QUEUE: ""
+  rabbitmq:
+    environment:
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+  frontend:
+    image: caddy:2-alpine
+    networks: [default, edge]
+    environment:
+      UPLOAD_UPSTREAM: uploads:8080
+      OIDC_ORIGIN: http://127.0.0.1:29843
+    volumes:
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../../frontend/dist:/srv:ro
+  storage-probe:
+    image: ${CONTRACT_IMAGE}
+    volumes: *app
+    secrets: [originals_admin, originals_password, writer, archive, cleaner, originals_access, originals_secret]
+    command: [python, scripts/loadtest/storage_probe.py]
+  bucket-init:
+    image: milvusdb/minio:RELEASE.2024-12-18T13-15-44Z
+    depends_on:
+      contract-originals-init: {condition: service_completed_successfully}
+    secrets: [originals_admin, originals_password, archive, writer, cleaner, auditor]
+    volumes: [../docker:/policies:ro]
+    entrypoint: [/bin/sh, /policies/staging.sh]
+  uploads:
+    image: caddy:2-alpine
+    user: "999:999"
+    entrypoint: [/upload]
+    volumes: [../../tmp/go-reg-lab/upload:/upload:ro, originals:/app/data/contracts]
+    secrets: [writer, archive, pg]
+    environment:
+      UPLOAD_DSN: postgres://upload_app@postgres/contracts?sslmode=disable&pool_max_conns=8
+      CONTRACT_OIDC_ISSUER: ${CONTRACT_OIDC_ISSUER:?}
+      CONTRACT_OIDC_AUDIENCE: contract-workspace
+      CONTRACT_OIDC_JWKS_URL: ${CONTRACT_OIDC_JWKS_URL:?}
+      CONTRACT_STORAGE_ROOT: /app/data/contracts
+      CONTRACT_MAX_UPLOAD_BYTES: ${CONTRACT_MAX_UPLOAD_BYTES:-20971520}
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: 92MiB
+      UPLOAD_BATCH: ${LAB_BATCH:-1}
+      UPLOAD_SINGLE: ${LAB_SINGLE:-1}
+      UPLOAD_STREAMS: ${LAB_STREAMS:-2}
+      UPLOAD_COMMITS: ${LAB_COMMITS:-1}
+      UPLOAD_NATIVE_SHA256: ${LAB_NATIVE_SHA256:-off}
+    mem_limit: 128m
+  cleanup:
+    image: caddy:2-alpine
+    user: "65532"
+    entrypoint: [/upload, clean]
+    environment:
+      UPLOAD_DSN: postgres://upload_cleanup@postgres/contracts?sslmode=disable&pool_max_conns=4
+    volumes: [../../tmp/go-reg-lab/upload:/upload:ro]
+    secrets:
+      - cleaner
+      - {source: pg_cleanup, target: pg}
+  reconcile:
+    image: caddy:2-alpine
+    user: "999:999"
+    entrypoint: [/upload, reconcile]
+    environment:
+      UPLOAD_DSN: postgres://upload_audit@postgres/contracts?sslmode=disable&pool_max_conns=4
+      CONTRACT_STORAGE_ROOT: /app/data/contracts
+    volumes: [../../tmp/go-reg-lab/upload:/upload:ro, originals:/app/data/contracts:ro]
+    secrets:
+      - auditor
+      - {source: pg_audit, target: pg}
+secrets:
+  pg_cleanup: {file: ../../tmp/go-reg-lab/pg_cleanup}
+  pg_audit: {file: ../../tmp/go-reg-lab/pg_audit}
+  archive: {file: ../../tmp/go-reg-lab/archive}
+  auditor: {file: ../../tmp/go-reg-lab/auditor}
+  writer: {file: ../../tmp/go-reg-lab/writer}
+  cleaner: {file: ../../tmp/go-reg-lab/cleaner}
+  pg: {file: ../../tmp/go-reg-lab/pg}
