@@ -10,6 +10,7 @@ from hashlib import sha256
 from io import BytesIO, StringIO
 from threading import Semaphore
 
+import requests
 from lab import LAB, fresh_library
 from probe import WEB, call, create, document, key, pdf, spec, token, wait
 from single import review, stage, submit, verify
@@ -206,7 +207,7 @@ def current(s, path):
 
 def settle(s, path, folder, label):
     metrics = []
-    start = time.monotonic()
+    start = time.perf_counter()
     for _ in range(360):
         batch = current(s, path)
         assert sum(batch["counts"].values()) == 100
@@ -220,20 +221,44 @@ def settle(s, path, folder, label):
         label,
         batch["counts"],
         "poll seconds",
-        round(time.monotonic() - start, 2),
+        round(time.perf_counter() - start, 2),
         flush=True,
     )
     return batch
 
 
-def backoff(s, path, method, attempts, **kwargs):
-    for _ in range(8):
-        res = s.request(method, WEB + "/api/" + path, timeout=100, **kwargs)
+def backoff(s, path, method, attempts, *, trace=None, **kwargs):
+    # Mirror uploads.ts. Only a busy transfer or submit may be retried.
+    # Keep wall time for cross-request correlation and monotonic durations.
+    phase = path.split("?")[0].rsplit("/", 1)[-1]
+    retryable = phase in ("content", "submit")
+    for index in range(3):
+        entry = {
+            "phase": phase,
+            "start": time.time(),
+            "attempt": index + 1,
+            "wait": 0.0,
+        }
+        if trace is not None:
+            trace.append(entry)
+        begin = time.perf_counter()
+        try:
+            res = s.request(method, WEB + "/api/" + path, timeout=100, **kwargs)
+        except requests.Timeout:
+            entry["status"] = "timeout"
+            raise
+        except requests.RequestException:
+            entry["status"] = "error"
+            raise
+        finally:
+            entry["elapsed"] = time.perf_counter() - begin
+        entry["status"] = res.status_code
         attempts.append(res.status_code)
-        if res.status_code != 429:
+        if res.status_code != 429 or not retryable or index == 2:
             return res
-        time.sleep(float(res.headers.get("Retry-After", "2")))
-    raise TimeoutError("retry budget exhausted")
+        wait_start = time.perf_counter()
+        time.sleep(2 * (index + 1))
+        entry["wait"] = time.perf_counter() - wait_start
 
 
 def send(s, folder, streams=2, commits=1, start_probes=None, interval_ms=0):
@@ -264,25 +289,32 @@ def send(s, folder, streams=2, commits=1, start_probes=None, interval_ms=0):
         nonlocal next_start
         if interval_ms:
             # Only used by a single sending thread. Never catch up in a burst.
-            time.sleep(max(0, next_start - time.monotonic()))
-            next_start = time.monotonic() + interval_ms / 1000
+            time.sleep(max(0, next_start - time.perf_counter()))
+            next_start = time.perf_counter() + interval_ms / 1000
         t = time.time()
         up = "uploads/" + it["upload_id"]
         data = (folder / it["spec"]["filename"]).read_bytes()
         puts = []
-        received = backoff(s, up + "/content", "PUT", puts, data=data)
-        assert received.ok, received.status_code
-        result = received.json()
-        assert result["sha256"] == sha256(data).hexdigest()
-        staged = time.time()
-        with lock:
-            attempts = []
-            res = backoff(s, up + "/submit", "POST", attempts)
-            assert res.status_code in (202, 422), (it["row_key"], res.status_code)
-            output = res.json()
-            assert res.status_code == 422 or output["state"] == "accepted", output[
-                "state"
-            ]
+        trace = []
+        try:
+            received = backoff(s, up + "/content", "PUT", puts, trace=trace, data=data)
+            assert received.ok, received.status_code
+            result = received.json()
+            assert result["sha256"] == sha256(data).hexdigest()
+            staged = time.time()
+            with lock:
+                attempts = []
+                res = backoff(s, up + "/submit", "POST", attempts, trace=trace)
+                assert res.status_code in (202, 422), (it["row_key"], res.status_code)
+                output = res.json()
+                assert res.status_code == 422 or output["state"] == "accepted", output[
+                    "state"
+                ]
+        except Exception:
+            write(
+                folder, "failed-" + it["row_key"], {"start": t, "attempt_trace": trace}
+            )
+            raise
         row = {
             "key": it["row_key"],
             "start": t,
@@ -291,6 +323,7 @@ def send(s, folder, streams=2, commits=1, start_probes=None, interval_ms=0):
             "response": output,
             "attempts": attempts,
             "puts": puts,
+            "attempt_trace": trace,
         }
         write(folder, "actual-" + it["row_key"], row)
         return row

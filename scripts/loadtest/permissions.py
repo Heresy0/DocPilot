@@ -90,8 +90,11 @@ def competing_revocation(writer, reader, uid, lib):
                 "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE usename='upload_app' AND wait_event='PgSleep')"
             )
             downgrade = pool.submit(grant, uid, lib, "viewer")
-            wait_sql("""SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock'
-                         AND query LIKE 'INSERT INTO knowledge_base_user_grants%')""")
+            wait_sql("""SELECT EXISTS(SELECT 1 FROM pg_stat_activity waiting
+                       JOIN pg_stat_activity holder ON holder.pid=ANY(pg_blocking_pids(waiting.pid))
+                       WHERE waiting.wait_event_type='Lock'
+                       AND waiting.query LIKE '%INSERT INTO knowledge_base_user_grants%'
+                       AND holder.usename='upload_app' AND holder.wait_event='PgSleep')""")
             downgrade.result()
             response = request.result()
             assert response.status_code in (202, 404), response.status_code
@@ -117,8 +120,10 @@ def check():
         writer, peer, reader, none, outside = list(
             pool.map(token, ["writer", "peer", "reader", "none", "outside"])
         )
-    target = call(writer, "contract-libraries")[0]["id"]
+    target = sql("""SELECT k.id FROM knowledge_bases k JOIN tenants t ON k.tenant_id=t.id
+                    WHERE t.name='Lab' AND k.visibility='company' AND k.status='active'""")
     lib = str(UUID(target))
+    assert lib in {item["id"] for item in call(writer, "contract-libraries")}
     cid = create(writer, lib)
     uid = users["reader"]
     data = document("during-auth")
@@ -210,7 +215,7 @@ def check():
     grant(users["peer"], restricted, "viewer")
     try:
         sql(
-            f"UPDATE knowledge_base_department_grants SET permission='editor' WHERE department_id='{did}'"
+            f"UPDATE knowledge_base_department_grants SET permission='editor' WHERE department_id='{did}' AND knowledge_base_id='{restricted}'"
         )
         dcid = create(writer, restricted)
         dep_obj = spec(restricted, dcid, data)
@@ -230,7 +235,7 @@ def check():
         assert call(peer, dep)["state"] == "staged"
     finally:
         sql(
-            f"UPDATE departments SET status='active' WHERE id='{did}';UPDATE knowledge_base_department_grants SET permission='viewer' WHERE department_id='{did}'"
+            f"UPDATE departments SET status='active' WHERE id='{did}';UPDATE knowledge_base_department_grants SET permission='viewer' WHERE department_id='{did}' AND knowledge_base_id='{restricted}'"
         )
         grant(users["peer"], restricted, "admin")
     save(

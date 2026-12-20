@@ -1,18 +1,43 @@
 // Opt-in live smoke. Only access the synthetic lab's two loopback ports.
 import { chromium } from 'playwright-core';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const root = 'http://127.0.0.1:29842';
 const file = new URL('../../backend/tests/fixtures/pdfs/structured_policy.pdf', import.meta.url);
 const {users} = JSON.parse(readFileSync(new URL('../../tmp/go-reg-lab/realm.json',import.meta.url)));
+const library = process.env.LAB_UPLOAD_LIBRARY_ID;
+if (library) assert.match(library, /^[a-f0-9-]{36}$/);
+const legacy = process.argv.includes('--legacy');
+const batch = process.argv.includes('--batch');
+const repair = process.argv.includes('--repair');
+const drop = process.argv.includes('--lost');
+assert.ok(!legacy || !(batch || repair || drop));
+assert.ok(!repair || batch);
+assert.equal(users[0].username, 'writer');
 const browser = await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN,
   args:['--disable-background-networking']});
 try {
   const page = await browser.newPage();
   page.setDefaultTimeout(22000);
-  page.on('response', r=>{if (r.status()>=400) console.log(r.status(),new URL(r.url()).pathname);});
-  page.on('pageerror',e=>console.log('page error',e.name));
+  const statuses = {};
+  const errors = [];
+  page.on('response', r => {
+    const url = new URL(r.url());
+    if (url.origin === root && url.pathname.startsWith('/api/')) {
+      statuses[r.status()] = (statuses[r.status()] ?? 0) + 1;
+    }
+  });
+  page.on('pageerror', e => errors.push(e.name));
+  const selectLibrary = async name => {
+    if (!library) return;
+    const field = page.locator('dialog [name='+name+']');
+    await field.selectOption(library);
+    assert.equal(await field.inputValue(), library);
+  };
+  let reservations = 0;
+  let legacyUploads = 0;
+  let lostReceipt;
   let loginDelay;
   let lost = false;
   let submits = 0;
@@ -27,11 +52,17 @@ try {
         await loginDelay;
       }
     }
+    if (route.request().method() === 'POST') {
+      if (url.pathname === '/api/uploads') reservations++;
+      if (url.pathname.endsWith('/versions')) legacyUploads++;
+    }
     if (url.pathname.endsWith('/submit')) {
       submits++;
-      if (process.argv.includes('--lost') && !lost) {
+      if (drop && !lost) {
         const committed = await route.fetch();
         assert.equal(committed.status(),202);
+        lostReceipt = (await committed.json()).receipt;
+        assert.ok(lostReceipt.version_id && lostReceipt.task_id);
         lost = true;
         return route.abort('failed');
       }
@@ -45,8 +76,9 @@ try {
   await page.locator('#password').fill(users[0].credentials[0].value);
   await page.locator('#kc-login').click();
   await click('合同档案');
-  if (process.argv.includes('--batch')) {
+  if (batch) {
     await click('批量导入');
+    await selectLibrary('library');
     const number = 'LAB-'+Date.now();
     const csv = 'row_key,mode,filename,number,title,kind,contract_id,expected_version_no,party_a,party_b,amount,currency,signed_on,expires_on\n' +
       'R1,create,browser.pdf,'+number+',浏览器批量,service,,,,,,,,';
@@ -58,6 +90,7 @@ try {
     await page.getByText(/传输 已暂存 · 登记 已受理 · 文档 可检索/).waitFor();
     await click('关闭');
     await click('批量导入');
+    await selectLibrary('library');
     const append = csv.split('\n')[0] + '\n' +
       ['R2','append','second.pdf',...Array(11).fill('')].join(',');
     await page.locator('dialog [name=manifest]').setInputFiles({name:'append.csv',mimeType:'text/csv',buffer:Buffer.from(append)});
@@ -76,15 +109,17 @@ try {
     await page.getByText('V2 · 当前',{exact:true}).waitFor();
     await click('关闭');
     await click('批量导入');
+    await selectLibrary('library');
     await click('找回批次');
     await page.getByRole('button',{name:/已确认/}).first().click();
     await page.getByText('V2 · 当前',{exact:true}).waitFor();
     assert.equal(submits,2);
-    if (process.argv.includes('--lost')) assert.equal(lost,true);
+    if (drop) assert.equal(lost,true);
     console.log('Browser batch ready, append target, history and version checked');
-    if (process.argv.includes('--repair')) {
+    if (repair) {
       await click('关闭');
       await click('批量导入');
+      await selectLibrary('library');
       const rejected = csv.replace('R1,create,browser.pdf,', 'R3,create,repair.pdf,')
         .replace(number, number+'-repair');
       await page.locator('dialog [name=manifest]').setInputFiles({
@@ -111,30 +146,49 @@ try {
       console.log('Browser rejected transfer corrected by a new revision only');
     }
   } else {
-  await click('新建合同');
-  await page.locator('dialog [name=number]').fill('UI-' + Date.now());
-  await page.locator('dialog [name=title]').fill('浏览器合成档案');
-  await click('创建并继续');
-  if (!process.argv.includes('--legacy')) {
-    await page.locator('dialog [name=file]').setInputFiles({name:'invalid.pdf', mimeType:'application/pdf', buffer:Buffer.from('wrong header')});
+    await click('新建合同');
+    await selectLibrary('library_id');
+    await page.locator('dialog [name=number]').fill('UI-' + Date.now());
+    await page.locator('dialog [name=title]').fill('浏览器合成档案');
+    await click('创建并继续');
+    if (!legacy) {
+      await page.locator('dialog [name=file]').setInputFiles({name:'invalid.pdf', mimeType:'application/pdf', buffer:Buffer.from('wrong header')});
+      await click('上传并处理');
+      await page.getByText(/文件内容与扩展名不符/).waitFor();
+      assert.equal(submits,0);
+      assert.equal(reservations,0);
+    }
+    await page.locator('dialog [name=file]').setInputFiles({name:'test.pdf', mimeType:'application/pdf',buffer:readFileSync(file)});
+    const response=drop ? undefined : page.waitForResponse(r => r.request().method()==='POST' &&
+        r.url().endsWith(legacy ? '/versions':'/submit'));
     await click('上传并处理');
-    await page.getByText(/文件内容与扩展名不符/).waitFor();
-    assert.equal(submits,0);
+    if (response) assert.equal((await response).status(),202);
+    else {
+      await page.getByText(/待核对，可重新打开/).waitFor();
+      assert.equal(lost,true);
+      await click('取消');
+      await click('上传版本');
+      const check = page.waitForResponse(r=>r.request().method()==='GET' &&
+        /^\/api\/uploads\/[a-f0-9-]+$/.test(new URL(r.url()).pathname));
+      await click('核对上次上传');
+      const recovered = (await (await check).json()).receipt;
+      assert.equal(recovered.version_id,lostReceipt.version_id);
+      assert.equal(recovered.task_id,lostReceipt.task_id);
+      assert.equal(submits,1);
+    }
+    await page.getByRole('dialog',{name:'上传版本'}).waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(() => Object.keys(sessionStorage)
+      .filter(key=>key.startsWith('docpilot-upload-')).length),0);
+    console.log('Browser upload accepted');
   }
-  await page.locator('dialog [name=file]').setInputFiles({name:'test.pdf', mimeType:'application/pdf',buffer:readFileSync(file)});
-  const response=process.argv.includes('--lost') ? undefined : page.waitForResponse(r => r.request().method()==='POST' &&
-      r.url().endsWith(process.argv.includes('--legacy') ? '/versions':'/submit'));
-  await click('上传并处理');
-  if (response) assert.equal((await response).status(),202);
-  else {
-    await page.getByText(/待核对，可重新打开/).waitFor();
-    assert.equal(lost,true);
-    await click('取消');
-    await click('上传版本');
-    await click('核对上次上传');
-    assert.equal(submits,1);
-  }
-  await page.getByRole('dialog',{name:'上传版本'}).waitFor({state:'hidden'});
-  console.log('Browser upload accepted');
-  }
+  assert.deepEqual(errors, []);
+  assert.equal(lost,drop);
+  assert.equal(reservations,legacy || batch ? 0 : 1);
+  assert.equal(submits,legacy ? 0 : batch ? (repair ? 3 : 2) : 1);
+  assert.equal(legacyUploads,legacy ? 1 : 0);
+  const dest = 'browser-'+Date.now()+'.json';
+  writeFileSync(new URL('../../tmp/go-reg-lab/'+dest,import.meta.url),
+    JSON.stringify({library,legacy,batch,repair,lost,reservations,submits,legacyUploads,statuses,errors}),
+    {flag:'wx'});
+  console.log(dest);
 } finally { await browser.close(); }

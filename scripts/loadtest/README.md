@@ -11,6 +11,32 @@
 - 密码、合成 realm、原始输入、响应、断言中间结果和本地测试二进制放在工作树 `tmp/go-reg-lab`。这个目录整体由 Git 忽略，包含秘密，不应整体传递、上传或提交。不要打印 lab.env、realm、JWT 或 Compose 展开配置。单独保存脱敏汇总。
 - 已有实验保留原目录和数据。仅创建全新实验时运行 init 一次，它拒绝覆盖既有目录。不要在另一个工作树同时启动同名项目。
 
+## 在保留现场的实验中复测
+
+先用 `lab.py ps` 与 [environment.py](environment.py) 核对服务、映射、数据库、镜像和网络，确认合成账号及原件卷归属。以下示例要求现有上传容器已在 1 路上传、1 路登记、完整回读的配置下运行，合同写入模式为 go。与实际配置不符时停止，不替换容器。不要执行后文首次初始化、重建、故障清理或应用清理的命令。
+
+```powershell
+python scripts/loadtest/lab.py ps
+python scripts/loadtest/environment.py
+python scripts/loadtest/lab.py exec -T uploads printenv UPLOAD_STREAMS UPLOAD_COMMITS UPLOAD_NATIVE_SHA256
+python scripts/loadtest/test_mixed.py
+$sample='hundred-<保留的原始百份目录时间戳>'
+python scripts/loadtest/contrast.py $sample 1/1 --mixed --keep-service
+python scripts/loadtest/contrast.py $sample 1/1 --mixed --keep-service --interval-ms 1200
+python scripts/loadtest/permissions.py
+python scripts/loadtest/auth_outage.py --keep-service
+$env:CHROME_BIN='C:/Program Files/Google/Chrome/Application/chrome.exe'
+$env:LAB_UPLOAD_LIBRARY_ID=python -c 'import sys;sys.path.insert(0,"scripts/loadtest");from lab import fresh_library; print(fresh_library())'
+node frontend/tests/upload-lab.mjs
+node frontend/tests/upload-lab.mjs --lost
+node frontend/tests/upload-lab.mjs --batch --lost --repair
+docker --context desktop-linux image inspect --format '{{.Id}}' caddy:2-alpine
+python scripts/loadtest/lab.py run --no-deps -T reconcile
+python scripts/loadtest/lab.py exec -T api python -m backend.app.contracts originals --mode check
+```
+
+按顺序逐项确认成功，遇错保留本轮输出。旧入口的浏览器验收须先排空在途操作，再按 `go → paused → legacy` 切换，用同一浏览器脚本加 `--legacy`，完成后经 paused 恢复 go。盘点安排在所有写入验收之后，仅读取并报告差异，保留一次性盘点容器。可用 `lab.py stop` 只停止这个实验的常驻服务。权限测试仅对本地合成租户使用短时令牌、授权变更和测试触发器，结束后恢复。auth_outage 的 `--keep-service` 跳过需替换上传容器的 JWKS 地址故障，这项以 null 标注。它另用本地 Go 缓存离线构建[鉴权联测](../../services/go/internal/platform/identity_lab_test.go)，通过标准输入传递合成令牌、预期主体和隔离 Keycloak 公钥。仅在回环测试服务器模拟首次 JWKS 503，验证冷启动拒绝与恢复，不改正在运行的 API。该项单独记录为 middleware_jwks_503_then_recovery。
+
 ## 准备与启动
 
 以下第一行只在全新实验运行。若本机已有实验，直接使用既有的配置、卷与合成账号，跳过 init、首次建库和 seed。重新编译前先确认没有其他测试正在使用挂载的二进制。
@@ -123,11 +149,13 @@ python scripts/loadtest/contrast.py $sample 1/1 2/1 2/2 --mixed
 # 交互 P95 超标时单独验证限速，示例将批次行的发起间隔设为至少 1200 毫秒
 python scripts/loadtest/contrast.py $sample 1/1 --mixed --interval-ms 1200
 python scripts/loadtest/report.py $sample 'trial-<选择一组>' 'mixed-<选择一组>'
+# 仅合并数据、计时方式、并发和间隔均相同的完整混跑，按原始操作重算百分位
+python scripts/loadtest/report.py --pool-mixed 'mixed-<第一轮>' 'mixed-<第二轮>' 'mixed-<第三轮>'
 # 仅对已完成 check、events 和 fix 的百份验收目录核对并输出脱敏行表
 python scripts/loadtest/report.py --rows $sample
 ```
 
-浏览器显式限制为实验的两个回环地址。新旧端点演练通过 `--legacy` 选择旧流程。对照使用同一文件字节和顺序，逐组新建独立库并预置 37 版。混跑另设一库，直接复用同一件已就绪原件，不污染批量的数据库增量。日常负载每 5 秒发起列表、搜索、比较及单份上传各一次，每种接口各 20 个观测，包含两轮预热之外的固定测量周期。预热和重试另计，尊重 Retry-After。按需重新运行以上对照命令，保留每次独立目录。限速仅调整压测客户端，不改变服务配置或用户数据。report.py 只读，按最近秩法给出百分位。有效吞吐从本轮首次请求开始到最后一项返回计，重试耗时算在原请求内。
+浏览器显式限制为实验的两个回环地址。新旧端点演练通过 `--legacy` 选择旧流程。对照使用同一文件字节和顺序，逐组新建独立库并预置 37 版。混跑另设一库，直接复用同一件已就绪原件，不污染批量的数据库增量。日常负载每 5 秒发起列表、搜索、比较及单份上传各一次，每种接口各 20 个观测，包含两轮预热之外的固定测量周期。预热另计。逐次记录请求耗时、状态和实际等待。与浏览器一致，仅文件传输和登记遇到明确 429 时按原操作等待 2 秒、4 秒，各最多再试两次。其他请求的 429 直接计入失败，超时单列。按需重新运行以上对照命令，保留每次独立目录。限速仅调整压测客户端，不改变服务配置或用户数据。report.py 只读，按最近秩法给出百分位。有效吞吐从本轮首次请求开始到最后一项返回计，重试耗时算在原请求内。phases 分解按原操作、阶段和尝试次序归组，attempt_seconds 包括所有尝试，success_seconds 只统计最终成功操作并含等待。批次登记的 5 项 422 作为预期输入拒绝单列，不能算作系统故障。旧记录缺少尝试计时时不补造明细。保持容器时，内存峰值、网络和磁盘计数可能跨多轮累积。
 
 ## 既有离线题集
 

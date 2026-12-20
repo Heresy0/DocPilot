@@ -2,6 +2,7 @@
 
 import csv
 import json
+import re
 import sys
 from collections import Counter, defaultdict
 from hashlib import sha256
@@ -65,12 +66,52 @@ def serial(folder):
     return out
 
 
-def interactive(folder):
+def attempt_summary(calls, duration):
+    """Each trace belongs to one original operation. Count 429 separately."""
+    if not all("attempt_trace" in r for r in calls):
+        return {}
+    phases = defaultdict(list)
+    for row in calls:
+        groups = defaultdict(list)
+        for attempt in row["attempt_trace"]:
+            groups[attempt["phase"]].append(attempt)
+        for phase, group in groups.items():
+            assert [a["attempt"] for a in group] == list(range(1, len(group) + 1))
+            assert all(a["status"] == 429 for a in group[:-1])
+            phases[phase].append(group)
+    result = {}
+    for phase, groups in phases.items():
+        attempts = [a for g in groups for a in g]
+        done = [g for g in groups if g[-1]["status"] in (200, 201, 202)]
+        failed = len(groups) - len(done)
+        result[phase] = {
+            "operations": len(groups),
+            "attempts": len(attempts),
+            "429": sum(a["status"] == 429 for a in attempts),
+            "timeouts": sum(a["status"] == "timeout" for a in attempts),
+            "wait_seconds": round(sum(a["wait"] for a in attempts), 5),
+            "failed": failed,
+            "failure_pct": round(100 * failed / len(groups), 3),
+            "final_status": Counter(str(g[-1]["status"]) for g in groups),
+            "success_per_min": round(60 * len(done) / duration, 3),
+            "attempt_seconds": distributions(a["elapsed"] for a in attempts),
+            "success_seconds": distributions(
+                sum(a["elapsed"] + a["wait"] for a in g) for g in done
+            ),
+        }
+    return {"phases": result}
+
+
+def interactive(*folders):
     table = {}
     for mode in ("ordinary", "mixed"):
-        rows = read(folder, mode)
-        duration = max(r["start"] + r["elapsed"] for r in rows) - min(
-            r["start"] for r in rows
+        windows = [read(folder, mode) for folder in folders]
+        rows = [r for window in windows for r in window]
+        # Pool the operations themselves. Exclude gaps between independent runs.
+        duration = sum(
+            max(r["start"] + r["elapsed"] for r in window)
+            - min(r["start"] for r in window)
+            for window in windows
         )
         for api in sorted({r["name"] for r in rows}):
             calls = [r for r in rows if r["name"] == api]
@@ -81,6 +122,8 @@ def interactive(folder):
                 "success_per_min": round(60 * len(success) / duration, 3),
                 "429": sum(r["attempts"].count(429) for r in calls),
                 "failed": len(calls) - len(success),
+                "failure_pct": round(100 * (len(calls) - len(success)) / len(calls), 3),
+                **attempt_summary(calls, duration),
                 "maximum_launch_lag": round(max(r["lag"] for r in calls), 4),
                 "timeouts": sum(r["status"] == "timeout" for r in calls),
             }
@@ -96,6 +139,7 @@ def system(folder):
     sk = []
     db = []
     cpu = defaultdict(list)
+    memory = defaultdict(list)
     polls = 0
     for f in sorted(folder.glob("*-system.jsonl")):
         for line in f.read_text().splitlines():
@@ -107,6 +151,11 @@ def system(folder):
             for service in row["stats"]:
                 name = service["Name"].removeprefix(PROJECT + "-").removesuffix("-1")
                 cpu[name].append(float(service["CPUPerc"].rstrip("%")))
+                used = service.get("MemUsage", "").split("/")[0].strip()
+                size = re.fullmatch(r"(\d+(?:\.\d+)?)(B|KiB|MiB|GiB)", used)
+                if size:
+                    scale = {"B": 2**-20, "KiB": 2**-10, "MiB": 1, "GiB": 1024}
+                    memory[name].append(float(size[1]) * scale[size[2]])
                 if name == "uploads":
                     sk.append((row["time"], service["NetIO"], service["BlockIO"]))
     result = {
@@ -114,6 +163,10 @@ def system(folder):
         "missing_samples": polls - len(db),
         "cpu_peak_pct": {name: max(values) for name, values in cpu.items()},
     }
+    if memory:
+        result["sampled_memory_peak_mib"] = {
+            name: round(max(values), 3) for name, values in memory.items()
+        }
     if db:
         result["db_peak"] = {
             k: max(row[k] or 0 for row in db)
@@ -191,7 +244,10 @@ def batch(folder):
             if t["response"]["receipt"]["number"] == 2
         ),
         "system": system(folder),
+        **attempt_summary(timings, end - start),
     }
+    if (folder / "service.json").exists():
+        info["service"] = read(folder, "service")
     if (folder / "durations.json").exists():
         rows = read(folder, "durations")
         for name in (
@@ -228,6 +284,34 @@ def batch(folder):
     if (folder / "mixed.json").exists():
         info["interactive"] = interactive(folder)
     return info
+
+
+def pool_mixed(names):
+    folders = [(LAB / name).resolve() for name in names]
+    if not folders or len(set(folders)) != len(folders):
+        raise ValueError("supply each mixed trial exactly once")
+    reference = None
+    for path in folders:
+        assert path.parent == LAB.resolve() and path.name.startswith("mixed-")
+        report = batch(path)
+        service = report["service"]
+        assert "elapsed_clock" in service
+        for mode in ("ordinary", "mixed"):
+            calls = read(path, mode)
+            assert Counter(c["name"] for c in calls) == {
+                "list": 20,
+                "search": 20,
+                "compare": 20,
+                "single": 20,
+            }
+            assert all("attempt_trace" in c for c in calls)
+        setup = service, report["interval_ms"], report["ordered_input_hash"]
+        if reference is not None and reference != setup:
+            raise ValueError(
+                "mixed trials must use identical inputs, settings and clocks"
+            )
+        reference = setup
+    return interactive(*folders)
 
 
 def verified_rows(folder):
@@ -344,6 +428,9 @@ def verified_rows(folder):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--pool-mixed"]:
+        print(json.dumps(pool_mixed(sys.argv[2:]), indent=2))
+        sys.exit()
     if len(sys.argv) == 3 and sys.argv[1] == "--rows":
         folder = (LAB / sys.argv[2]).resolve()
         assert folder.parent == LAB.resolve() and folder.name.startswith(

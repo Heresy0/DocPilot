@@ -83,13 +83,42 @@ def fixture():
     )
 
 
-def trial(source, streams, commits, mixed, interval_ms=0):
+def trial(source, streams, commits, mixed, interval_ms=0, keep_service=False):
+    if not keep_service:
+        reload_api(False, streams, commits)
+    settings = run(
+        [
+            "exec",
+            "-T",
+            "uploads",
+            "printenv",
+            "UPLOAD_STREAMS",
+            "UPLOAD_COMMITS",
+            "UPLOAD_NATIVE_SHA256",
+        ],
+        capture=True,
+    ).splitlines()
+    if settings != [str(streams), str(commits), "off"]:
+        raise RuntimeError(
+            "running streams, commits or checksum path do not match the requested trial"
+        )
     folder = (
         LAB / f"{'mixed' if mixed else 'trial'}-{streams}-{commits}-{time.time_ns()}"
     )
     folder.mkdir()
     print(folder.name, flush=True)
-    reload_api(False, streams, commits)
+    write(
+        folder,
+        "service",
+        {
+            "keep_service": keep_service,
+            "streams": streams,
+            "commits": commits,
+            "native": False,
+            "elapsed_clock": time.get_clock_info("perf_counter").implementation,
+            "clock_resolution": time.get_clock_info("perf_counter").resolution,
+        },
+    )
     s = token("writer")
     baseline(s, source, folder)
     if mixed:
@@ -126,11 +155,16 @@ def trial(source, streams, commits, mixed, interval_ms=0):
     print("finished", folder.name, flush=True)
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("source")
     parser.add_argument("pairs", nargs="*", metavar="STREAMS/COMMITS")
     parser.add_argument("--mixed", action="store_true")
+    parser.add_argument(
+        "--keep-service",
+        action="store_true",
+        help="require the specified running configuration, never replace the container",
+    )
     parser.add_argument(
         "--interval-ms",
         type=int,
@@ -144,10 +178,23 @@ if __name__ == "__main__":
         parser.error("interval requires --mixed 1/1 and a value from 0 to 3000 ms")
     if set(args.pairs) - {"1/1", "2/1", "2/2"}:
         parser.error("choose 1/1, 2/1 or 2/2")
+    if args.keep_service and len(args.pairs) != 1:
+        parser.error("provide the current STREAMS/COMMITS pair for --keep-service")
     source = (LAB / args.source).resolve()
     assert source.parent == LAB.resolve() and source.name.startswith("hundred-")
     try:
         for pair in args.pairs or ["1/1", "2/1", "2/2"]:
-            trial(source, *map(int, pair.split("/")), args.mixed, args.interval_ms)
+            trial(
+                source,
+                *map(int, pair.split("/")),
+                args.mixed,
+                args.interval_ms,
+                args.keep_service,
+            )
     finally:
-        reload_api()
+        if not args.keep_service:
+            reload_api()
+
+
+if __name__ == "__main__":
+    main()

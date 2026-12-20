@@ -22,12 +22,12 @@ def interact(s, folder, mode, sample, event=None, count=20):
     if event is not None:
         assert event.wait(120)
     rows = []
-    started = time.monotonic()
+    started = time.perf_counter()
     for i in range(count):
         # Two reads in the shared 30/minute budget. Leave headroom for variance.
         due = started + 5 * i
-        time.sleep(max(0, due - time.monotonic()))
-        lag = time.monotonic() - due
+        time.sleep(max(0, due - time.perf_counter()))
+        lag = time.perf_counter() - due
         for name, path, args in [
             ("list", "contracts?limit=20", {}),
             (
@@ -48,13 +48,19 @@ def interact(s, folder, mode, sample, event=None, count=20):
         ]:
             start = time.time()
             attempts = []
+            trace = []
+            begin = time.perf_counter()
             try:
-                r = backoff(s, path, "POST" if args else "GET", attempts, **args)
+                r = backoff(
+                    s, path, "POST" if args else "GET", attempts, trace=trace, **args
+                )
                 if name == "single" and r.ok:
                     up = "uploads/" + r.json()["id"]
-                    r = backoff(s, up + "/content", "PUT", attempts, data=data)
+                    r = backoff(
+                        s, up + "/content", "PUT", attempts, trace=trace, data=data
+                    )
                     if r.ok:
-                        r = backoff(s, up + "/submit", "POST", attempts)
+                        r = backoff(s, up + "/submit", "POST", attempts, trace=trace)
                         if r.ok:
                             row = r.json()["receipt"]
                             assert (
@@ -67,11 +73,15 @@ def interact(s, folder, mode, sample, event=None, count=20):
                 status = r.status_code
             except (requests.Timeout, TimeoutError):
                 status = "timeout"
+            except requests.RequestException:
+                status = "error"
             rows.append(
                 {
                     "name": name,
                     "start": start,
-                    "elapsed": time.time() - start,
+                    "elapsed": time.perf_counter() - begin,
+                    "cycle": i + 1,
+                    "attempt_trace": trace,
                     "status": status,
                     "attempts": attempts,
                     "lag": lag,
