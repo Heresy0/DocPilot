@@ -52,7 +52,14 @@ def _verify_gateway(api):
         config = _request(session, "GET", origin + "/ui/config")
         assert "no-store" in config.headers["Cache-Control"]
         settings = config.json()
-        assert set(settings) == {"issuer", "client_id", "max_upload_bytes", "base_path", "workspaces", "analysis_provider"}
+        assert set(settings) == {
+            "issuer", "client_id", "max_upload_bytes", "base_path", "workspaces", "analysis_provider",
+            "upload_paused", "upload_service", "batch_import",
+        }
+        # This stack uses the legacy writer and has no Go upload service.
+        assert settings["upload_paused"] is False
+        assert settings["upload_service"] is False
+        assert settings["batch_import"] is False
         issuer = urlsplit(settings["issuer"])
         csp = {part.strip() for part in home.headers["Content-Security-Policy"].split(";")}
         assert {"default-src 'self'", "frame-ancestors 'none'", "object-src 'none'", "frame-src blob:",
