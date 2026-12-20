@@ -22,7 +22,7 @@ class LoginForm(HTMLParser):
             self.action = dict(attrs)["action"]
 
 
-def main():
+def login(closed=False):
     # Route the browser's loopback origin to the private bridge with no published ports.
     original = socket.getaddrinfo
     socket.getaddrinfo = lambda host, *a, **kw: original("edge" if host == "127.0.0.1" else host, *a, **kw)
@@ -50,7 +50,7 @@ def main():
     assert document["token_endpoint"] == endpoint + "token"
     assert document["authorization_endpoint"] == endpoint + "auth"
     assert document["jwks_uri"] == endpoint + "certs"
-    if sys.argv[1] == "closed":
+    if closed:
         assert call("GET", ORIGIN + "/api/contracts").status_code == 503
         return
     for path in ("/admin/", "/realms/master/", "/metrics", "/health/dependencies", "/internal/v1/authorize"):
@@ -81,7 +81,8 @@ def main():
                  "redirect_uri": ORIGIN + "/", "code_verifier": verifier, "code": query["code"][0]},
                  headers={"Origin": ORIGIN})
     assert token.status_code == 200 and token.json().get("access_token")
+    return token.json()["access_token"]
 
 
 if __name__ == "__main__":
-    main()
+    login(sys.argv[1] == "closed")

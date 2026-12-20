@@ -133,4 +133,4 @@ jobs:
         run: |
           docker build -f deploy/docker/Dockerfile.api -t docpilot-drill:api .
           docker build -f deploy/docker/Dockerfile.frontend -t docpilot-drill:frontend .
-          python3 -B deploy/cloud/tests/drill.py --pull models identity vectors storage edge tunnel rollback
+          python3 -B deploy/cloud/tests/drill.py --pull grafana models identity vectors storage edge tunnel rollback

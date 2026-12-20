@@ -169,6 +169,7 @@ services:
       keycloak: {condition: service_healthy}
       contract-milvus: {condition: service_healthy}
   outbox-relay:
+    init: true
     logging: *logs
     image: ${CONTRACT_IMAGE:?Missing approved API image}
     pull_policy: never
@@ -177,6 +178,7 @@ services:
       CONTRACT_INDEX_QUEUE: ""
     mem_limit: 256m
   document-worker:
+    init: true
     logging: *logs
     image: ${CONTRACT_IMAGE:?Missing approved API image}
     pull_policy: never
@@ -294,6 +296,7 @@ services:
     restart: 'no'
 
   contract-queue-metrics:
+    init: true
     logging: *logs
     image: ${CONTRACT_IMAGE}
     pull_policy: never
@@ -318,8 +321,20 @@ services:
       - ../cloud/resources.json:/etc/contract-dashboards/resources.json:ro
       - ../cloud/models.json:/etc/contract-dashboards/models.json:ro
     networks: [default, admin]
-    mem_limit: 288m
+    mem_limit: 768m
+    memswap_limit: 768m
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS --max-time 4 http://127.0.0.1:3000/api/health |
+          grep -Eq '"database"[[:space:]]*:[[:space:]]*"ok"'
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 15
   host-metrics:
+    init: true
     logging: *logs
     image: ${CONTRACT_IMAGE}
     pull_policy: never

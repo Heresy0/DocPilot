@@ -163,6 +163,17 @@ def resume(s):
     up(s, VECTOR)
 
 
+def resume_apps(s, services=APPS):
+    """An existing frontend stays unhealthy until its next API-backed probe."""
+    backend = [service for service in services if service != "frontend"]
+    if backend:
+        up(s, *backend, replace=False)
+    if "frontend" in services:
+        # Compose --wait can fail immediately on a pre-existing unhealthy state.
+        # Recheck this service only, after API readiness, without replacing it.
+        retry(lambda: up(s, "frontend", replace=False), seconds=45)
+
+
 def schema(s):
     return sql(s, "SELECT version_num FROM contract_schema_version")
 
@@ -232,14 +243,17 @@ def maintain(old, candidate=None, *, rollback=False):
             healthy(candidate)
             store(candidate, candidate.release, old.release, sid)
         else:
-            up(old, *APPS)
+            resume_apps(old)
             healthy(old)
     except Exception:
         # No SQL reversal. An interrupted or failed recovery leaves the gate closed.
         resume(old)
         after = schema(old)
         require(after == before or (candidate and not rollback and after == head), "Unexpected schema")
-        up(old, *APPS, replace=switching)
+        if switching:
+            up(old, *APPS, replace=True)
+        else:
+            resume_apps(old)
         healthy(old)
         if after != before:
             store(old, old.release, None, sid)

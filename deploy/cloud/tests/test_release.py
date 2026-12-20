@@ -263,6 +263,27 @@ class Deployment(unittest.TestCase):
         with self.assertRaises(stack.Failure):
             release.gate(self.old, "deploy")
 
+    def test_cold_restore_retries_only_stale_frontend_after_api(self):
+        self.up.side_effect = [None, stack.Failure("stale probe"), None]
+        with patch.object(release.time, "sleep"):
+            self.assertEqual(release.maintain(self.old), "c"*64)
+        calls = [c.args[1:] for c in self.up.call_args_list]
+        self.assertEqual(calls, [tuple(s for s in stack.APPS if s != "frontend"),
+                                 ("frontend",), ("frontend",)])
+        self.assertFalse((self.state / "gate/maintenance").exists())
+        self.assertFalse((self.state / "transaction.json").exists())
+        self.snapshot.assert_called_once()
+        self.assertEqual(self.healthy.call_count, 2)
+
+    def test_persistent_frontend_failure_keeps_backup_journal(self):
+        self.up.side_effect = [None, stack.Failure("probe"), None, stack.Failure("probe")]
+        with patch.object(release.time, "monotonic", side_effect=[0, 50, 55, 110]):
+            with self.assertRaisesRegex(stack.Failure, "probe"):
+                release.maintain(self.old)
+        self.assertTrue((self.state / "gate/maintenance").exists())
+        self.assertTrue((self.state / "transaction.json").exists())
+        self.snapshot.assert_called_once()
+
     def test_backup_failure_never_switches(self):
         self.snapshot.side_effect = stack.Failure("snapshot failed")
         with self.assertRaisesRegex(stack.Failure, "snapshot"):

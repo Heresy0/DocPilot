@@ -72,6 +72,10 @@ class Tunnel(unittest.TestCase):
             model = svc.config()
         self.assertEqual(edge["DEPLOY_TARGET"], self.target)
         self.assertEqual(edge["ACCESS_MODE"], "ssh")
+        dashboard = model["services"]["contract-grafana"]
+        self.assertEqual(int(dashboard["mem_limit"]), 768 * 1024**2)
+        self.assertEqual(int(dashboard["memswap_limit"]), 768 * 1024**2)
+        self.assertIn("/api/health", dashboard["healthcheck"]["test"][-1])
         self.assertEqual({(n, p["host_ip"], int(p["published"]), p["target"])
                           for n, s in model["services"].items() for p in s.get("ports", [])},
                          {("edge", "127.0.0.1", 18112, 18112), ("contract-grafana", "127.0.0.1", 8312, 3000)})
