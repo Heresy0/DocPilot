@@ -1,0 +1,67 @@
+rule_files: [../alerts.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: docpilot_upload_usage_ratio
+        values: "0.70x11 0x5"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: DocPilotUploadWarning
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: DocPilotUploadWarning
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "暂存使用率达到 70%"}
+      - eval_time: 15m
+        alertname: DocPilotUploadWarning
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: docpilot_upload_usage_ratio
+        values: "0.85x6 0x5"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: DocPilotUploadCritical
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: DocPilotUploadCritical
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "暂存使用率达到 85%"}
+      - eval_time: 10m
+        alertname: DocPilotUploadCritical
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: docpilot_upload_usage_ratio
+        values: "0.95x3 0x5"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: DocPilotUploadEmergency
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: DocPilotUploadEmergency
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "紧急，暂存使用率达到 95%"}
+      - eval_time: 7m
+        alertname: DocPilotUploadEmergency
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: docpilot_upload_cleanup_consecutive_failures
+        values: "2x2 0x5"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: DocPilotUploadCleanupFailed
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: DocPilotUploadCleanupFailed
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "暂存回收连续失败，检查系统日志"}
+      - eval_time: 6m
+        alertname: DocPilotUploadCleanupFailed
+        exp_alerts: []

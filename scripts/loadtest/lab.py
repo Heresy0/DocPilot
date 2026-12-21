@@ -111,7 +111,7 @@ def run(args, *, capture=False, stdin=None):
                 "-d",
                 "contracts",
             ],
-            stdin=cmd.replace(r"\ir migrations/008.sql", r"\i /migrations/008.sql"),
+            stdin=cmd.replace(r"\ir migrations/", r"\i /migrations/"),
         )
         return
     if (

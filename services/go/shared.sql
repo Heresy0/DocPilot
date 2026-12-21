@@ -38,4 +38,5 @@ GRANT UPDATE(claim,attempts,lease_until,published_at,available_at,last_error,iso
 GRANT EXECUTE ON FUNCTION uploads.enqueue_import(uuid,uuid,bigint) TO upload_front,upload_worker;
 GRANT EXECUTE ON FUNCTION uploads.enqueue_initial(uuid,uuid) TO upload_registrar;
 GRANT EXECUTE ON FUNCTION uploads.enqueue_document(uuid,uuid,text,timestamptz) TO upload_document_writer;
+\ir migrations/009.sql
 COMMIT;

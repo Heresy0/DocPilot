@@ -17,7 +17,7 @@ func (r Repo) CheckBatchBudget(ctx context.Context, tx pgx.Tx, n int64) int {
 		return 503
 	}
 	if n > r.Budget-r.Budget/4-used {
-		return 429
+		return quotaDenied(ctx)
 	}
 	return r.CheckBudget(ctx, tx, n)
 }

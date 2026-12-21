@@ -21,3 +21,6 @@ scrape_configs:
     fallback_scrape_protocol: PrometheusText0.0.4
     static_configs:
       - targets: [host-metrics:9100]
+  - job_name: docpilot-uploads
+    static_configs:
+      - targets: [uploads:9091]

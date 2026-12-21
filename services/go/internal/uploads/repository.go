@@ -121,7 +121,7 @@ func (r Repo) CheckBudget(ctx context.Context, tx pgx.Tx, additional int64) int 
 		return 503
 	}
 	if additional > r.Budget-used {
-		return 429
+		return quotaDenied(ctx)
 	}
 	return 0
 }
@@ -239,49 +239,4 @@ func (r Repo) finishTransfer(ctx context.Context, s *Session, next string) int {
 
 type Sweeper interface {
 	Sweep(context.Context, string, string, bool) (int, error)
-}
-
-func (r Repo) Clean(ctx context.Context, b Sweeper, apply bool) (int, int, error) {
-	rows, err := r.DB.Query(ctx, "SELECT id::text,tenant::text,state,revision,coalesce(object_key,'')"+` FROM uploads.sessions WHERE NOT cleaned AND
- (state IN ('accepted','rejected','expired') OR (state='cancelled' AND changed<now()-interval '5 minutes') OR (expires<=now() AND (state IN ('waiting','staged') OR (state IN ('parts','merging') AND changed<now()-interval '5 minutes')))
- OR (state='receiving' AND changed<now()-interval '10 minutes')) ORDER BY expires LIMIT 500`)
-	if err != nil {
-		return 0, 0, err
-	}
-
-	sessions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Session, error) {
-		var s Session
-		err := row.Scan(&s.ID, &s.tenant, &s.State, &s.revision, &s.key)
-		return s, err
-	})
-	if err != nil {
-		return 0, 0, err
-	}
-	count, objects := 0, 0
-	for _, s := range sessions {
-		if s.key != "" && !s.validKey() {
-			return count, objects, errors.New("untrusted session storage key")
-		}
-		if apply && (s.State == "waiting" || s.State == "staged" || s.State == "receiving" || s.State == "parts" || s.State == "merging") {
-			tag, err := r.DB.Exec(ctx, "UPDATE uploads.sessions SET state='expired',revision=revision+1 WHERE id=$1 AND revision=$2", s.ID, s.revision)
-			if err != nil {
-				return count, objects, err
-			}
-			if tag.RowsAffected() != 1 {
-				continue
-			}
-		}
-		n, err := b.Sweep(ctx, s.prefix(), s.key, apply)
-		if err != nil {
-			return count, objects, err
-		}
-		if apply {
-			if _, err = r.DB.Exec(ctx, "UPDATE uploads.sessions SET cleaned=true WHERE id=$1 AND state IN ('expired','accepted','rejected','cancelled')", s.ID); err != nil {
-				return count, objects, err
-			}
-		}
-		count++
-		objects += n
-	}
-	return count, objects, nil
 }

@@ -176,6 +176,223 @@
           "unit": "s"
         }
       }
+    },
+    {
+      "title": "暂存配额与占用",
+      "type": "timeseries",
+      "id": 7,
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "docpilot_upload_quota_bytes",
+          "legendFormat": "quota_bytes"
+        },
+        {
+          "refId": "B",
+          "expr": "docpilot_upload_used_bytes",
+          "legendFormat": "used_bytes"
+        },
+        {
+          "refId": "C",
+          "expr": "docpilot_upload_free_bytes",
+          "legendFormat": "free_bytes"
+        },
+        {
+          "refId": "D",
+          "expr": "docpilot_upload_pending_bytes",
+          "legendFormat": "pending_bytes"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      }
+    },
+    {
+      "title": "暂存使用率",
+      "type": "timeseries",
+      "id": 8,
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "docpilot_upload_usage_ratio",
+          "legendFormat": "usage_ratio"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        }
+      }
+    },
+    {
+      "title": "可回收会话与上次处理量",
+      "type": "timeseries",
+      "id": 9,
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "docpilot_upload_pending_sessions",
+          "legendFormat": "pending_sessions"
+        },
+        {
+          "refId": "B",
+          "expr": "docpilot_upload_cleanup_sessions",
+          "legendFormat": "cleanup_sessions"
+        },
+        {
+          "refId": "C",
+          "expr": "docpilot_upload_cleanup_objects",
+          "legendFormat": "cleanup_objects"
+        },
+        {
+          "refId": "D",
+          "expr": "docpilot_upload_cleanup_skipped",
+          "legendFormat": "cleanup_skipped"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      }
+    },
+    {
+      "title": "清理耗时与距上次成功",
+      "type": "timeseries",
+      "id": 10,
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "docpilot_upload_cleanup_duration",
+          "legendFormat": "cleanup_duration"
+        },
+        {
+          "refId": "B",
+          "expr": "time()-docpilot_upload_cleanup_last_success",
+          "legendFormat": "time()-docpilot_upload_cleanup_last_success"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      }
+    },
+    {
+      "title": "上次释放与桶目录占用及偏差",
+      "type": "timeseries",
+      "id": 11,
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "docpilot_upload_cleanup_bytes",
+          "legendFormat": "cleanup_bytes"
+        },
+        {
+          "refId": "B",
+          "expr": "docpilot_upload_disk_physical_bytes",
+          "legendFormat": "disk_physical_bytes"
+        },
+        {
+          "refId": "C",
+          "expr": "docpilot_upload_disk_difference_bytes",
+          "legendFormat": "disk_difference_bytes"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      }
+    },
+    {
+      "title": "清理失败与配额拒绝（近一小时）",
+      "type": "timeseries",
+      "id": 12,
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "contract-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "docpilot_upload_cleanup_consecutive_failures",
+          "legendFormat": "cleanup_consecutive_failures"
+        },
+        {
+          "refId": "B",
+          "expr": "increase(docpilot_upload_cleanup_failures_total[1h])",
+          "legendFormat": "increase(docpilot_upload_cleanup_failures_total[1h])"
+        },
+        {
+          "refId": "C",
+          "expr": "increase(docpilot_upload_quota_rejections_total[1h])",
+          "legendFormat": "increase(docpilot_upload_quota_rejections_total[1h])"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      }
     }
   ]
 }

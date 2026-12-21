@@ -17,7 +17,7 @@ def provision(private):
     folder = private / "async"
     folder.mkdir(mode=0o700)
     for key in ("writer", "archive", "cleaner", "auditor", "python",
-                "pg_front", "pg_worker", "pg_relay", "mq_worker", "mq_relay"):
+                "pg_cleanup", "pg_front", "pg_worker", "pg_relay", "mq_worker", "mq_relay"):
         value = secrets.token_hex(24)
         if key.startswith("mq_"):
             value = f"amqp://upload_{key[3:]}:{value}@rabbitmq:5672/contracts"
@@ -38,6 +38,23 @@ def execute(s, text, **variables):
     opts = [arg for k, v in variables.items() for arg in ("-v", k + "=" + v)]
     return s.compose("exec", "-T", "postgres", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
                      "-U", "postgres", "-d", "contracts", *opts, data=text.encode(), timeout=100)
+
+
+def cleaner_role(s):
+    password = secret(s, "pg_cleanup")
+    return f"""
+CREATE ROLE upload_sweeper LOGIN CONNECTION LIMIT 2 PASSWORD '{password}';
+GRANT CONNECT ON DATABASE contracts TO upload_sweeper;
+GRANT USAGE ON SCHEMA uploads TO upload_sweeper;
+GRANT SELECT ON uploads.cleanup_candidates TO upload_sweeper;
+GRANT EXECUTE ON FUNCTION uploads.cleanup_step(uuid,bigint,timestamptz,text,boolean) TO upload_sweeper;
+"""
+
+
+def install_cleanup(s):
+    require(position(s) == "async|go|shared|shared", "Unexpected event ownership")
+    migration = (SOURCE / "migrations/009.sql").read_text()
+    execute(s, "BEGIN; SET LOCAL lock_timeout='10s';\n" + migration + "\n" + cleaner_role(s) + "\nCOMMIT;")
 
 
 def install(s):
@@ -65,8 +82,10 @@ SET LOCAL ROLE upload_migrator;
     body.extend((SOURCE / name).read_text() for name in ("roles.sql", "async_roles.sql"))
     shared = (SOURCE / "shared.sql").read_text().replace(
         r"\ir migrations/008.sql", (SOURCE / "migrations/008.sql").read_text())
+    shared = shared.replace(r"\ir migrations/009.sql", (SOURCE / "migrations/009.sql").read_text())
     require(shared.count("BEGIN;") == 1 and shared.count("COMMIT;") == 1, "Check SQL boundaries")
     body.append(shared.replace("BEGIN;", "").replace("COMMIT;", ""))
+    body.append(cleaner_role(s))
     body.append("""
 GRANT upload_document_writer TO document_service;
 GRANT USAGE ON SCHEMA uploads TO contracts;
@@ -100,6 +119,7 @@ def position(s):
 
 def empty(s):
     require(sql(s, """SELECT NOT EXISTS (SELECT FROM uploads.event_backlog)
+        AND NOT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory' AND objid=428191 AND granted)
         AND NOT EXISTS (SELECT FROM uploads.dispatches WHERE state NOT IN ('accepted','stopped'))
         AND NOT EXISTS (SELECT FROM uploads.sessions WHERE state IN
         ('receiving','submitting','unknown','legacy_pending','queued','retry','blocked'))

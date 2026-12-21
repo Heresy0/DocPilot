@@ -27,6 +27,8 @@ def collect(s):
     if backup.exists():
         rows.append(f'docpilot_last_backup_seconds {int(json.loads(backup.read_text())["time"])}')
     model = s.config()["services"]
+    from cleanup import samples
+    rows.extend(samples(s, model["uploads"], sample))
     targets = {k for k, spec in model.items() if spec.get("restart") == "unless-stopped"}
     ids = {}
     for line in s.compose("ps", "--format", "{{.ID}} {{.Service}} {{.State}}").splitlines():

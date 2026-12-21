@@ -56,11 +56,14 @@ func (b *Bucket) Sweep(ctx context.Context, prefix, key string, apply bool) (int
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	n := 0
+	if !strings.HasPrefix(prefix, "uploads/v1/") || !strings.HasSuffix(prefix, "/") || (key != "" && !strings.HasPrefix(key, prefix)) {
+		return 0, errors.New("invalid cleanup scope")
+	}
 	for o := range b.client.ListObjectsIter(ctx, bucket, minio.ListObjectsOptions{WithVersions: true, Recursive: true, Prefix: prefix}) {
 		if o.Err != nil {
 			return n, o.Err
 		}
-		if o.VersionID == "" {
+		if !strings.HasPrefix(o.Key, prefix) || o.VersionID == "" || o.VersionID == "null" {
 			return n, errors.New("missing version")
 		}
 		n++
@@ -71,18 +74,15 @@ func (b *Bucket) Sweep(ctx context.Context, prefix, key string, apply bool) (int
 		}
 	}
 	if key == "" {
-		return n, nil
-	}
-	if !strings.HasPrefix(key, prefix) {
-		return n, errors.New("invalid cleanup key")
+		return n, ctx.Err()
 	}
 	core := minio.Core{Client: b.client}
 	for o := range b.client.ListIncompleteUploads(ctx, bucket, key, true) {
 		if o.Err != nil {
 			return n, o.Err
 		}
-		if o.Key != key {
-			continue
+		if o.Key != key || o.UploadID == "" {
+			return n, errors.New("invalid multipart listing")
 		}
 		n++
 		if apply {

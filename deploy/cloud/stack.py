@@ -26,6 +26,8 @@ PACKAGES.update({k: "ghcr.io/heresy0/docpilot-" + k for k in GO.values()})
 
 
 def component(service):
+    if service == "upload-cleaner":
+        return "uploads"
     return GO.get(service, "frontend" if service == "frontend" else "api")
 
 
@@ -199,6 +201,8 @@ def fingerprint():
             if path.is_file() and (path.suffix in (".sql", ".json", ".yml", ".yaml", ".sh", ".py")
                                    or path.name in ("Caddyfile", "Caddyfile.ssh")):
                 files.append(path.relative_to(ROOT / "deploy").as_posix())
+    files.append("cloud/tests/restore_probe.py")
+    files.extend("cloud/systemd/" + p.name for p in (ROOT / "deploy/cloud/systemd").glob("docpilot-cleanup.*"))
     digest = hashlib.sha256()
     for name in sorted(set(files)):
         digest.update(name.encode() + b"\0" + (ROOT / "deploy" / name).read_bytes() + b"\0")
@@ -269,7 +273,7 @@ class Stack:
     def check(self):
         model = self.config()
         services = model["services"]
-        require(model["name"] == self.project and set(services) == set(INFRA) | set(APPS) | {"migrate", "vector-init"},
+        require(model["name"] == self.project and set(services) == set(INFRA) | set(APPS) | {"migrate", "vector-init", "upload-cleaner"},
                 "Unexpected project/profile")
         for kind in ("volumes", "networks"):
             require(all(not v.get("external") and v["name"].startswith(self.project + "_")
@@ -292,7 +296,7 @@ class Stack:
             require(not spec.get("build") and "@sha256:" in spec["image"] and spec.get("mem_limit")
                     and not spec.get("privileged") and spec.get("network_mode") != "host",
                     f"Unexpected runtime configuration for {name}")
-            if name in (*APPS, "migrate", "vector-init"):
+            if name in (*APPS, "migrate", "vector-init", "upload-cleaner"):
                 expected = self.images[component(name)]
                 require(spec["image"] == expected, f"Unapproved image for {name}")
             else:
@@ -307,7 +311,9 @@ class Stack:
         api = services["api"]["environment"]
         require(services["frontend"]["environment"]["UPLOAD_UPSTREAM"] == "uploads:8080"
                 and api["CONTRACT_UPLOAD_MANAGED"] == "1", "Upload routing mismatch")
-        for name, keys in {"uploads": {"writer", "pg_front"}, "upload-worker": {"archive", "pg_worker", "mq_worker"},
+        require(services["upload-cleaner"].get("restart") == "no"
+                and services["upload-cleaner"]["command"] == ["clean"], "Unsafe cleanup defaults")
+        for name, keys in {"upload-cleaner": {"cleaner", "pg_cleanup"}, "uploads": {"writer", "pg_front"}, "upload-worker": {"archive", "pg_worker", "mq_worker"},
                            "upload-relay": {"pg_relay", "mq_relay"}}.items():
             spec = services[name]
             require({item["source"] for item in spec["secrets"]} == keys and spec["read_only"]
