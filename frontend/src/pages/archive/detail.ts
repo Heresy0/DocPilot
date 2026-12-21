@@ -9,7 +9,7 @@ import { ocrReview, retryTask } from './actions.ts';
 import { amendments } from './amendments.ts';
 import { structured } from './structured.ts';
 import { comparable, compareVersions } from './diff.ts';
-import { recordForm, versionForm } from './forms.ts';
+import { recentUploads, recordForm, versionForm } from './forms.ts';
 
 function fieldGrid(record: Fields) {
   return html`<dl class="fields-data">${(Object.keys(fieldLabels) as Array<keyof Fields>).map(key =>
@@ -128,7 +128,10 @@ export function openDetail(app: Workspace, owner: AbortSignal, id: string, chang
         </div>
         ${tabs(['概览', '版本记录', '结构化字段', '补充协议'], tab, switchTab)}
         <div class="dialog-content"></div>
-        <footer class="actions">${writable && button(html`${icon('upload',16)}上传版本`, uploadVersion)}
+        <footer class="actions">
+          ${writable && (app.config.upload_service || app.config.upload_paused) &&
+            button('我的上传',()=>recentUploads(app,signal,detail,reload),'text-button')}
+          ${writable && button(html`${icon('upload',16)}上传版本`, uploadVersion)}
           ${current && button(html`${icon('magic',17)}分析当前合同`, () => ask(), 'button primary')}</footer>`);
       const body = find(modal.root, '.dialog-content');
       if (tab === '补充协议') {

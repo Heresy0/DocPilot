@@ -5,6 +5,8 @@ on:
     paths:
       - 'backend/**'
       - 'frontend/**'
+      - 'services/go/**'
+      - 'api-contracts/**'
       - 'docs/**'
       - 'deploy/**'
       - 'scripts/**'
@@ -22,6 +24,67 @@ permissions:
   contents: read
 
 jobs:
+  go-uploads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: resume_test
+          POSTGRES_PASSWORD: ephemeral_merge_test
+        ports: ['5432/tcp']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d resume_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    defaults:
+      run:
+        working-directory: services/go
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: services/go/go.sum
+      - name: Check Go formatting
+        run: |
+          files="$(gofmt -l cmd internal)"
+          if [ -n "$files" ]; then
+            printf 'Run gofmt on these files:\n%s\n' "$files"
+            exit 1
+          fi
+      - run: go vet -mod=readonly ./...
+      - name: Check Go races and interrupted merges against PostgreSQL and MinIO
+        env:
+          DP_TEST_PG: 127.0.0.1:${{ job.services.postgres.ports[5432] }}
+          DP_TEST_PG_PASSWORD: ephemeral_merge_test
+        run: |
+          set -euo pipefail
+          export DP_TEST_MINIO_ROOT="$(openssl rand -hex 24)"
+          export DP_TEST_WRITER="$(openssl rand -hex 24)"
+          fixture=$(docker run -d --rm -p 127.0.0.1::9000 \
+            -e MINIO_ROOT_USER=dp-test-root -e MINIO_ROOT_PASSWORD="$DP_TEST_MINIO_ROOT" \
+            -e MINIO_BROWSER=off -e DP_TEST_WRITER \
+            -v "$GITHUB_WORKSPACE/deploy/docker/staging-writer.json:/writer.json:ro" \
+            milvusdb/minio:RELEASE.2024-12-18T13-15-44Z minio server /data)
+          trap 'docker stop "$fixture" >/dev/null' EXIT
+          export DP_TEST_MINIO="$(docker port "$fixture" 9000/tcp)"
+          # Docker may accept and then reset the first connection before MinIO is ready.
+          curl -fsS --max-time 3 --retry 20 --retry-all-errors --retry-delay 1 \
+            "http://$DP_TEST_MINIO/minio/health/ready"
+          docker exec "$fixture" sh -ec '
+            mc alias set lab http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
+            mc ready lab
+            mc mb lab/contract-staging
+            mc version enable lab/contract-staging
+            mc admin policy create lab testwriter /writer.json
+            mc admin user add lab upload-writer "$DP_TEST_WRITER" >/dev/null
+            mc admin policy attach lab testwriter --user upload-writer
+          '
+          go test -mod=readonly -race -count=1 ./...
+
   contract-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -357,6 +357,8 @@ dialog::backdrop { background: #18223943; }
 .diff mark { white-space: nowrap; }
 .diff.before mark { background: #fbe2de; text-decoration: line-through; }
 .diff.after mark { background: #ddf3e5; color: #216348; }
+.upload-consent { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; font-size: 13px; line-height: 1.6; }
+.upload-consent input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 2px 0; accent-color: var(--accent); }
 .upload-area { border-radius: 10px; border: 1px dashed #c4bfe6; background: #f8f7ff; color: var(--accent); padding: 22px 14px; display: grid; justify-items: center; gap: 10px; margin: 20px 0; }
 .upload-area span { color: var(--muted); font-size: 12px; }
 .scan-sheet { background: #f6f6f4; font: 17px/1.9 SimSun,serif; padding: 24px; margin: 16px 0; }
