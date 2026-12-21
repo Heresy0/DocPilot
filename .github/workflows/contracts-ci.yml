@@ -70,7 +70,9 @@ jobs:
             milvusdb/minio:RELEASE.2024-12-18T13-15-44Z minio server /data)
           trap 'docker stop "$fixture" >/dev/null' EXIT
           export DP_TEST_MINIO="$(docker port "$fixture" 9000/tcp)"
-          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 "http://$DP_TEST_MINIO/minio/health/ready"
+          # Docker may accept and then reset the first connection before MinIO is ready.
+          curl -fsS --max-time 3 --retry 20 --retry-all-errors --retry-delay 1 \
+            "http://$DP_TEST_MINIO/minio/health/ready"
           docker exec "$fixture" sh -ec '
             mc alias set lab http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
             mc ready lab
