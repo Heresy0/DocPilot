@@ -188,8 +188,7 @@ func Register(ctx context.Context, tx pgx.Tx, in Submission) (*Receipt, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO public.contract_outbox(id,task_id,kind,available_at)
- VALUES($1,$2,'index',now())`, uuid.New(), r.TaskID)
+	_, err = tx.Exec(ctx, "SELECT uploads.enqueue_initial($1,$2)", uuid.New(), r.TaskID)
 	if err != nil {
 		return nil, err
 	}

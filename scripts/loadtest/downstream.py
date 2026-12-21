@@ -63,8 +63,8 @@ def row(s, lib, data, cid="", expected=1):
 
 def stats(r):
     return query(f"""SELECT t.id,t.stage,t.status,t.attempts,
-      (SELECT count(*) FROM contract_outbox o WHERE o.task_id=t.id AND o.published_at IS NULL) AS pending,
-      (SELECT count(*) FROM contract_outbox o WHERE o.task_id=t.id) AS events,
+      (SELECT count(*) FROM uploads.document_events o WHERE o.task_id=t.id AND o.published_at IS NULL) AS pending,
+      (SELECT count(*) FROM uploads.document_events o WHERE o.task_id=t.id) AS events,
       (SELECT count(*) FROM contract_versions v WHERE v.id=t.version_id) AS versions,
       (SELECT count(*) FROM contract_tasks c WHERE c.version_id=t.version_id) AS tasks
       FROM contract_tasks t WHERE id='{UUID(r["task_id"])}'""")[0]
@@ -82,7 +82,10 @@ def done(r, status, attempts):
 
 def transport(s, lib, service):
     data = document(service)
-    assert sql("SELECT count(*) FROM contract_outbox WHERE published_at IS NULL") == "0"
+    assert (
+        sql("SELECT count(*) FROM uploads.document_events WHERE published_at IS NULL")
+        == "0"
+    )
     with interrupted(service):
         path, up, r = row(s, lib, data)
         assert current(s, path)["counts"] == {"processing": 1}

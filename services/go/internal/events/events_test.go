@@ -1,9 +1,10 @@
 package events
 
 import (
-	"github.com/google/uuid"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestImportSchema(t *testing.T) {
@@ -65,5 +66,10 @@ func TestRouting(t *testing.T) {
 	}
 	if _, err := DocumentEvent(id, task, "index", "index", "contract.import.single"); err == nil {
 		t.Fatal("arbitrary target")
+	}
+	for _, values := range [][2]string{{"failed", "custom.queue"}, {"custom.queue", "index"}, {"index", ""}, {"", "parse"}} {
+		if _, err := DocumentEvent(id, task, values[0], values[1], ""); err != ErrEnvelope {
+			t.Fatal("unknown document stage or kind", values)
+		}
 	}
 }

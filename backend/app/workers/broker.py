@@ -9,6 +9,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 
 from ..db.contracts import ContractOutbox, ContractTask, utcnow
+from .outbox import DocumentWritesPaused
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +147,10 @@ def run_consumer(worker, broker_url, *, queue_name="contract.documents", poll_se
                         connection.process_data_events(time_limit=poll_seconds)
                     elif handle_delivery(channel, method.delivery_tag, body, run_with_heartbeat):
                         connection.sleep(poll_seconds)
+        except DocumentWritesPaused:
+            # Closing a channel returns its unacked delivery to the broker.
+            logger.warning("contract_event_writes_paused")
+            time.sleep(poll_seconds)
         except (AMQPError, OSError, OperationalError) as error:
             logger.warning("contract_queue_disconnected error_type=%s", type(error).__name__)
             time.sleep(poll_seconds)

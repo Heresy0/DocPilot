@@ -4,6 +4,8 @@ authorization, test result and object belongs to the current isolated project.
 
 import sys
 import time
+from contextlib import redirect_stdout
+from hashlib import sha256
 from pathlib import Path
 from uuid import UUID
 
@@ -58,7 +60,7 @@ def reconcile(folder, shared):
     b = UUID(read(folder, "after")["id"])
     origin = "public.outbox_events" if shared else "uploads.outbox"
     data = query(f"""SELECT d.session_id,d.kind,d.event_id,d.state,d.execution,d.generation,o.attempts,
-      o.published_at,d.queued_at,d.claimed_at,d.finished_at
+      o.published_at,o.available_at<=o.published_at AS on_time,d.queued_at,d.claimed_at,d.finished_at
       FROM uploads.dispatches d JOIN {origin} o ON o.event_id=d.event_id
       WHERE d.batch='{b}' AND d.item_revision=1 ORDER BY d.session_id""")
     assert len({r["event_id"] for r in data}) == len(data) == 100
@@ -67,10 +69,25 @@ def reconcile(folder, shared):
         r["generation"] == r["execution"] == 1
         and r["kind"] == "batch"
         and r["published_at"]
+        and r["on_time"]
         for r in data
     )
     write(folder, "imports", data)
     print("100 distinct import events and generations verified", flush=True)
+
+
+def fixed_digest(folder):
+    # Match the retained Windows baseline byte-for-byte, including line endings.
+    with (
+        (folder / "row-check-crlf.csv").open(
+            "x", encoding="utf8", newline="\r\n"
+        ) as file,
+        redirect_stdout(file),
+    ):
+        verified_rows(folder)
+    digest = sha256((folder / "row-check-crlf.csv").read_bytes()).hexdigest()
+    print("row-check-crlf.csv", digest)
+    assert digest == "54d3a757bdec386886322403d6c65e7dfa602877584d4d7d2f36b10a43c8967f"
 
 
 def main():
@@ -85,9 +102,9 @@ def main():
     reconcile(folder, "--shared" in sys.argv)
     durations(folder)
     sources(s, folder)
-    events(folder)
+    events(folder, shared="--shared" in sys.argv)
     fix(s, folder)
-    verified_rows(folder)
+    fixed_digest(folder)
 
 
 if __name__ == "__main__":

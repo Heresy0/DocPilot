@@ -1,6 +1,6 @@
 # DocPilot 上传服务
 
-单份与批量统一异步登记。客户端见 [HTTP 契约](../../api-contracts/uploads.md)，复测见[隔离步骤](../../scripts/loadtest/README.md)。保留[前三阶段基线](../../docs/architecture/go-upload-results.md)和[第四阶段同步基线](../../docs/architecture/go-resumable-results.md)。本分支不更新正式部署。
+单份与批量统一异步登记。客户端见 [HTTP 契约](../../api-contracts/uploads.md)，复测见[隔离步骤](../../scripts/loadtest/README.md)。保留[前三阶段基线](../../docs/architecture/go-upload-results.md)和[第四阶段同步基线](../../docs/architecture/go-resumable-results.md)。架构切换、故障、性能和盘点证据见[第五阶段验收](../../docs/architecture/go-async-results.md)。本分支不更新正式部署。
 
 ```mermaid
 flowchart LR
@@ -80,13 +80,48 @@ flowchart LR
 ## 同库迁移与互斥回退
 
 1. 如有旧实验分库，保持其卷与历史回执，先停止旧写入，再在只读副本按 tenant、actor、upload_id、合同、版本、摘要、大小和任务对账。已确认成功的操作不得重放。历史指纹与当前本地指纹不可混用。未决项不能用新请求键重新导入。旧分库中的业务数据不自动复制到新库，本次隔离库从空库建立。
-2. 让原 Alembic 管理 public 的合同业务表，保留已应用的 [contract0008](../../backend/migrations/versions/contract0008_upload_receipts.py) 及历史记录。在同一 PostgreSQL 数据库按次序执行 [001 至 007](migrations/)。同一维护事务内应用 [roles.sql](roles.sql) 和 [async_roles.sql](async_roles.sql)，避免暴露旧的直接写权限。不要通过独立 upload_lab DSN、外部表或第二个连接登记。隔离样例 [db.sql](../../scripts/loadtest/db.sql) 使用预置的非登录迁移角色，所有权和登录凭据分开。其密码创建方法仅限实验环境。
+2. 让原 Alembic 管理 public 的合同业务表，保留已应用的 [contract0008](../../backend/migrations/versions/contract0008_upload_receipts.py) 及历史记录。在同一 PostgreSQL 数据库按次序执行 [001 至 007](migrations/)。同一维护事务内应用 [roles.sql](roles.sql) 和 [async_roles.sql](async_roles.sql)，避免暴露旧的直接写权限。不要通过独立 upload_lab DSN、外部表或第二个连接登记。隔离样例 [db.sql](../../scripts/loadtest/db.sql) 使用预置的非登录迁移角色，所有权和登录凭据分开。其密码创建方法仅限实验环境。当前分支还需通过 [shared.sql](shared.sql) 安装 008，初始保留双表模式。
 3. 授权函数固定 pg_catalog 搜索路径，显式限定 Schema，并取消 PUBLIC 执行权。非登录函数所有者仅对授权链具备读取和行锁所需列权限。upload_front 仅有会话、清单、授权及排队写权。登记写权由非登录组 upload_registrar 在 upload_app（第四阶段）和 upload_worker（异步）间互斥切换。upload_relay 只有领取、标记、读取路由所需字段和诊断权限。upload_cleanup 仅处理清理，upload_audit 只读。独立 Python 账号需授 uploads 的 USAGE、writer_mode(boolean) 及 Relay 的 flow_gate() 执行权。生产应用账号不得是所有者。
 
 4. 同一个合同 MinIO 启用正式桶版本控制，另建私有 contract-staging 并启用版本控制。权限模板见[接收](../../deploy/docker/staging-writer.json)、[归档](../../deploy/docker/staging-archive.json)、[清理](../../deploy/docker/staging-cleaner.json)、[盘点](../../deploy/docker/staging-auditor.json)。管理员初始化脚本仅在隔离环境验证。接收账号无正式桶写权限，归档账号无正式删除权限。切换前核对原件目录和现有 Python 读取/恢复行为。
 5. 在同步基线先验证原件、权限和委托。停止旧入口新写入，核对接收中、登记中、结果不明的操作及候选。用管理账号在合同主库执行 `psql -v target=paused -f services/go/switch.sql`，排空后执行同一脚本 `target=async`，再启用对应前端和两类消费者。模式行的共享锁与切换排他锁互斥。旧暂存会话没有委托就不派发。启用异步后 API 永久拒绝 /submit，发生故障不能换路。
 6. 5A 先由 Python 独占文档发件。只读比对通过后将 `uploads.flow.document_owner` 从 python 改为 paused，停旧发布器并禁用拉起，核对未发、延迟及可能确认未写回的记录，再改 go。原 Python 文档消费者保持运行。交回 Python 时反向执行，确保所有 Go 实例都已停止发布该来源。模式锁等待在途旧表事务结束。
 7. **暂停与回退** 可单独将 batch_admit、batch_publish、batch_consume 依次关停，单份对应 single_*。整体回退先停两类 admit，优先用现有 Worker 排空。确实不能执行的行由用户取消或撤销后逐项核对主库、文档任务、候选和租约。不得对未决派发直接改写状态。暂停后脚本拒绝带在途登记或有效异步派发切回同步。确认文档仍写兼容表，再用 `target=go` 恢复第四阶段程序、前端与权限，或满足旧流程条件后用 `target=legacy` 回到 Python。保留新会话的只读核对能力，不向旧实现重交。`resolve.sql` 仅供核对后的原同步超时记录。所有回退保留表、对象版本、队列和回执。
+
+## 统一事件表与双读期
+
+5B 将两个写入选择器放在 `uploads.event_sources`。它们决定提交到哪一张表，发布权仍由 `uploads.flow` 控制。Go 新二进制需要先安装 [008](migrations/008.sql)。在 007 的双表环境中由合同库管理员执行 `psql -X -f services/go/shared.sql`。脚本在一笔事务内按 `upload_migrator` 身份创建对象、收回临时权限并发放调用权限，重复执行保留选择器、已发布记录和在途事件。先在维护窗口检查表、函数所有者和锁等待。没有该迁移时，旧 Python 服务可继续用原表。
+
+- 按需把非登录组 `upload_document_writer` 授予需要创建文档事件及查询积压的 Python 服务账号。生产身份应与表所有者分离，不能使用实验管理员。应用不持有切表权限。Go API 与 Worker 只用 `enqueue_import` 提交本事务产生的派发。只有当前登记角色能用 `enqueue_initial` 为本事务新建的任务发送初始事件。Python 通过 [outbox.py](../../backend/app/workers/outbox.py) 在任务事务里刷新状态并调用 `enqueue_document`。函数从任务、版本取租户，重试、OCR 复核、回收过期租约、错误路由和阶段切换均走此入口。旧版本回退需要的旧表授权保留，触发器拒绝写错表。
+- `public.outbox_events` 以 `event_id` 唯一标识。`single` 和 `batch` 绑定会话、派发代次与死信标记，后者多带批次和行修订。`document` 绑定任务和 `index` 或 `failed`。类型化列不含任意路由、文件或用户令牌。初始事件与同一任务之后的合法重试具有不同 ID。发布器识别契约版本 1，隔离未知类型或版本并输出事件 ID。`uploads.import_events` 和 `uploads.document_events` 同时查看旧表和统一表，`shared` 表示实际来源。积压按未发、可见时间和租约分类，未来到期和确认未知都属于待核对项，不能再补一条。
+- Relay 按到期时间在两张物理表中择取事件。统一表与旧导入表使用相同的短事务，条件更新领取代次，提交后再发布。过期或已被接管的确认不能写回。旧文档表保持原协议。消息路由以当前任务阶段为准。监控 `contract_event_backlog{source,kind,state}` 的 due、delayed、leased、expired、isolated，零行时该组合没有样本。`contract_event_oldest_seconds` 以相同维度给出到期、租用中和租约过期事件中最早一项的等待秒数。原 `contract_outbox_due` 合计各来源到期且尚未发布的文档事件，含在途及过期租约，排除隔离项。未知消息单独核对，不自动重放。
+
+- 领取与写入确认按主库时间判断。主库时钟回拨到可投递时间之前时，确认不能回填成更早的时间。短租约保留未决状态，过期后按原事件 ID 重投。旧文档表回滚当次投递事务。Broker 可能已收到消息，消费者必须继续幂等。日志中出现负的 `lag_ms` 时核对服务、数据库和虚拟机时钟，并按同一事件 ID 复查确认。不要修改原始时间戳。
+- 空轮询间隔为单份 10 毫秒、文档 50 毫秒、批量 100 毫秒。单份和文档先查到期候选，批量先检查开启状态和文档容量。若排队、执行中的文档任务数达到 `document_backlog_limit`，只查可发死信的部分索引。预查仅允许跳过本轮。领取时在事务内再次锁定开关，单份与文档按实际所在表检查租约或行锁。批量还须在调度锁内重新计算全局在途、每批额度和文档容量。死信不消耗处理额度，仍须遵守投递开关、到期时间和租约。
+
+### 切换与撤回
+
+1. 两个选择器初始都为 `legacy`。先更新 Go Relay、API、Import Worker 以及 Python 写入、指标与恢复程序。验证旧表能正常收发后，按上节把文档发布权交给 Go，核对所有旧实例退出。安装 008 不会主动切表。
+2. 先停止相应新写入并等在途请求完成。用下列命令逐步切换，每一步都核对脚本末尾的分来源总数、未发、未来到期、租约和隔离清单。旧事件在原表投递。导入切换后先恢复单份和批量，验证导入写新表、文档写旧表。再暂停新登记、文档复核和重试，等在途 Worker 结束后单独切文档。写入函数在事务里共享锁定选择器，切表用排他锁。禁止跳过 paused 或在一个操作内同时切两个来源。暂停期间越过入口的写入将回滚。
+3. 需要回退一类时，再对该来源执行 `paused`，核对后改为 `legacy`。保留双读和 Go Relay，按原 ID 排空已写入新表的事件。不得拷回旧表、改早到期时间、清空队列或删除旧适配器。若 Go 不可用，保持未发并告警。新表不再写文档且未发和租约均为零，才能按上节交回 Python。两类写入都回旧表、所有未决登记核明后，才允许回到同步模式。适配器的退役和历史清理需另行评审。
+
+```powershell
+psql -X -v source=import -v target=paused -f services/go/destination.sql
+psql -X -v source=import -v target=shared -f services/go/destination.sql
+psql -X -v source=document -v target=paused -f services/go/destination.sql
+psql -X -v source=document -v target=shared -f services/go/destination.sql
+```
+
+```sql
+SELECT * FROM uploads.event_sources;
+SELECT * FROM uploads.event_backlog ORDER BY origin,kind,state;
+SELECT event_id,kind,shared,available_at,lease_until,isolated_at FROM uploads.import_events
+ WHERE published_at IS NULL OR lease_until IS NOT NULL;
+SELECT id,kind,shared,available_at,lease_until,isolated_at FROM uploads.document_events
+ WHERE published_at IS NULL OR lease_until IS NOT NULL;
+SELECT event_id,event_type,schema_version,isolated_at,last_error FROM public.outbox_events
+ WHERE isolated_at IS NOT NULL;
+```
 
 ## 清理与盘点
 

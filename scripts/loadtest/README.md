@@ -57,6 +57,7 @@ Pop-Location
 python scripts/loadtest/lab.py up -d --no-build --pull never --wait postgres
 python scripts/loadtest/lab.py run --rm --no-deps migrate
 python scripts/loadtest/lab.py db
+python scripts/loadtest/lab.py db-shared
 # 只在新实验的独立 PostgreSQL 开启事务提交时间。重启该容器后等就绪
 python scripts/loadtest/lab.py exec -T postgres psql -U contracts -c "ALTER SYSTEM SET track_commit_timestamp='on'"
 python scripts/loadtest/lab.py restart postgres
@@ -87,15 +88,37 @@ python scripts/loadtest/async_checks.py
 python scripts/loadtest/async_rollback.py
 ```
 
+- [async_transactions.py](async_transactions.py) 的 pressure 用例在合成批量的第 3 次失败后暂停批量消费。让第 4 次消息先发至 RabbitMQ，再暂停文档投递，以一份真实任务占满临时设为 1 的文档额度。验证普通批量不被领取、死信正常投递。最后恢复原阈值和开关，明确重新授权、重放并核对三项结果。仅在无其他文档待办的独立实验中运行。
 - [async_checks.py](async_checks.py) 先核对模式和开关，串行检查网关公开字段、真实登录、单份 PDF/DOCX/扫描件、原件下载和权限链，历史顺序、跳号冲突、两次事务、丢响应、双队列、发布异常、消费者退出和死信。[async_boundaries.py](async_boundaries.py) 在五种登记写入后逐一强制回滚。每次通过非事务序列确认两路确实触发，并对照合同最新版本号、原件候选和业务表。另有 [async_storage.py](async_storage.py) 重放暂存丢失、替换、正式对象不符、本地损坏和恢复，minio 复跑实际 SDK、请求校验和最小访问权限。包含 Python 原投递用例及独占小队列触发的真实否定确认。身份探针临时将隔离 realm 的令牌寿命调至 5 秒，每次签发后立即还原并检查，仅测试中的服务角色会短暂失去验证函数执行权。提交故障探针只在隔离 Worker 的单连接测试池对登记事务丢弃成功响应，保留原主库结果。检查各自日志，失败时先恢复开关并核对在途派发。
 - Chrome 只访问隔离回环地址。使用系统 Chrome 或指定 CHROME_BIN。脚本覆盖分片中断和刷新、修正行、清单导出、关闭浏览器后重新登录。不复用系统浏览器配置。合成委托只针对当前行，关闭页面不等同撤销。
 - [async_rollback.py](async_rollback.py) 关闭准入，取消未决测试行，切回同步二进制，重投旧消息，核对权限、存量回执、原件及新操作，再恢复异步。它需要预先创建并停止的 uploads-sync。不得替换为线上接口。
 
-## 百份清单与交互性能
+## 5B 统一事件表联测
 
-`$sample` 仅指向上一轮已确认的合成百份目录，包含校验过的 case-*、baseline-* 文件和清单。仅复用公开合成内容。新实验自动生成库、密钥、批次和目标。性能组连续运行时禁止交叉注入故障、清理或重启。测量前单独确认主库已开启 track_commit_timestamp。
+从已保存的 5A 现场继续时，先排空并核对两个旧表。执行 `python scripts/loadtest/lab.py db-shared`，装入本阶段的二进制并重启实验中的 API、Worker 和 Go Relay。首次建立新实验已在启动步骤安装 008。重复执行只更新对象定义和权限，原有数据与写入选择器保持不变。不要重建实验项目。先在旧表模式运行 `single.py`、`async_transactions.py` 和 `async_rollback.py`。确认文档发布权为 go，两个选择器均为 legacy，所有通道开启且业务队列已排空。
 
 ```powershell
+python scripts/loadtest/shared_handoff.py
+python scripts/loadtest/shared_documents.py
+python scripts/loadtest/shared_drill.py
+python scripts/loadtest/async_checks.py --shared
+python scripts/loadtest/stream_slots.py
+python scripts/loadtest/async_hundred.py $sample --shared
+```
+
+- [shared_drill.py](shared_drill.py) 在空闲的 shared 实验库内运行恢复演练实际使用的积压查询和释放 SQL。合成两个合同、六个未发事件，核对仅指定合同的两条允许释放的事件变为到期，保留租约、隔离和无关事件。整笔事务回滚，不启动另一个项目。
+- [shared_handoff.py](shared_handoff.py) 要求初始状态为两张旧表。它按导入、文档顺序切换和分别回退，在每次切换前保留两边的到期、延迟、未写回确认和已发样本，模拟文档写入方持锁并回滚，核验 Python 待发检查、恢复扫描、积压指标、ID、投递时间及业务结果。两条故意构造的未知消息应一直隔离，不能把它们记为正常排空。末态为两类 shared。
+- [shared_documents.py](shared_documents.py) 只在业务队列为空时暂停文档消费者。用同一实验的临时进程接收五个指定任务，分别触发阶段交接、暂时失败、永久失败、租约过期和错误队列重新路由。经 HTTP 验证暂停、重试和重复重试后恢复消费。OCR 复核另由 single、history 和百行回归覆盖。两类已切到 shared 的现场可从此项开始。
+- [stream_slots.py](stream_slots.py) 使用同一实验内的临时 Go API 进程，独立名称、无宿主端口，分别配置每类 1 路和 2 路。先占满批量，再保持单份传输，对两类超额请求检查 429 与 Retry-After。按提示退避后再传，原应用实例检查所有会话的暂存结果，并确认零登记。此测试不测多副本容量，性能三组仍为一个服务实例。
+- `lab.py destination import paused` 和 `lab.py destination import legacy` 可依次切回旧导入表，文档单独指定 `document`。正式操作前按[切换与撤回](../../services/go/README.md#切换与撤回)核对在途事务和租约。旧表排空后保留适配器。同步回退探针要求两个选择器都已回到 legacy。
+- 如需精确复现切换前的版本，使用 `7de7ff2` 的文档和程序。本分支的 `async_checks.py` 无标志时要求 008 已安装且两个选择器仍为 legacy。百行程序也须与当前写入选择器一致，传 `--shared` 才查新表。
+
+## 百份清单与交互性能
+
+`$sample` 仅指向上一轮已确认的合成百份目录，包含校验过的 case-*、baseline-* 文件和清单。仅复用公开合成内容。新实验自动生成库、密钥、批次和目标。性能组连续运行时禁止交叉注入故障、清理或重启。测量前单独确认主库已开启 track_commit_timestamp。每组将两个写入选择器、通道和批量上限记录在 config.json，三组配置不一致时汇总会拒绝对比。
+
+```powershell
+# 在 legacy 选择器下使用下一行，shared 已在上节跑过百行
 python scripts/loadtest/async_hundred.py $sample
 python scripts/loadtest/async_benchmark.py ordinary $sample
 python scripts/loadtest/async_benchmark.py mixed $sample
@@ -106,6 +129,8 @@ python scripts/loadtest/async_report.py $ordinaryDirectory $mixedDirectory $back
 
 - 百份使用原计数口径，分别核验 100 行、95 份登记或复用、5 条无效、90 个初始文档事件及 5 次复核。修正样本单列。
 - 每组固定预热两次，随后 3 个 100 秒窗口，每 5 秒依次执行列表、全文、比较及 1 次独立上传。新增和复用交替，各 30 次。混合组每轮同时上传 100 份新增合同，等待清空后开始下一轮。积压组先停批量投递和消费，依次提交 10 批，确证主库 1000 项已排队、零受理后同时恢复。窗口后继续跟踪直至全部发布。不得把派发持久化记为已登记。
+- 要复现 5B 性能组，先核实 `dp-async-f6b8572` 实验里两个选择器都为 shared、所有开关开启、没有等待的文档和派发。在隔离库记录 `uploads.flow`，仅在这三组期间把 `document_backlog_limit` 从 12 调到 2，完成排空与核对后还原。5A 性能、故障与百行回归用原值 12。性能汇总只在预定 5 秒间隔、至少三轮每轮二十次、无失败、全部新增就绪且千份初始受理为零的情况下判定目标。缩短时间的冒烟检查另记。
+- 报告中的 `before_queue` 从客户端发起计到数据库排队时间戳，含退避。时钟异常且不能拆分的样本仍计入总耗时。`cpu_mean_by_service` 为各容器窗口内 CPU 样本均值，`db_rollbacks_per_s` 从首末样本的全库事务计数估算，含空轮询与窗口间隔，不能用来统计业务失败。
 - 真实延迟按操作键校对。每个单份操作前后各向主库取 5 个时钟样本，采用往返最短的样本校正客户端起点。登记终点为已受理派发表行的提交时间，新增就绪时间取成功任务最后提交。客户端记录每次尝试、429 等待和错误。报告按操作统计失败，百分位按最近秩，分别列入样本数。若时钟跳变或出现负耗时，校准按排队、领取、提交的因果顺序以及 HTTP 起止约束筛选可能的偏移分段，取最晚可行提交。同时保留从首次上传到最后一次派发前和查询确认的上下界。无法求解时采用单调时间上界并留空无法分解的字段。文件夹还保存实时系统统计、排队确认、每个窗口结束时的积压及逐项对账。输出文件均在实验目录，请勿整包分享。
 
 ## 既有离线题集
@@ -131,5 +156,7 @@ python scripts/loadtest/lab.py run --rm --no-deps reconcile
 python scripts/loadtest/lab.py exec -T api python -m backend.app.contracts originals --mode check
 python scripts/loadtest/lab.py stop
 ```
+
+若系统时钟回拨，确认时间可能早于可投递时间。逐项对账和盘点均保留严格时间断言，在输出业务核对和双副本证据后报告失败。按事件 ID 比对主库提交、原始投递日志、任务与代次，单独记录时钟异常。不得修订主库时间戳来消除历史失败。
 
 清理按每次最多 500 个会话执行，按需重复预览与应用。盘点只读，故障注入产生的未引用候选和隔离项需与已登记版本分开统计。停止仅针对指定实验，保留卷、镜像和原始结果。不要执行 down -v 或全局清理。历史分库检查脚本 legacy.py 仅针对上次已停用的合成实验，常规验收无需运行。

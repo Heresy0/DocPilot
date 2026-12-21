@@ -96,6 +96,51 @@ def run(args, *, capture=False, stdin=None):
     if args == ["init"]:
         initialize()
         return
+    if args == ["db-shared"]:
+        cmd = (ROOT / "services/go/shared.sql").read_text("utf8")
+        # The lab already mounts this worktree's migrations read-only.
+        run(
+            [
+                "exec",
+                "-T",
+                "postgres",
+                "psql",
+                "-X",
+                "-U",
+                "contracts",
+                "-d",
+                "contracts",
+            ],
+            stdin=cmd.replace(r"\ir migrations/008.sql", r"\i /migrations/008.sql"),
+        )
+        return
+    if (
+        len(args) == 3
+        and args[0] == "destination"
+        and args[1] in ("import", "document")
+        and args[2] in ("legacy", "paused", "shared")
+    ):
+        return run(
+            [
+                "exec",
+                "-T",
+                "postgres",
+                "psql",
+                "-X",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-v",
+                "source=" + args[1],
+                "-v",
+                "target=" + args[2],
+                "-U",
+                "contracts",
+                "-d",
+                "contracts",
+            ],
+            stdin=(ROOT / "services/go/destination.sql").read_text("utf8"),
+            capture=capture,
+        )
     if args == ["db"]:
         run(
             [

@@ -56,7 +56,12 @@ def idle(shared):
             == "t"
         )
     else:
-        assert sql("SELECT to_regclass('public.outbox_events') IS NULL") == "t"
+        assert (
+            sql(
+                "SELECT import_writer='legacy' AND document_writer='legacy' FROM uploads.event_sources"
+            )
+            == "t"
+        )
 
 
 def check(probe, shared):

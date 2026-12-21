@@ -31,13 +31,13 @@ from ..contracts.upload_mode import require_legacy_writer
 from ..contracts.version_diff import VersionDiffError, compare_versions
 from ..core.dependencies import Database, Identity
 from ..db.contracts import (
-    ContractOutbox,
     ContractTask,
     ContractVersion,
 )
 from ..retrieval.context import chunk_source, parent_chunks
 from ..storage.local import InvalidContractFile, store_original
 from ..storage.objects import ObjectUnavailable, verified_local
+from ..workers.outbox import enqueue
 from ..workers.worker import (
     InvalidOcrReview,
     OcrReviewUnavailable,
@@ -171,7 +171,7 @@ def upload(
     task = ContractTask(id=uuid4(), version_id=version.id)
     database.add(task)
     database.flush()
-    database.add(ContractOutbox(task_id=task.id))
+    enqueue(database, task.id)
     record_audit(database, identity, record, "contract.version_uploaded", version.id)
     database.commit()
     return version_response(version, task)

@@ -317,14 +317,13 @@ func (s *Session) dispatch(ctx context.Context, tx pgx.Tx, grantID, subject stri
 // retries retain both. The session stays protected from staging cleanup.
 func (s *Session) schedule(ctx context.Context, tx pgx.Tx, state, reason string, code int, delay time.Duration) int {
 	msg := events.Message{Schema: 1, ID: uuid.NewString(), Session: s.ID, Batch: s.batchID, Revision: s.batchRevision}
-	var due time.Time
 	err := tx.QueryRow(ctx, `UPDATE uploads.dispatches SET state=$2,reason=$3,event_id=$4,generation=generation+1,
  next_at=clock_timestamp()+$5*interval '1 millisecond',lease_until=NULL,queued_at=clock_timestamp(),changed_at=clock_timestamp()
- WHERE session_id=$1 AND state<>'accepted' RETURNING generation,next_at`, s.ID, state, reason, msg.ID, delay.Milliseconds()).Scan(&msg.Generation, &due)
+ WHERE session_id=$1 AND state<>'accepted' RETURNING generation`, s.ID, state, reason, msg.ID, delay.Milliseconds()).Scan(&msg.Generation)
 	if err != nil {
 		return databaseFailure("schedule", err)
 	}
-	if err = events.Enqueue(ctx, tx, s.tenant, msg, due, state == "dead"); err != nil {
+	if err = events.Enqueue(ctx, tx, msg); err != nil {
 		return databaseFailure("import outbox", err)
 	}
 	return setState(ctx, tx, s, state, code)

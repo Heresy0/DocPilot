@@ -30,7 +30,10 @@ def control(service, action):
     assert action in {"stop", "start", "kill"}
     command = ["docker", "--context", "desktop-linux", action]
     if action == "stop":
-        command.extend(["-t", "12"])
+        if service == "document-worker":
+            command.extend(["--signal", "SIGINT", "-t", "28"])
+        else:
+            command.extend(["-t", "12"])
     subprocess.run([*command, f"{PROJECT}-{service}-1"], check=True, timeout=50)
 
 
@@ -206,8 +209,17 @@ class Op:
         return result
 
     def expire(self):
-        sql(
-            f"UPDATE uploads.delegations SET expires_at=clock_timestamp() WHERE id='{UUID(self.grant)}'"
+        # Fault injection on just this synthetic grant. A VM wall clock step
+        # can leave created_at in the future. Shift the whole test validity
+        # interval if necessary, preserving the production duration constraint.
+        assert (
+            sql(f"""WITH cutoff AS MATERIALIZED (
+           SELECT clock_timestamp()-interval '2 seconds' AS ts)
+           UPDATE uploads.delegations SET expires_at=ts,
+              created_at=least(created_at,ts-interval '1 second')
+           FROM cutoff WHERE id='{UUID(self.grant)}'
+           RETURNING expires_at>created_at AND expires_at<clock_timestamp()""")
+            == "t"
         )
 
     def delay(self, enable, location="verified", seconds=6):

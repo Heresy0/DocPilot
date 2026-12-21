@@ -423,6 +423,17 @@ def run(source, mode, rounds, cycles):
         sql("SELECT count(*) FROM contract_tasks WHERE status IN ('queued','running')")
         == "0"
     )
+    flow = query("""SELECT single_admit,single_publish,single_consume,batch_admit,batch_publish,batch_consume,
+          document_owner,batch_per_manifest,batch_inflight,document_backlog_limit,import_writer,document_writer
+          FROM uploads.flow CROSS JOIN uploads.event_sources""")[0]
+    assert flow["document_owner"] == "go"
+    assert flow["import_writer"] == flow["document_writer"] in ("legacy", "shared")
+    assert all(flow[k] for k in flow if k.endswith(("_admit", "_publish", "_consume")))
+    assert (
+        sql("""SELECT NOT EXISTS (SELECT FROM uploads.event_backlog WHERE state<>'isolated')
+          AND NOT EXISTS (SELECT FROM uploads.dispatches WHERE state NOT IN ('accepted','stopped','dead'))""")
+        == "t"
+    )
     folder = LAB / ("async-" + mode + "-" + str(time.time_ns()))
     folder.mkdir()
     print(folder.name, flush=True)
@@ -440,6 +451,7 @@ def run(source, mode, rounds, cycles):
             "library": lib,
             "cid": cid,
             "mode": mode,
+            "flow": flow,
             "rounds": rounds,
             "cycles": cycles,
             "interval": 5,

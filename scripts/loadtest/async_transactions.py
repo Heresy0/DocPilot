@@ -185,6 +185,69 @@ def exhausted(s):
     )
 
 
+def pressure(s):
+    """A full document lane holds normal batch work but not dead letters."""
+    limit = int(sql("SELECT document_backlog_limit FROM uploads.flow"))
+    poison, held, live = Op(s, "batch"), Op(s, "batch"), Op(s, "single")
+    queue = "contract.import.batch.dead"
+    before = depths()[queue]["ready"]
+    fail([poison], True, False)
+    try:
+        # The fourth delivery may reach RabbitMQ, but only let it run after
+        # a real document task saturates the queue. No synthetic credits.
+        poison.action()
+        expect(f"""SELECT state='retry' AND attempts=3 FROM uploads.dispatches
+             WHERE session_id='{poison.sid}'""")
+        gate(batch_consume=False)
+        expect(f"""SELECT published_at IS NOT NULL FROM {IMPORT}
+             WHERE {SUBJECT}='{poison.sid}' AND generation=4""")
+        assert poison.db()["state"] == "retry"
+        sql("UPDATE uploads.flow SET document_owner='paused',document_backlog_limit=1")
+        live.action()
+        live.until("accepted")
+        assert (
+            sql(
+                "SELECT count(*) FROM contract_tasks WHERE status IN ('queued','running')"
+            )
+            == "1"
+        )
+        held.action()
+        gate(batch_consume=True)
+        dead = poison.until("dead")
+        expect(f"""SELECT published_at IS NOT NULL FROM {IMPORT}
+             WHERE {SUBJECT}='{poison.sid}' AND generation=5 AND dead""")
+        after = depths()[queue]["ready"]
+        assert after == before + 1 and dead["attempts"] == 4
+        waiting = held.db()
+        assert waiting["state"] == "queued" and not waiting["execution"]
+        assert (
+            sql(f"""SELECT attempts=0 AND published_at IS NULL FROM {IMPORT}
+             WHERE {SUBJECT}='{held.sid}'""")
+            == "t"
+        )
+    finally:
+        fail([poison], False)
+        gate(batch_consume=True)
+        sql(
+            f"UPDATE uploads.flow SET document_owner='go',document_backlog_limit={limit}"
+        )
+    live.done()
+    held.done()
+    poison.action("revoke")
+    poison.authorize()
+    poison.action("replay")
+    poison.done()
+    save(
+        "tx-pressure",
+        {
+            "dead": dead,
+            "waiting": waiting,
+            "queue": [before, after],
+            "recovered": [once(op) for op in (poison, held, live)],
+        },
+    )
+
+
 def race(s):
     base = Op(s, "single")
     base.action()
@@ -222,6 +285,6 @@ def race(s):
 
 if __name__ == "__main__":
     client = token("writer")
-    for test in [verify_trace, rollback, exhausted, race]:
+    for test in [verify_trace, rollback, exhausted, pressure, race]:
         test(client)
         print(test.__name__, "passed", flush=True)

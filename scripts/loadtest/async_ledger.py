@@ -81,6 +81,25 @@ def audit(folder):
       FROM contract_stage_runs r JOIN contract_tasks t ON t.id=r.task_id JOIN contract_versions v ON v.id=t.version_id
       WHERE v.knowledge_base_id='{lib}' GROUP BY r.stage,r.status ORDER BY r.stage,r.status""")
     print("stage_times", stages)
+    # Keep the per-row business evidence even when the primary wall clock
+    # stepped backwards between the claim and confirmation. Report both
+    # sources and fail strictly on any earlier timestamp.
+    if "flow" in cfg:
+        timing = {}
+        for source, col, selector in (
+            (imports, "session_id", "import_writer"),
+            (docs, "task_id", "document_writer"),
+        ):
+            keys = ",".join(f"'{UUID(r[col])}'" for r in rows)
+            shared = cfg["flow"][selector] == "shared"
+            timing[source] = query(f"""SELECT count(*) AS total,
+                 count(*) FILTER (WHERE shared={shared} AND published_at IS NOT NULL
+                    AND lease_until IS NULL AND isolated_at IS NULL) AS settled,
+                 count(*) FILTER (WHERE published_at<available_at) AS earlier
+                 FROM {source} WHERE {col} IN ({keys})""")[0]
+        print(name.name, len(rows), "business rows matched", timing, flush=True)
+        assert all(v["total"] == v["settled"] == len(expected) for v in timing.values())
+        assert not any(v["earlier"] for v in timing.values()), timing
     print(
         name.name,
         len(rows),

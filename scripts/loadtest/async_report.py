@@ -26,6 +26,13 @@ def io(row, name):
     return [sum(size(v) for v in s[name].split("/")) for s in row["stats"]]
 
 
+def time_before_queue(r):
+    """Client start to persisted dispatch's queued_at, including HTTP backoff."""
+    if r["queue_wait"] is None or r["execution"] is None:
+        return None
+    return r["registration"] - r["queue_wait"] - r["execution"]
+
+
 def system(folder, windows):
     rows = [
         json.loads(line)
@@ -50,7 +57,21 @@ def system(folder, windows):
             for r in samples
         ]
         db = [r["db"] for r in samples]
+        elapsed = samples[-1]["time"] - samples[0]["time"]
+        rollbacks = db[-1]["xact_rollback"] - db[0]["xact_rollback"]
+        per_service = {}
+        for row in samples:
+            for service in row["stats"]:
+                per_service.setdefault(service["Name"], []).append(
+                    float(service["CPUPerc"][:-1])
+                )
         observation = {
+            "cpu_mean_by_service": {
+                key: round(st.mean(values), 2) for key, values in per_service.items()
+            },
+            "db_rollbacks_per_s": round(rollbacks / elapsed, 3)
+            if elapsed > 0 and rollbacks >= 0
+            else None,
             "n": len(samples),
             "peak_mib": round(
                 max(
@@ -114,6 +135,9 @@ def analyze(folder, mode):
         calibrate_row(r)
     for name in ("new", "reuse", "single"):
         group = [r for r in complete if name == "single" or r["name"] == name]
+        metrics[name]["before_queue"] = percentiles(
+            [time_before_queue(r) for r in group]
+        )
         for key in (
             "registration",
             "registration_lower",
@@ -220,6 +244,8 @@ def compare(folders):
             k: cfg[k]
             for k in ("sha256", "batch_hashes", "rounds", "cycles", "size", "interval")
         }
+        if "flow" in cfg:
+            fingerprint["flow"] = cfg["flow"]
         assert common == fingerprint or common is None
         common = fingerprint
         reports[mode] = report
@@ -238,19 +264,27 @@ def compare(folders):
         r["failures"] == 0 and r["ready_samples"] == r["metrics_ms"]["new"]["total"]
         for r in reports.values()
     )
+    eligible = (
+        measured
+        and common["rounds"] >= 3
+        and common["cycles"] >= 20
+        and common["interval"] == 5
+        and backlog["batch"]["initial"]["queued"] == 1000
+        and backlog["batch"]["initial"]["accepted"] == 0
+    )
     result = {
         "runs": reports,
+        "eligible": eligible,
         "common": common,
         "comparisons": comparisons,
         "target_with_clock_sensitivity": bool(
-            measured
+            eligible
             and backlog["metrics_ms"]["single"]["registration_upper"]["p95"]
             <= 1.2
             * reports["ordinary"]["metrics_ms"]["single"]["registration_lower"]["p95"]
         ),
         "target_met": bool(
-            measured
-            and backlog["batch"]["initial"]["queued"] == 1000
+            eligible
             and backlog["metrics_ms"]["single"]["registration"]["p95"]
             <= 1.2 * reports["ordinary"]["metrics_ms"]["single"]["registration"]["p95"]
         ),

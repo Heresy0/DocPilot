@@ -31,8 +31,8 @@ def counts(lib):
     tasks AS (SELECT t.* FROM contract_tasks t JOIN docs d ON t.version_id=d.id)
     SELECT (SELECT count(*) FROM contracts WHERE knowledge_base_id='{UUID(lib)}') AS contracts,
     (SELECT count(*) FROM docs) AS versions,(SELECT count(*) FROM tasks) AS tasks,
-    (SELECT count(*) FROM contract_outbox o JOIN tasks t ON t.id=o.task_id) AS events,
-    (SELECT count(DISTINCT task_id) FROM contract_outbox o JOIN tasks t ON t.id=o.task_id) AS initial,
+    (SELECT count(*) FROM uploads.document_events o JOIN tasks t ON t.id=o.task_id) AS events,
+    (SELECT count(DISTINCT task_id) FROM uploads.document_events o JOIN tasks t ON t.id=o.task_id) AS initial,
     (SELECT count(*) FROM docs WHERE state='ready') AS ready,
     (SELECT count(*) FROM uploads.sessions WHERE spec->'target'->>'library_id'='{UUID(lib)}' AND state='accepted') AS receipts,
     (SELECT count(*) FROM uploads.sessions WHERE spec->'target'->>'library_id'='{UUID(lib)}' AND state='accepted' AND (receipt->>'reused')::boolean) AS reused,
@@ -89,8 +89,8 @@ def sample():
       (SELECT count(*) FROM pg_stat_activity WHERE usename IN ('upload_front','upload_worker','upload_relay')) AS connections,
       (SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock') AS blocked,
       (SELECT max(extract(epoch FROM clock_timestamp()-query_start)) FROM pg_stat_activity WHERE wait_event_type='Lock') AS lock_age,
-      (SELECT count(*) FROM contract_outbox WHERE published_at IS NULL) AS backlog,
-      (SELECT max(extract(epoch FROM clock_timestamp()-available_at)) FROM contract_outbox WHERE published_at IS NULL) AS outbox_age,
+      (SELECT count(*) FROM uploads.document_events WHERE published_at IS NULL AND isolated_at IS NULL) AS backlog,
+      (SELECT max(extract(epoch FROM clock_timestamp()-available_at)) FROM uploads.document_events WHERE published_at IS NULL AND isolated_at IS NULL) AS outbox_age,
       (SELECT count(*) FROM contract_tasks WHERE status='queued') AS queued,
       (SELECT count(*) FROM uploads.sessions WHERE state IN ('unknown','submitting')) AS unsettled,
       xact_commit,xact_rollback,deadlocks FROM pg_stat_database WHERE datname=current_database()""")[

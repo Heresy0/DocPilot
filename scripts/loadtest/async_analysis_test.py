@@ -3,6 +3,7 @@
 import unittest
 
 from async_benchmark import calibrate_row, percentiles
+from async_report import time_before_queue
 
 
 def observation(offsets, stamps):
@@ -30,6 +31,7 @@ class Measurements(unittest.TestCase):
         self.assertAlmostEqual(r["registration"], 0.12)
         self.assertAlmostEqual(r["queue_wait"], 0.01)
         self.assertAlmostEqual(r["execution"], 0.04)
+        self.assertAlmostEqual(time_before_queue(r), 0.07)
 
     def test_jump_after_claim(self):
         r = observation((2, 1), (102.07, 102.08, 101.12))
@@ -38,6 +40,7 @@ class Measurements(unittest.TestCase):
         self.assertEqual(r["calibration"], "clock_step")
         self.assertAlmostEqual(r["registration"], 0.12)
         self.assertAlmostEqual(r["execution"], 0.04)
+        self.assertAlmostEqual(time_before_queue(r), 0.07)
         self.assertAlmostEqual(r["registration_lower"], 0.06)
         self.assertAlmostEqual(r["registration_upper"], 0.18)
 
@@ -47,6 +50,7 @@ class Measurements(unittest.TestCase):
         self.assertEqual(r["calibration"], "observed_bound")
         self.assertEqual(r["registration"], r["elapsed"])
         self.assertIsNone(r["execution"])
+        self.assertIsNone(time_before_queue(r))
         self.assertAlmostEqual(r["registration_lower"], 0.06)
         self.assertEqual(percentiles([r["registration"], 0.1])["n"], 2)
 

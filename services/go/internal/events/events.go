@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -108,12 +107,13 @@ func DocumentEvent(id, task, kind, stage, indexQueue string) (Envelope, error) {
 	return Envelope{id, queue, data}, nil
 }
 
-func Enqueue(ctx context.Context, tx pgx.Tx, tenant string, m Message, due time.Time, dead bool) error {
-	if !m.Valid(m.Kind()) || !validID(tenant) {
+func Enqueue(ctx context.Context, tx pgx.Tx, m Message) error {
+	if !m.Valid(m.Kind()) {
 		return ErrEnvelope
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO uploads.outbox(event_id,session_id,kind,tenant,generation,batch,item_revision,available_at,dead)
- VALUES($1,$2,$3,$4,$5,NULLIF($6,'')::uuid,NULLIF($7,0),$8,$9)`, m.ID, m.Session, m.Kind(), tenant, m.Generation, m.Batch, m.Revision, due, dead)
+	// Derive the route, deadline, tenant and batch revision from the
+	// dispatch written by this transaction. Never trust caller-supplied metadata.
+	_, err := tx.Exec(ctx, "SELECT uploads.enqueue_import($1,$2,$3)", m.ID, m.Session, m.Generation)
 	return err
 }
 
@@ -125,7 +125,7 @@ func Lookup(ctx context.Context, tx pgx.Tx, id string) (Message, bool, error) {
 	var k string
 	err := tx.QueryRow(ctx, `SELECT o.schema_version,o.event_id::text,o.session_id::text,o.generation,coalesce(o.batch::text,''),coalesce(o.item_revision,0),o.dead,o.kind,
  o.published_at IS NOT NULL OR coalesce(o.lease_until>clock_timestamp(),false)
- FROM uploads.outbox o JOIN uploads.dispatches d ON d.session_id=o.session_id AND d.tenant=o.tenant AND d.kind=o.kind
+ FROM uploads.import_events o JOIN uploads.dispatches d ON d.session_id=o.session_id AND d.tenant=o.tenant AND d.kind=o.kind
  WHERE o.event_id=$1 AND o.isolated_at IS NULL`, id).Scan(&m.Schema, &m.ID, &m.Session, &m.Generation, &m.Batch, &m.Revision, &dead, &k, &released)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !m.Valid(k) {
 		return m, false, ErrEnvelope

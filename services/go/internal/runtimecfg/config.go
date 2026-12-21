@@ -70,7 +70,8 @@ func Pool(ctx context.Context, limit int32) *pgxpool.Pool {
 	var ready bool
 	if pool.QueryRow(ctx, `SELECT to_regclass('public.contract_versions') IS NOT NULL AND to_regclass('uploads.sessions') IS NOT NULL AND to_regclass('public.contract_outbox') IS NOT NULL
  AND to_regclass('uploads.flow') IS NOT NULL AND to_regclass('uploads.dispatches') IS NOT NULL
- AND to_regclass('uploads.outbox') IS NOT NULL`).Scan(&ready) != nil || !ready {
+ AND to_regclass('uploads.outbox') IS NOT NULL AND to_regclass('public.outbox_events') IS NOT NULL
+ AND to_regclass('uploads.import_events') IS NOT NULL AND to_regclass('uploads.document_events') IS NOT NULL`).Scan(&ready) != nil || !ready {
 		panic("apply both migrations in the same database")
 	}
 	return pool

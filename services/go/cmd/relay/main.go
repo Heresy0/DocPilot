@@ -46,7 +46,7 @@ func main() {
 					queue, delay = "contract.documents", 50*time.Millisecond
 				}
 				if kind == events.Batch {
-					delay = 45 * time.Millisecond
+					delay = 100 * time.Millisecond
 				}
 				pub, err := broker.Open(ctx, url, queue, true)
 				if err != nil {
@@ -75,6 +75,12 @@ func main() {
 				return nil
 			})
 		})
+	}
+	for ctx.Err() == nil {
+		if err := svc.IsolateUnsupported(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("unsupported event sweep deferred")
+		}
+		broker.Pause(ctx, time.Second)
 	}
 	lanes.Wait()
 }

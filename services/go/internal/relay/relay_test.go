@@ -47,7 +47,7 @@ func TestLabOutbox(t *testing.T) {
 				table, col = "public.contract_outbox", "id"
 			}
 			var shared bool
-			if err := db.QueryRow(ctx, "SELECT to_regclass('public.outbox_events') IS NOT NULL").Scan(&shared); err != nil {
+			if err := db.QueryRow(ctx, "SELECT EXISTS(SELECT FROM public.outbox_events WHERE event_type=$1 AND published_at IS NULL AND isolated_at IS NULL)", kind).Scan(&shared); err != nil {
 				t.Fatal(err)
 			}
 			if shared {
@@ -80,6 +80,17 @@ func TestLabOutbox(t *testing.T) {
 						t.Fatalf("event changed: %s", kind)
 					}
 					delivered = true
+					if fault == "returned" {
+						// A different replica may poll during the network round-trip.
+						peer := Service{DB: db}
+						duplicate := publishFunc(func(context.Context, events.Envelope) error {
+							t.Fatalf("two simultaneous owners for %s", kind)
+							return nil
+						})
+						if sent, err := peer.Send(ctx, kind, duplicate); sent || err != nil {
+							t.Fatalf("peer claimed an in-flight event: sent=%t err=%v", sent, err)
+						}
+					}
 					switch fault {
 					case "returned":
 						e.RoutingKey = "missing." + uuid.NewString()
@@ -116,14 +127,36 @@ func TestLabOutbox(t *testing.T) {
 				}
 				if leased && fault == "lost-write" {
 					late.ID = id
+					late.shared = shared
 					if err = db.QueryRow(ctx, "SELECT claim FROM "+table+" WHERE event_id=$1", id).Scan(&late.number); err != nil {
 						t.Fatal(err)
 					}
+					// Model a backwards primary clock without touching the
+					// host clock or committing changes to the real event.
+					tx, err := db.Begin(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer tx.Rollback(ctx)
+					tag, err := tx.Exec(ctx, `UPDATE `+table+` SET available_at=clock_timestamp()+interval '1 minute',
+                      lease_until=clock_timestamp()+interval '2 minutes' WHERE event_id=$1 AND claim=$2`, id, late.number)
+					if err != nil || tag.RowsAffected() != 1 {
+						t.Fatal("clock fixture", err)
+					}
+					for _, outcome := range []error{nil, broker.ErrLost} {
+						if err = late.mark(ctx, tx, outcome); !errors.Is(err, ErrLate) {
+							t.Fatal("backdated result", err)
+						}
+					}
+					if err = tx.Rollback(ctx); err != nil {
+						t.Fatal(err)
+					}
+					t.Log(kind, "clock regression fenced")
 				}
 				t.Log(kind, fault, id, "marked", marked)
 			}
 			if leased {
-				if err := s.mark(ctx, late, nil); !errors.Is(err, ErrLate) {
+				if err := late.mark(ctx, db, nil); !errors.Is(err, ErrLate) {
 					t.Fatal("stale confirm was not fenced", err)
 				}
 			}

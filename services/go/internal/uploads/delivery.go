@@ -227,7 +227,7 @@ func (r Repo) Recover(ctx context.Context) (bool, error) {
  ((d.state='running' AND d.lease_until<=now()) OR
  (d.state IN ('blocked','paused') AND d.next_at<=now()) OR
  (d.state IN ('queued','retry') AND d.next_at<now()-interval '5 minutes' AND EXISTS (
- SELECT 1 FROM uploads.outbox o WHERE o.event_id=d.event_id AND o.published_at<now()-interval '5 minutes')))
+ SELECT 1 FROM uploads.import_events o WHERE o.event_id=d.event_id AND o.published_at<now()-interval '5 minutes')))
  ORDER BY d.next_at,s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED`).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
