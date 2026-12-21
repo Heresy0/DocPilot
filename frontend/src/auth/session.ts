@@ -11,6 +11,7 @@ interface TokenSet {
 }
 interface Claims {
   exp: number;
+  sub?: string;
   name?: string;
   preferred_username?: string;
 }

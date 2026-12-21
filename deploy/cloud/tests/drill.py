@@ -6,6 +6,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -23,7 +24,7 @@ def synthetic_models(private):
 
 
 @contextmanager
-def isolated(*, tunnel=False):
+def isolated(*, tunnel=False, workload=False):
     name = "docpilot-drill-" + secrets.token_hex(7)
     with tempfile.TemporaryDirectory(prefix=name) as folder:
         base = Path(folder)
@@ -33,7 +34,7 @@ def isolated(*, tunnel=False):
         else:
             prepare(private, state, "app.example.test", "auth.example.test")
         synthetic_models(private)
-        s = Stack(manifest("c"*40, "sha256:"+"a"*64, "sha256:"+"b"*64),
+        s = Stack(manifest("c"*40, "sha256:"+"a"*64, "sha256:"+"b"*64, *(["sha256:"+"d"*64]*3)),
                   private=private, state=state, project=name)
         s.check()
         model = s.config()
@@ -50,9 +51,18 @@ def isolated(*, tunnel=False):
                  "  fixture:", f"    image: {json.dumps(api)}", "    networks: [models]",
                  "    command: [python, /fixture.py]", "    mem_limit: 64m",
                  f"    volumes: ['{ROOT}/deploy/docker/model_fixture.py:/fixture.py:ro']"]
-        for service in (*APPS, "migrate", "vector-init"):
-            lines += [f"  {service}:", "    pull_policy: never", "    image: " + json.dumps(ui if service == "frontend" else api)]
-            if tunnel and service == "api":
+        binaries = {"uploads": "api", "upload-worker": "import-worker", "upload-relay": "relay"}
+        for service in (*APPS, "outbox-relay", "migrate", "vector-init"):
+            image = "dp020-local:" + binaries[service] if service in binaries else ui if service == "frontend" else api
+            lines += [f"  {service}:", "    pull_policy: never", "    image: " + json.dumps(image)]
+            if workload and service in ("api", "document-worker"):
+                lines += ["    environment:", "      CONTRACT_EMBEDDING_BASE_URL: http://fixture:8080/v1",
+                          "      CONTRACT_EMBEDDING_MODEL: fixture-1024"]
+                if service == "api":
+                    lines += ["      CONTRACT_ANALYSIS_PROVIDER: local",
+                              "      CONTRACT_RERANK_URL: http://fixture:8080/rerank",
+                              "      CONTRACT_RERANK_MODEL: fixture-rerank"]
+            if tunnel and not workload and service == "api":
                 # Serve the two public bootstrap responses without starting a real model, worker or application.
                 static = base / "static"
                 for path, data in (("health/ready", {"status": "ready"}), ("ui/config", {
@@ -83,7 +93,7 @@ def isolated(*, tunnel=False):
             print(s.compose("ps", "-a", "--format", "{{.Service}} {{.State}} {{.Health}} {{.ExitCode}}"))
             raise
         finally:
-            s.compose("down", "-v", "--timeout", "20", timeout=180)
+            s.compose("--profile", "legacy-relay", "down", "-v", "--timeout", "20", timeout=180)
 
 
 def start(s, *services):
@@ -101,6 +111,32 @@ def once(s, service, *args):
                 print(line[:240])
         raise Failure(f"Drill service {service} failed with exit {result.returncode}")
     return result.stdout.decode().strip()
+
+
+def grafana(s):
+    """Require genuine database readiness on a fresh volume and on container replacement."""
+    from release import up
+    service = "contract-grafana"
+    previous = None
+    volume = None
+    for phase in ("empty-volume", "recreate"):
+        started = time.monotonic()
+        up(s, service, replace=previous is not None)
+        cid = s.compose("ps", "-q", service)
+        info = json.loads(run("docker", "inspect", cid))[0]
+        limits = info["HostConfig"]
+        require(cid != previous and not limits["PortBindings"], "Unexpected Grafana instance or ports")
+        require(limits["Memory"] == limits["MemorySwap"] == 768 * 1024**2, "Grafana memory drift")
+        require(info["State"]["Health"]["Status"] == "healthy" and not info["State"]["OOMKilled"]
+                and not info["RestartCount"], "Grafana failed startup")
+        data = [m["Name"] for m in info["Mounts"] if m["Destination"] == "/var/lib/grafana"]
+        require(data == [s.project + "_contract-dashboard"] and (volume is None or data == volume),
+                "Wrong dashboard volume")
+        response = s.compose("exec", "-T", service, "curl", "-fsS", "--max-time", "5",
+                             "http://127.0.0.1:3000/api/health")
+        require(json.loads(response)["database"] == "ok", "Dashboard database unavailable")
+        print(f"Grafana {phase} healthy in {time.monotonic()-started:.1f}s, 768 MiB, no restarts", flush=True)
+        previous, volume = cid, data
 
 
 def identity(s):
@@ -190,6 +226,8 @@ def storage(s):
     s.compose("stop", "keycloak")
     once(s, "contract-originals-init")
     once(s, "migrate")
+    import async_stack
+    async_stack.install(s)
     once(s, "api", "python", "-m", "backend.app.contracts", "bootstrap", "--subject", "synthetic-subject")
     # Generate a real PDF and mirror it through the actual object adapter.
     once(s, "api", "python", "-c", """
@@ -227,8 +265,12 @@ with make.begin() as db:
     up(s, "outbox-relay")
     retry(lambda: drained(s))
     s.compose("stop", "outbox-relay", "keycloak", "rabbitmq", "contract-originals")
-    # Vector storage is exercised separately. Create its empty drill volumes without starting it.
-    s.compose("create", "--no-build", "--pull", "never", "contract-milvus")
+    # Vector storage itself is exercised separately.
+    # The isolated project already owns all declared named volumes after the first up.
+    for name in ("vector-data", "vector-objects", "vector-etcd"):
+        volume = s.project + "_" + name
+        require(run("docker", "volume", "inspect", "--format",
+                    '{{index .Labels "com.docker.compose.project"}}', volume) == s.project, "Unexpected test volume")
     key = s.private / "test.key"
     key.write_text(secrets.token_hex(32))
     env = s.private / "restic.env"
@@ -239,6 +281,8 @@ with make.begin() as db:
     copy = s.state / "restored"
     meta = restore_copy(s, sid, copy)
     restic(s, "check", "--read-data")
+    from restore_probe import restore_probe
+    restore_probe(s, sid)
     for db, inventory in INVENTORY.items():
         target = db + "_copy"
         sql(s, f"CREATE DATABASE {target} OWNER {db}", "postgres")
@@ -260,6 +304,12 @@ def edge(s):
     start(s, "keycloak", "contract-originals", "redis", "contract-cache")
     once(s, "contract-originals-init")
     once(s, "migrate")
+    import async_stack
+    async_stack.install(s)
+    # Reproduce a stale frontend health state during cold backup without waiting two minutes.
+    probe_file = s.private.parent / "edge-health.yaml"
+    probe_file.write_text("services:\n  frontend:\n    healthcheck:\n      interval: 2s\n      retries: 2\n")
+    s.cmd.extend(["-f", str(probe_file)])
     up(s, "api", "frontend", "edge")
     def probe(closed):
         ca = s.compose("exec", "-T", "edge", "cat", "/data/caddy/pki/authorities/local/root.crt")
@@ -287,13 +337,22 @@ with tempfile.NamedTemporaryFile() as f:
         get('app', path, 503 if maintenance else 404)
 """, "closed" if closed else "open", data=(ca+"\n").encode())
     retry(lambda: probe(True), 45)
+    from release import resume_apps
+    frontend = s.compose("ps", "-q", "frontend")
+    s.compose("stop", "api")
+    def stale():
+        state = run("docker", "inspect", "--format", "{{.State.Health.Status}}", frontend)
+        require(state == "unhealthy", "Expected frontend probe to see the stopped API")
+    retry(stale, 30)
+    resume_apps(s, ("api", "frontend"))
+    require(s.compose("ps", "-q", "frontend") == frontend, "Frontend unexpectedly replaced")
+    probe(True)
     (s.state / "gate/maintenance").unlink()
     probe(False)
     print("Internal test CA, HTTPS, OIDC, maintenance, private paths and anonymous rejection OK", flush=True)
 
 
-def tunnel_login(s):
-    from release import up
+def synthetic_identity(s):
     # Only the disposable, network-isolated realm receives a synthetic login.
     realm_path = s.private / "realm.json"
     realm = json.loads(realm_path.read_text())
@@ -305,6 +364,12 @@ def tunnel_login(s):
     realm_path.chmod(0o600)
     realm_path.write_text(json.dumps(realm))
     realm_path.chmod(0o444)
+    return password
+
+
+def tunnel_login(s):
+    from release import up
+    password = synthetic_identity(s)
     start(s, "keycloak")
     up(s, "api", "frontend", "edge")
     code = Path(__file__).with_name("tunnel_probe.py").read_text()
@@ -321,13 +386,74 @@ def tunnel_login(s):
     print("Loopback login, PKCE, origin, maintenance and access boundaries OK", flush=True)
 
 
+def workload(s):
+    """Run only in a new, disconnected Compose project with a synthetic realm."""
+    import re
+    from backup import sql
+    from release import drained, retry, up
+    require(re.fullmatch(r"docpilot-drill-[a-f0-9]{14}", s.project), "Isolated workloads only")
+    model = s.config()
+    services = model["services"]
+    require(all(n["internal"] for n in model["networks"].values())
+            and not any(v.get("ports") for v in services.values()), "Workload must be offline")
+    for name in ("api", "document-worker"):
+        env = services[name]["environment"]
+        require(env["CONTRACT_EMBEDDING_BASE_URL"] == "http://fixture:8080/v1", "Not a fixture")
+    api_env = services["api"]["environment"]
+    require(api_env["CONTRACT_RERANK_URL"] == "http://fixture:8080/rerank"
+            and api_env["CONTRACT_ANALYSIS_PROVIDER"] == "local", "Unexpected outbound provider")
+    password = synthetic_identity(s)
+    start(s, "contract-originals")
+    once(s, "contract-originals-init")
+    once(s, "staging-init")
+    start(s, "keycloak", "rabbitmq", "contract-originals", "contract-milvus", "redis", "contract-cache", "fixture")
+    once(s, "vector-init")
+    once(s, "migrate")
+    import async_stack
+    async_stack.install(s)
+    subject = sql(s, "SELECT u.id FROM user_entity u JOIN realm r ON r.id=u.realm_id "
+                     "WHERE r.name='contracts' AND u.username='probe' AND u.enabled", "identity")
+    require(re.fullmatch(r"[a-f0-9-]{36}", subject), "Missing synthetic subject")
+    once(s, "api", "python", "-m", "backend.app.contracts", "bootstrap", "--subject", subject,
+         "--tenant", "DocPilot synthetic", "--user", "Test Only")
+    async_stack.broker(s)
+    async_stack.enable(s)
+    up(s, "api", "frontend", "edge", "uploads", "upload-relay", "upload-worker", "document-worker", "contract-queue-metrics")
+    retry(lambda: async_stack.queues(s))
+    (s.state / "gate/maintenance").unlink()
+    code = Path(__file__).with_name("tunnel_probe.py").read_text().split('if __name__ == "__main__":')[0]
+    code += Path(__file__).with_name("synthetic_load.py").read_text() + "\nexercise(login(), ORIGIN)\n"
+    net = model["networks"]["web"]["name"]
+    require(net == s.project + "_web", "Unexpected test network")
+    result = subprocess.run(["docker", "run", "-i", "--rm", "--pull=never", "--read-only",
+                             "--tmpfs", "/tmp:size=32m", "--memory=224m", "--network", net,
+                             "--entrypoint", "python", services["api"]["image"], "-B", "-c", code],
+                            input=password.encode(), capture_output=True, timeout=480, env=s.env)
+    for line in result.stdout.decode().splitlines():
+        if line.startswith(("sample ", "Completed ")):
+            print(line, flush=True)
+    if result.returncode:
+        for line in result.stderr.decode(errors="replace").splitlines():
+            if line.startswith(('  File "<string>", line', "RuntimeError: Synthetic",
+                                "RuntimeError: Unexpected", "AssertionError", "ModuleNotFoundError:")):
+                print(line[:150], flush=True)
+        raise Failure("Synthetic workload failed")
+    retry(lambda: drained(s))
+    counts = json.loads(s.compose("exec", "-T", "api", "python", "-c",
+                        "import requests; print(requests.get('http://fixture:8080/counts',timeout=4).text)"))
+    require(counts["embeddings"] > 0 and counts["summary"] == 0, "Unexpected fixture usage")
+    require(sql(s, "SELECT count(*) FROM contract_versions WHERE state='ready' "
+                   "AND vector_indexed_at IS NOT NULL") == "17", "Missing indexes")
+    print("Fixture requests", counts, flush=True)
+
+
 def pull_infrastructure():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         private, state = root / "private", root / "state"
         prepare(private, state, "app.example.test", "auth.example.test")
         synthetic_models(private)
-        s = Stack(manifest("c"*40, "sha256:"+"a"*64, "sha256:"+"b"*64),
+        s = Stack(manifest("c"*40, "sha256:"+"a"*64, "sha256:"+"b"*64, *(["sha256:"+"d"*64]*3)),
                   private=private, state=state, project="docpilot-drill-pull")
         s.check()
         for image in sorted({spec["image"] for spec in s.config()["services"].values()} - set(s.images.values())):
@@ -343,7 +469,7 @@ def rollback(s):
 
     s.images["frontend"] = os.getenv("DRILL_FRONTEND", "docpilot-drill:frontend")
     candidate = copy.deepcopy(s)
-    candidate.release = manifest("b"*40, "sha256:"+"a"*64, "sha256:"+"f"*64)
+    candidate.release = manifest("b"*40, "sha256:"+"a"*64, "sha256:"+"f"*64, *(["sha256:"+"d"*64]*3))
     candidate.images["frontend"] = s.config()["services"]["edge"]["image"]
     for stack, command in ((s, ""), (candidate, "    entrypoint: [sh, -c, 'exit 1']\n    restart: 'no'\n")):
         source = stack.private.parent / ("switch-" + stack.release["revision"][0] + ".yaml")
@@ -379,17 +505,53 @@ def rollback(s):
     require(json.loads((s.state / "active.json").read_text())["active"] == s.release, "Release drift")
     print("Real frontend failure, recreation, previous image ID and readiness OK", flush=True)
 
+def async_drill(s):
+    from release import up, retry
+    import async_stack as flow
+    from backup import sql
+    start(s, "postgres", "rabbitmq", "contract-originals")
+    once(s, "contract-originals-init")
+    once(s, "staging-init")
+    once(s, "migrate", "python", "-c", """
+from alembic.config import Config
+from alembic import command
+from backend.app.core.config import database_url
+from backend.app.db.session import create_database_engine
+cfg=Config()
+cfg.set_main_option("script_location","/app/backend/migrations")
+with create_database_engine(database_url()).begin() as conn:
+    cfg.attributes["connection"]=conn
+    command.upgrade(cfg,"contract0007")
+""")
+    require(sql(s, "SELECT version_num FROM contract_schema_version") == "contract0007", "Baseline")
+    once(s, "migrate")
+    flow.install(s)
+    flow.broker(s)
+    print("contract0007 -> contract0008 + uploads 001..008 and broker OK", flush=True)
+    flow.enable(s)
+    up(s, "uploads", "upload-worker", "upload-relay")
+    retry(lambda: flow.queues(s))
+    print("Go consumers and relay active", flush=True)
+    s.compose("stop", "uploads", "upload-worker", "upload-relay")
+    flow.revert(s)
+    require(flow.position(s) == "legacy|python|legacy|legacy", "Reverse handoff failed")
+    flow.enable(s)
+    require(flow.position(s) == "async|go|shared|shared", "Second handoff failed")
+    print("Rollback and repeated handoff OK", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    groups = {"identity": identity, "vectors": vectors, "storage": storage, "edge": edge,
-              "tunnel": tunnel_login, "models": models, "rollback": rollback}
+    groups = {"async": async_drill, "identity": identity, "vectors": vectors, "storage": storage, "edge": edge,
+              "tunnel": tunnel_login, "models": models, "grafana": grafana, "rollback": rollback,
+              "workload": workload}
     parser.add_argument("groups", nargs="+", choices=sorted(groups))
     parser.add_argument("--pull", action="store_true")
     args = parser.parse_args()
     if args.pull:
         pull_infrastructure()
     for group in args.groups:
-        with isolated(tunnel=group == "tunnel") as s:
+        with isolated(tunnel=group in ("tunnel", "workload"), workload=group == "workload") as s:
             groups[group](s)
 
 

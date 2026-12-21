@@ -26,3 +26,13 @@ groups:
         for: 5m
         labels: {severity: critical}
         annotations: {summary: "检查 DocPilot 服务状态和容器退出原因"}
+      - alert: DocPilotAsyncHandoff
+        expr: docpilot_async_owner_ok != 1 or docpilot_import_consumers != 1 or docpilot_import_dead > 0 or docpilot_events{state="isolated"} > 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "核查发件权、导入订阅、死信及隔离事件"}
+      - alert: DocPilotAsyncBacklog
+        expr: docpilot_event_age_seconds{state=~"due|expired"} > 120 or docpilot_import_pending > 8
+        for: 3m
+        labels: {severity: warning}
+        annotations: {summary: "导入或文档事件持续积压，先检查 Relay 与消费者"}

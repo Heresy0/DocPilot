@@ -6,6 +6,7 @@ import { icon } from '../../components/icons.ts';
 import type { Workspace } from '../../layouts/workspace.ts';
 import { kinds, type Catalog, type Contract, type Filters, type Selection } from '../../types/contracts.ts';
 import { read } from '../../utils/fields.ts';
+import { imports } from './imports.ts';
 import { recordForm } from './forms.ts';
 import { openDetail } from './detail.ts';
 
@@ -102,6 +103,7 @@ export function archive(app: Workspace, page: Region) {
     });
     page.show(html`<section class="content"><div class="section-title">
       <h2>${app.library ? app.name : '全部合同'}<span class="count">…</span></h2>
+      ${app.config.batch_import && app.editors.length > 0 && button('批量导入',()=>imports(app,page.signal,()=>refresh(offset,true)))}
       ${(app.library ? app.canEdit(app.library) : app.editors.length > 0) &&
         button(html`${icon('plus', 17)}新建合同`, create, 'button primary')}</div>
       <form id="archive-search" class="toolbar" autocomplete="off" ${on('submit', e => {

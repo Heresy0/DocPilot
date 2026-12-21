@@ -5,7 +5,7 @@ import shutil
 import time
 from pathlib import Path
 
-from backup import atomic
+from backup import atomic, sql
 from stack import require, run
 
 
@@ -46,4 +46,23 @@ def collect(s):
             mem = as_bytes(data["MemUsage"].split("/")[0].strip())
             rows.append(f"docpilot_container_cpu_percent{{{labels}}} {cpu}")
             rows.append(f"docpilot_container_memory_bytes{{{labels}}} {mem}")
+    from async_stack import position
+    expected = position(s) == "async|go|shared|shared" and not s.compose("ps", "-q", "outbox-relay")
+    rows.append(f"docpilot_async_owner_ok {int(expected)}")
+    result = sql(s, "SELECT kind,state,sum(total),max(oldest_seconds) FROM uploads.event_backlog GROUP BY kind,state")
+    for line in result.splitlines():
+        kind, state, total, seconds = line.split("|")
+        require(re.fullmatch("[a-z]+", kind) and re.fullmatch("[a-z]+", state), "Unexpected event label")
+        labels = f'kind="{kind}",state="{state}"'
+        rows.append(f"docpilot_events{{{labels}}} {int(total)}")
+        rows.append(f"docpilot_event_age_seconds{{{labels}}} {float(seconds or 0)}")
+    queues = s.compose("exec", "-T", "rabbitmq", "rabbitmqctl", "-q", "list_queues", "-p", "contracts",
+                       "--no-table-headers", "name", "messages", "consumers", timeout=25)
+    stats = {r.split()[0]: r.split()[1:] for r in queues.splitlines() if len(r.split()) == 3}
+    for lane in ("single", "batch"):
+        name = "contract.import." + lane
+        pending, consumers = stats.get(name, ("0", "0"))
+        rows.append(f'docpilot_import_consumers{{lane="{lane}"}} {int(consumers)}')
+        rows.append(f'docpilot_import_pending{{lane="{lane}"}} {int(pending)}')
+        rows.append(f'docpilot_import_dead{{lane="{lane}"}} {int(stats.get(name+".dead", ["0"])[0])}')
     atomic(s.state / "metrics/metrics", "\n".join(rows) + "\n", mode=0o644)

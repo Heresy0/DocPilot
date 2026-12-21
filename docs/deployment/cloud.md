@@ -1,5 +1,7 @@
 # DocPilot 单机云部署与发布
 
+> v0.2.0 首次跨配置变更按[升级与回退](upgrade-020.md)执行。下文旧版安装步骤仅用于历史核对。
+
 适用范围为一台独立 Linux amd64 主机。云端项目固定为 `docpilot-prod`。首次安装从空环境开始，使用新的身份域、数据库、队列和卷。迁移已有用户、合同或向量需要单独制定并批准迁移清单。不要把本机 8012、Alice 的身份绑定或 SOPilot 东京项目作为安装输入。
 
 [生产覆盖文件](../../deploy/cloud/compose.yaml) · [发布工作流](../../.github/workflows/docpilot-release.yml) · [主机命令](../../deploy/cloud/ops.py) · [回退逻辑](../../deploy/cloud/release.py) · [备份逻辑](../../deploy/cloud/backup.py)
@@ -207,7 +209,13 @@ python3 -EsB deploy/cloud/ops.py rollback
 
 ### 定时器与监控
 
-确认停写窗口后，将[四个 unit 文件](../../deploy/cloud/systemd/)以 0644 安装至 `/etc/systemd/system/`。先执行 `systemctl daemon-reload` 和一次手工备份验证。后续可用 `systemctl enable --now docpilot-metrics.timer docpilot-backup.timer`。默认每分钟采集、北京时间 03:00 冷备，错过窗口不立即补跑。单机备份耗时随数据增长，若超过窗口应先改用经恢复演练的存储快照方案。
+主机采集和冷备使用[两组独立的 systemd 单元](../../deploy/cloud/systemd/)。分别核对主机文件与受审版本，检查已有单元及覆盖文件。按启用范围将每组的 service 和 timer 以 0644 安装至 `/etc/systemd/system/`，再执行 `systemctl daemon-reload`。
+
+1. 主机采集可单独启用。先执行 `systemctl start docpilot-metrics.service`，确认采样成功后执行 `systemctl enable --now docpilot-metrics.timer`。等两个采样周期，确认 Prometheus 四个目标在线、采样年龄低于 150 秒，容器在线数与 CPU、内存序列数符合实际。只在内部网络检查 Prometheus。
+2. 冷备先在批准的窗口手工执行一次，核对快照、维护状态、原版本健康和独立恢复结果。日常窗口另行确认后才执行 `systemctl enable --now docpilot-backup.timer`。默认北京时间 03:00 执行，错过窗口不补跑。单次备份不代表已启用周期保护。最近快照超过 30 小时会触发告警。
+3. 冷备期间 API 停止，仍在运行的前端会因就绪探针依赖 API 而失去健康状态。恢复时先等 API 等服务就绪，再短时重试前端检查。若失败，先检查事务、数据库版本、快照清单和容器健康，再按上文恢复。禁止手动删除维护标记、事务或卷。
+
+Grafana 的云端上限和内存加交换空间上限均为 768 MiB。Compose 要求其本机 `/api/health` 返回数据库正常，随后发布程序从 API 网络复核。已运行的旧容器即使在线调过相同配额，也需要在受审的主机变更窗口同步配置、复核指纹并按计划重建，才能应用新的健康检查。保留原仪表盘卷，先验收空卷冷启动与保留卷重建。应用镜像发布不自动替换基础设施。
 
 Grafana 通过 SSH 转发至主机回环 8312。现有 `contract-ops` 仪表盘配合 `docpilot-host` 查看服务、任务、容器 CPU、内存、磁盘和最近备份。宿主机定时写入只读指标，不挂载 Docker socket 到容器。Alertmanager 默认仅本地记录。经确认后独立配置外部告警接收方并演练送达。
 
@@ -230,7 +238,12 @@ python3 -B -m unittest discover -s deploy/cloud/tests -v
 shellcheck deploy/cloud/*.sh
 docker build -f deploy/docker/Dockerfile.api -t docpilot-drill:api .
 docker build -f deploy/docker/Dockerfile.frontend -t docpilot-drill:frontend .
-python3 -B deploy/cloud/tests/drill.py --pull models identity vectors storage edge tunnel rollback
+python3 -B deploy/cloud/tests/drill.py --pull grafana models identity vectors storage edge tunnel rollback
+python3 -B deploy/cloud/tests/drill.py workload
 ~~~
+
+`grafana` 组分别在新卷和原卷上启动新的 Grafana 实例，核对实际 cgroup 限额、数据库就绪、无重启且无端口发布。`edge` 组会停止隔离 API，等前端进入不健康状态，再验证同一前端能恢复。存储组还运行[独立恢复探针](../../deploy/cloud/tests/restore_probe.py)，以无网络的临时 PostgreSQL 校验两库清单，并将六份归档流式解包到新目录核对内容。该探针的数据库目录仅有 320 MiB，适合小型演练。大库恢复和带原 UID、GID 的完整服务恢复仍应按上文另行安排。
+
+`workload` 组在全新隔离项目用合成 Keycloak 身份和 PKCE 登录，只挂载虚构测试凭据。真实 Milvus 与 Tesseract 配合[离线接口替身](../../deploy/docker/model_fixture.py)运行[三轮固定负载](../../deploy/cloud/tests/synthetic_load.py)。每轮分别提交普通 DOCX、扫描 PDF 和并发上传的 DOCX，检查已知转录、原件回读和指定合同证据。输出每次耗时、任务尝试次数、限流和替身请求数。首轮含首次访问开销，后续轮次共享已热身的进程与递增的测试数据。计时不含人工复核等待、外网和付费推理。
 
 [隔离测试](../../deploy/cloud/tests/drill.py)分组执行。模型组检查 API 和 Worker 只读挂载、Worker 监控、Tesseract 和初始化容器隔离。[合成合同测试](../../backend/tests/retrieval/test_bailian.py)使用真实客户端构造请求并在本机拦截网络，验证调用次数、延迟、Token 计量与选句授权。CI 不提交付费请求。身份组校验真实 Keycloak、数据库权限和两套 Redis。向量组校验实际 Milvus 初始化、写入和拒写。存储组创建合成 PDF，验证加密快照、两库还原及原件摘要。入口组用临时 CA 验证 HTTPS、OIDC 发现和维护开关。隧道组以静态响应代替 API 引导接口，用合成用户验证真实 Keycloak 登录、PKCE、回调限制和维护开关。回退组用真实前端容器制造启动失败，数据服务和备份步骤独立测试。云上实证还需 GitHub 审批、所选入口的实际登录和服务器恢复演练。

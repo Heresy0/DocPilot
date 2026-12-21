@@ -22,6 +22,9 @@ jobs:
     outputs:
       api: ${{ steps.images.outputs.api }}
       frontend: ${{ steps.images.outputs.frontend }}
+      uploads: ${{ steps.images.outputs.uploads }}
+      importer: ${{ steps.images.outputs.importer }}
+      relay: ${{ steps.images.outputs.relay }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
@@ -41,16 +44,25 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           version=$(cat deploy/cloud/VERSION)
           [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          for component in api frontend; do
+          for component in api frontend uploads importer relay; do
+            args=(--file "deploy/docker/Dockerfile.$component" .)
+            case "$component" in
+              uploads) service=api ;;
+              importer) service=import-worker ;;
+              relay) service=relay ;;
+              *) service= ;;
+            esac
+            if [[ -n $service ]]; then
+              args=(--file deploy/docker/Dockerfile.go --build-arg "SERVICE=$service" services/go)
+            fi
             package="ghcr.io/heresy0/docpilot-$component"
             metadata="$RUNNER_TEMP/$component.json"
             docker buildx build --platform linux/amd64 --push \
-              --file "deploy/docker/Dockerfile.$component" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.version=$version" \
               --tag "$package:sha-$GITHUB_SHA" --tag "$package:$version-${GITHUB_SHA:0:12}" \
-              --metadata-file "$metadata" .
+              --metadata-file "$metadata" "${args[@]}"
             digest=$(jq -er '."containerimage.digest"' "$metadata")
             [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
             echo "$component=$digest" >> "$GITHUB_OUTPUT"
@@ -66,6 +78,9 @@ jobs:
     env:
       API_DIGEST: ${{ needs.candidate.outputs.api }}
       FRONTEND_DIGEST: ${{ needs.candidate.outputs.frontend }}
+      UPLOADS_DIGEST: ${{ needs.candidate.outputs.uploads }}
+      IMPORTER_DIGEST: ${{ needs.candidate.outputs.importer }}
+      RELAY_DIGEST: ${{ needs.candidate.outputs.relay }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
@@ -81,12 +96,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 deploy/cloud/ops.py candidate > "$RUNNER_TEMP/candidate.json"
-          for image in "docpilot-api@$API_DIGEST" "docpilot-frontend@$FRONTEND_DIGEST"; do
+          for image in "docpilot-api@$API_DIGEST" "docpilot-frontend@$FRONTEND_DIGEST" "docpilot-uploads@$UPLOADS_DIGEST" "docpilot-importer@$IMPORTER_DIGEST" "docpilot-relay@$RELAY_DIGEST"; do
             docker buildx imagetools inspect "ghcr.io/heresy0/$image" >/dev/null
           done
           {
             echo '## DocPilot · production-docpilot'
-            echo '仅发布本次提交的 API、Worker 与前端。核对目标、配置摘要、迁移兼容性和维护窗口后批准。'
+            echo '仅发布本次提交的 API、文档 Worker、前端及三个 Go 服务。核对目标、配置摘要、迁移兼容性和维护窗口后批准。'
             echo '```json'
             cat "$RUNNER_TEMP/candidate.json"
             echo '```'
@@ -116,6 +131,9 @@ jobs:
         env:
           API_DIGEST: ${{ needs.candidate.outputs.api }}
           FRONTEND_DIGEST: ${{ needs.candidate.outputs.frontend }}
+          UPLOADS_DIGEST: ${{ needs.candidate.outputs.uploads }}
+          IMPORTER_DIGEST: ${{ needs.candidate.outputs.importer }}
+          RELAY_DIGEST: ${{ needs.candidate.outputs.relay }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APP_HOST: ${{ vars.DOCPILOT_APP_HOST }}
           SSH_HOST: ${{ vars.DOCPILOT_SSH_HOST }}
@@ -126,4 +144,7 @@ jobs:
         env:
           API_DIGEST: ${{ needs.candidate.outputs.api }}
           FRONTEND_DIGEST: ${{ needs.candidate.outputs.frontend }}
+          UPLOADS_DIGEST: ${{ needs.candidate.outputs.uploads }}
+          IMPORTER_DIGEST: ${{ needs.candidate.outputs.importer }}
+          RELAY_DIGEST: ${{ needs.candidate.outputs.relay }}
         run: python3 deploy/cloud/ops.py candidate >> "$GITHUB_STEP_SUMMARY"

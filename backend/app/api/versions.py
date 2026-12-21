@@ -16,22 +16,28 @@ from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from ..contracts.access import record_audit, require_contract, require_permission, require_version
+from ..contracts.access import (
+    record_audit,
+    require_contract,
+    require_permission,
+    require_version,
+)
 from ..contracts.records import validate_fields
 from ..contracts.schemas import (
     ContractFields,
     OcrReview,
 )
+from ..contracts.upload_mode import require_legacy_writer
 from ..contracts.version_diff import VersionDiffError, compare_versions
 from ..core.dependencies import Database, Identity
 from ..db.contracts import (
-    ContractOutbox,
     ContractTask,
     ContractVersion,
 )
 from ..retrieval.context import chunk_source, parent_chunks
 from ..storage.local import InvalidContractFile, store_original
 from ..storage.objects import ObjectUnavailable, verified_local
+from ..workers.outbox import enqueue
 from ..workers.worker import (
     InvalidOcrReview,
     OcrReviewUnavailable,
@@ -101,6 +107,7 @@ def upload(
     fields: Annotated[str, Form()] = "{}",
 ):
     require_contract(database, identity, contract_id, "editor")
+    require_legacy_writer(database)
     filename = (file.filename or "").replace("\\", "/").split("/")[-1].strip()
     stem, separator, file_format = filename.lower().rpartition(".")
     if (
@@ -164,7 +171,7 @@ def upload(
     task = ContractTask(id=uuid4(), version_id=version.id)
     database.add(task)
     database.flush()
-    database.add(ContractOutbox(task_id=task.id))
+    enqueue(database, task.id)
     record_audit(database, identity, record, "contract.version_uploaded", version.id)
     database.commit()
     return version_response(version, task)

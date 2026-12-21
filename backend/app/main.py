@@ -21,13 +21,14 @@ from .api.router import router
 from .core.config import ContractSettings, rerank_options
 from .core.redis_client import create_redis_client
 from .core.tenant_rate_limiter import TenantRateLimiter
-from .db.contracts import ContractOutbox, ContractStageRun, ContractTask, utcnow
+from .db.contracts import ContractStageRun, ContractTask, utcnow
 from .db.session import create_database_engine, create_session_factory
 from .observability.telemetry import MeasuredReranker, Telemetry
 from .retrieval.cache import ContractCache
 from .retrieval.vectors import ContractVectors
 from .security.oidc import OidcTokenVerifier
 from .storage.objects import Originals
+from .workers.outbox import DocumentWritesPaused, backlog
 
 
 class UploadLimit:
@@ -65,6 +66,9 @@ class TaskMetrics:
     def collect(self):
         jobs = GaugeMetricFamily("contract_tasks", "Persisted contract processing tasks", labels=["status"])
         pending = GaugeMetricFamily("contract_outbox_due", "Contract events awaiting publication")
+        event_labels = ["source", "kind", "state"]
+        events = GaugeMetricFamily("contract_event_backlog", "Unpublished outbox events", labels=event_labels)
+        age = GaugeMetricFamily("contract_event_oldest_seconds", "Oldest due outbox event age", labels=event_labels)
         expired = GaugeMetricFamily("contract_expired_leases", "Running jobs awaiting automatic recovery")
         oldest = GaugeMetricFamily("contract_oldest_wait_seconds", "Age of the oldest due task")
         failure = GaugeMetricFamily("contract_failed_attempts", "Persisted failed stage attempts", labels=["stage"])
@@ -72,9 +76,14 @@ class TaskMetrics:
         with self.session_factory() as session:
             for status, count in session.execute(select(ContractTask.status, func.count()).group_by(ContractTask.status)):
                 jobs.add_metric([status], count)
-            pending.add_metric([], session.scalar(select(func.count()).select_from(ContractOutbox).where(
-                ContractOutbox.published_at.is_(None), ContractOutbox.available_at <= utcnow(),
-            )))
+            documents_due = 0
+            for origin, kind, state, total, seconds_due in backlog(session):
+                events.add_metric([origin, kind, state], total)
+                if state in ("due", "leased", "expired"):
+                    age.add_metric([origin, kind, state], seconds_due)
+                    if kind == "document":
+                        documents_due += total
+            pending.add_metric([], documents_due)
             now = utcnow()
             expired.add_metric([], session.scalar(select(func.count()).select_from(ContractTask).where(
                 ContractTask.status == "running", ContractTask.lease_until <= now)))
@@ -93,6 +102,8 @@ class TaskMetrics:
                     elapsed.add_metric([stage], float(mean))
         yield jobs
         yield pending
+        yield events
+        yield age
         yield elapsed
         yield expired
         yield oldest
@@ -145,6 +156,11 @@ def create_app(settings=None, *, session_factory=None, token_verifier=None, vect
     application = FastAPI(title="合同档案与智能检索", lifespan=lifespan)
     application.include_router(router)
     application.add_middleware(UploadLimit)
+
+    @application.exception_handler(DocumentWritesPaused)
+    async def paused_document_writes(request: Request, exc: DocumentWritesPaused):
+        return JSONResponse({"detail": "文档任务写入已暂停，请稍后重试。"}, status_code=503,
+                            headers={"Retry-After": "5"})
 
     @application.middleware("http")
     async def private_api(request: Request, call_next):

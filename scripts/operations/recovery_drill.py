@@ -19,7 +19,8 @@ from scripts.paths import COMPOSE_DIR
 
 SEED = r"""
 from backend.app.storage.objects import Originals
-from backend.app.db.contracts import Contract, ContractVersion, ContractTask, ContractOutbox, utcnow
+from backend.app.db.contracts import Contract, ContractVersion, ContractTask, utcnow
+from backend.app.workers.outbox import enqueue
 from backend.app.core.config import database_url, storage_root
 from backend.app.storage.local import store_original
 from backend.app.db.models import Tenant, KnowledgeBase
@@ -74,7 +75,7 @@ with make.begin() as db:
         db.add(task)
         db.flush()
         for _ in range(copies):
-            db.add(ContractOutbox(task_id=task.id, available_at=utcnow()+timedelta(hours=2)))
+            enqueue(db, task.id, available_at=utcnow()+timedelta(hours=2))
         record.latest_version_no=number
 print(count)
 """
@@ -108,7 +109,7 @@ class Drill:
         self.report = {"project": self.project, "image": image}
 
     def call(self, *args, data=None, timeout=120, binary=False):
-        proc = sp.run(args, env=self.env, input=data, stdout=sp.PIPE, stderr=sp.PIPE, timeout=timeout)
+        proc = sp.run(args, env=self.env, input=data, capture_output=True, check=False, timeout=timeout)
         if proc.returncode:
             # Keep details local. The caller's console never receives database connection strings or credentials.
             (self.directory / "error.log").write_bytes(proc.stderr)
@@ -140,7 +141,18 @@ class Drill:
         require(n.splitlines()[-1] == str(count), "Seed mismatch")
 
     def release(self):
-        self.sql("UPDATE contract_outbox SET available_at=now() WHERE published_at IS NULL")
+        tasks = """SELECT t.id FROM contract_tasks t JOIN contract_versions v ON v.id=t.version_id
+                   JOIN contracts c ON c.id=v.contract_id WHERE c.number='DRILL-001'"""
+        statements = [f"UPDATE contract_outbox SET available_at=now() WHERE published_at IS NULL AND task_id IN ({tasks})"]
+        if self.sql("SELECT to_regclass('public.outbox_events') IS NOT NULL") == "t":
+            statements.append(f"""UPDATE public.outbox_events SET available_at=now() WHERE event_type='document'
+                AND published_at IS NULL AND isolated_at IS NULL AND lease_until IS NULL AND subject_id IN ({tasks})""")
+        self.sql(";".join(statements))
+
+    def pending_documents(self):
+        if self.sql("SELECT to_regclass('public.outbox_events') IS NOT NULL") == "t":
+            return "SELECT count(*) FROM uploads.document_events WHERE published_at IS NULL"
+        return "SELECT count(*) FROM contract_outbox WHERE published_at IS NULL"
 
     def until(self, query, expected, timeout=100):
         start = time.monotonic()
@@ -218,7 +230,7 @@ class Drill:
             self.release()
             self.until("SELECT count(*) FROM contract_tasks WHERE status='succeeded'", str(total), 240)
             seconds = time.monotonic() - start
-            self.until("SELECT count(*) FROM contract_outbox WHERE published_at IS NULL", "0")
+            self.until(self.pending_documents(), "0")
             for table in ("contract_versions", "contract_tasks", "contract_chunks", "contract_extractions"):
                 require(self.sql("SELECT count(*) FROM " + table) == str(total), "Duplicate or incomplete rows in " + table)
             require(self.sql("SELECT current_version_no FROM contracts") == str(total), "Out-of-order pointer")

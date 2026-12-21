@@ -16,7 +16,6 @@ from ..db.contracts import (
     Contract,
     ContractChunk,
     ContractExtraction,
-    ContractOutbox,
     ContractStageRun,
     ContractTask,
     ContractVersion,
@@ -33,6 +32,7 @@ from ..documents.ingest import (
     split_contract_text,
 )
 from ..storage.local import original_file
+from .outbox import DocumentWritesPaused, enqueue, pending
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +122,7 @@ def review_ocr_version(
     task.available_at = now
     task.attempt_limit = max(task.attempt_limit, task.attempts + 3)
     task.last_error = None
-    session.add(ContractOutbox(task_id=task.id, kind="index", available_at=now))
+    enqueue(session, task.id, available_at=now)
 
 
 def retry_task(session, task_id: UUID) -> bool:
@@ -139,7 +139,7 @@ def retry_task(session, task_id: UUID) -> bool:
     task.available_at = now
     task.last_error = None
     session.get(ContractVersion, task.version_id).state = "pending"
-    session.add(ContractOutbox(task_id=task.id, kind="index", available_at=now))
+    enqueue(session, task.id, available_at=now)
     return True
 
 
@@ -243,7 +243,7 @@ class DocumentWorker:
                 task.status, task.available_at = "queued", now
                 task.lease_until = task.lease_token = None
                 task.attempt_limit = max(task.attempt_limit, task.attempts + 3)
-                session.add(ContractOutbox(task_id=task.id, kind="index", available_at=now))
+                enqueue(session, task.id, available_at=now)
                 return "handoff"
             task.lease_until = now + self._lease
             session.add(ContractStageRun(
@@ -282,7 +282,7 @@ class DocumentWorker:
             task.lease_until = task.lease_token = None
             return True
 
-    def _record_failure(self, session, task, *, retryable, message, now):
+    def _record_failure(self, session, task, *, retryable, message, now, recovery=False):
         self._close_stage(session, task, "failed", now)
         task.last_error = message
         task.lease_until = task.lease_token = None
@@ -290,11 +290,12 @@ class DocumentWorker:
             task.status = "queued"
             delay = min(300, self._retry_delay * 2 ** min(task.attempts - 1, 5))
             task.available_at = now + timedelta(seconds=delay)
-            session.add(ContractOutbox(task_id=task.id, kind="index", available_at=task.available_at))
+            if not recovery or not pending(session, task.id):
+                enqueue(session, task.id, available_at=task.available_at)
         else:
             task.status = "failed"
             session.get(ContractVersion, task.version_id).state = "failed"
-            session.add(ContractOutbox(task_id=task.id, kind="failed", available_at=now))
+            enqueue(session, task.id, kind="failed", available_at=now)
         return task.status
 
     def recover_expired(self) -> int:
@@ -305,7 +306,7 @@ class DocumentWorker:
             ).order_by(ContractTask.lease_until).limit(50).with_for_update(skip_locked=True)).all()
             for task in expired:
                 self._record_failure(
-                    session, task, retryable=True, message="Worker 租约过期，可恢复任务。", now=now,
+                    session, task, retryable=True, message="Worker 租约过期，可恢复任务。", now=now, recovery=True,
                 )
             return len(expired)
 
@@ -317,11 +318,8 @@ class DocumentWorker:
                 if task is not None and task.status == "queued":
                     if self._role != "both" and task.stage != self._role:
                         # A pre-cutover delivery or delayed duplicate reached the old queue.
-                        pending = session.scalar(select(ContractOutbox.id).where(
-                            ContractOutbox.task_id == task_id, ContractOutbox.published_at.is_(None),
-                        ).limit(1))
-                        if pending is None:
-                            session.add(ContractOutbox(task_id=task.id, kind="index", available_at=task.available_at))
+                        if not pending(session, task_id):
+                            enqueue(session, task.id, available_at=task.available_at)
                         return "rerouted"
                     return "deferred"
             return "skipped"
@@ -341,6 +339,9 @@ class DocumentWorker:
             extraction = extract_structured(chunks)
             fingerprint = self._vector_index.index(version, chunks) if self._vector_index is not None else None
             return "succeeded" if self._publish(task_id, token, version, extraction, fingerprint) else "skipped"
+        except DocumentWritesPaused:
+            # The checkpoint rolled back. Keep the claim for lease recovery.
+            raise
         except Exception as error:  # noqa: BLE001 - 任务边界统一处理拒绝、重试和失败记录。
             permanent = isinstance(error, RejectedDocument)
             message = str(error) if permanent else "处理失败，请查看任务日志或稍后重试。"

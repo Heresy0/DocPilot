@@ -45,6 +45,15 @@ def accept(payload):
     first = not (STATE / "active.json").exists()
     allowed = (PRIVATE / "enabled").read_text().strip()
     expected = ("bootstrap " + new.release["revision"]) if first else "deploy"
+    if not first and allowed == "upgrade-020 " + new.release["revision"]:
+        import upgrade
+        require(not (STATE / "transaction.json").exists(), "Previous operation incomplete")
+        old = active()["active"]
+        upgrade.validate(old, new)
+        pull(new, payload["actor"], payload.pop("token"))
+        upgrade.apply(old, new)
+        print("Healthy upgrade", new.release["revision"])
+        return
     require(allowed == expected, "Release not enabled on this host")
     require(not (STATE / "transaction.json").exists(), "Previous operation incomplete")
     if not first:
@@ -78,7 +87,8 @@ def main():
     restore.add_argument("snapshot")
     action = parser.parse_args()
     if action.action in ("candidate", "request"):
-        release = manifest(os.environ["GITHUB_SHA"], os.environ["API_DIGEST"], os.environ["FRONTEND_DIGEST"])
+        release = manifest(os.environ["GITHUB_SHA"], os.environ["API_DIGEST"], os.environ["FRONTEND_DIGEST"],
+                           os.environ["UPLOADS_DIGEST"], os.environ["IMPORTER_DIGEST"], os.environ["RELAY_DIGEST"])
         if action.action == "candidate":
             print(json.dumps(release, sort_keys=True))
         else:
@@ -150,6 +160,8 @@ def main():
             print("Restored previous application images")
         elif action.action == "recover":
             require((STATE / "transaction.json").exists(), "No interrupted operation")
+            require(json.loads((STATE / "transaction.json").read_text())["operation"] != "upgrade-020",
+                    "Review the migration journal before recovery")
             require(schema(current) == record["schema"], "Review SQL changes before recovery")
             current.check()
             image_head(current)

@@ -3,7 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "engines": { "node": "^22.18.0 || >=24.0.0" },
+  "engines": {
+    "node": "^22.18.0 || >=24.0.0"
+  },
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
@@ -16,5 +18,8 @@
     "playwright-core": "1.62.1",
     "typescript": "7.0.2",
     "vite": "8.4.3"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.0.1"
   }
 }
