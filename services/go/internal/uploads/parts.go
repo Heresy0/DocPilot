@@ -53,7 +53,7 @@ func (r Repo) reservePart(ctx context.Context, s *Session, p storage.Part, valid
 				if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(428190)"); err != nil {
 					return 503
 				}
-				if code := r.CheckBudget(ctx, tx, v.Spec.Size); code != 0 {
+				if code := r.checkAttempt(ctx, tx, *v); code != 0 {
 					return code
 				}
 			}

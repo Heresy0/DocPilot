@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core';
 import { readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
-const root = 'http://127.0.0.1:30842';
+const root = 'http://127.0.0.1:31842';
 const file = new URL('../../backend/tests/fixtures/pdfs/structured_policy.pdf', import.meta.url);
 const {users} = JSON.parse(readFileSync(new URL('../../tmp/go-reg-lab/realm.json',import.meta.url)));
 const library = process.env.LAB_UPLOAD_LIBRARY_ID;
@@ -52,7 +52,7 @@ try {
   let submits = 0;
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (![root,'http://127.0.0.1:30843'].includes(url.origin)) return route.abort();
+    if (![root,'http://127.0.0.1:31843'].includes(url.origin)) return route.abort();
     if (url.origin===root && url.pathname.startsWith('/api/')) {
       // The sandbox's Java and WSL clocks can drift by several seconds.
       // Delay the first API requests after login. Keep both verifiers strict.
@@ -74,13 +74,15 @@ try {
         return route.abort('aborted').catch(()=>{});
       }
     }
-    if (url.pathname.endsWith('/submit')) {
+    if (url.pathname.endsWith('/dispatch')) {
       submits++;
       if (drop && !lost) {
         const committed = await route.fetch();
         assert.equal(committed.status(),202);
-        lostReceipt = (await committed.json()).receipt;
-        assert.ok(lostReceipt.version_id && lostReceipt.task_id);
+        const decision=await committed.json();
+        lostReceipt=batch?decision.items[0]:decision;
+        assert.equal(lostReceipt.registration,'queued');
+        assert.ok(lostReceipt.upload_id && !lostReceipt.receipt);
         lost = true;
         return route.abort('failed');
       }
@@ -186,6 +188,7 @@ try {
     await page.locator('dialog [name=title]').fill('浏览器合成档案');
     await click('创建并继续');
     if (!legacy) {
+      await page.locator('dialog [name=delegate]').check();
       await page.locator('dialog [name=file]').setInputFiles({name:'invalid.pdf', mimeType:'application/pdf', buffer:Buffer.from('wrong header')});
       await click('上传并处理');
       await page.getByText(/文件内容与扩展名不符/).waitFor();
@@ -215,6 +218,7 @@ try {
         await click('取消');
       }
       await click('上传版本');
+      await page.locator('dialog [name=delegate]').check();
       const wrong=Buffer.from(selected.buffer);
       wrong[wrong.length-1]=99;
       await page.locator('dialog [name=file]').setInputFiles({...selected,buffer:wrong});
@@ -225,7 +229,7 @@ try {
       await page.locator('dialog [name=file]').setInputFiles(selected);
     }
     const response=drop ? undefined : page.waitForResponse(r => r.request().method()==='POST' &&
-        r.url().endsWith(legacy ? '/versions':'/submit'));
+        r.url().endsWith(legacy ? '/versions':'/dispatch'));
     await click(resume ? '核对上次上传' : '上传并处理');
     if (response) assert.equal((await response).status(),202);
     else {
@@ -236,9 +240,9 @@ try {
       const check = page.waitForResponse(r=>r.request().method()==='GET' &&
         /^\/api\/uploads\/[a-f0-9-]+$/.test(new URL(r.url()).pathname));
       await click('核对上次上传');
-      const recovered = (await (await check).json()).receipt;
-      assert.equal(recovered.version_id,lostReceipt.version_id);
-      assert.equal(recovered.task_id,lostReceipt.task_id);
+      const recovered = await (await check).json();
+      assert.equal(recovered.id,lostReceipt.upload_id);
+      assert.ok(['queued','submitting','retry','accepted'].includes(recovered.registration));
       assert.equal(submits,1);
     }
     await page.getByRole('dialog',{name:'上传版本'}).waitFor({state:'hidden'});

@@ -5,6 +5,7 @@ from hashlib import sha256
 from io import StringIO
 from uuid import UUID, uuid4
 
+from async_client import batch_submit
 from batch import HEADER, confirm, current, make
 from lab import fresh_library, query
 from probe import call, create, document, key, save, spec, token, wait
@@ -84,6 +85,11 @@ def main():
             call(s, ids[i] + "/content", "PUT", data=data)
     call(s, ids[1] + "/submit", "POST", status=(409,))
     call(s, ids[4] + "/submit", "POST", status=(409,))
+    queued = batch_submit(s, b)
+    assert (
+        sorted(i["registration"] for i in queued["items"])
+        == ["blocked"] * 3 + ["queued"] * 2
+    )
     receipts = {}
 
     def register(i, expected):
@@ -104,6 +110,7 @@ def main():
     assert register(3, 2) == "ready" and register(4, 3) == "ready"
     assert receipts[3]["contract_id"] == receipts[4]["contract_id"] == existing
     before = current(s, path)
+    assert before["items"][2]["registration"] == "blocked"
     assert before["counts"] == {"ready": 3, "awaiting_review": 1, "blocked": 1}
     call(s, ids[2] + "/submit", "POST", status=(409,))
     review(s, verify(s, receipts[1], files["R002"]))

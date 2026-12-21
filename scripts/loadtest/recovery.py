@@ -1,14 +1,12 @@
 """Single operation recovery and a reusable dropped-response probe for batch rows."""
 
 import json
-import os
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 import requests
 from atomic import inject, tally, triggers
-from lab import LAB, run, sql
+from lab import run, sql
 from permissions import wait_sql
 from probe import WEB, call, create, document, save, spec, token, wait
 from single import stage, submit, verify
@@ -21,26 +19,13 @@ def inventory():
 
 
 def lost(s, path):
+    from async_client import grant
+    from async_lost import lose
+
     uid = str(UUID(path.split("/")[1]))
-    env = {
-        **os.environ,
-        "LAB_AUTHORIZATION": s.headers["Authorization"],
-        "LAB_STAGED_ID": uid,
-    }
-    subprocess.run(
-        [
-            str(LAB / "upload-test.exe"),
-            "-test.run",
-            "^TestLostHTTPResponse$",
-            "-test.v",
-        ],
-        check=True,
-        env=env,
-        timeout=80,
-    )
-    receipt = submit(s, path)
-    assert receipt["number"] >= 1
-    return receipt
+    authorization = grant(s, path, call(s, path)["sha256"])
+    lose(s, uid, {"delegation_id": authorization})
+    return submit(s, path)
 
 
 def single(s, lib):

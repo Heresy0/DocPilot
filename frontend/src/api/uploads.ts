@@ -21,6 +21,8 @@ export interface Upload extends Progress {
   id: string;
   state: string;
   receipt?: Receipt;
+  sha256?: string;
+  delegation_id?: string;
   spec: { filename: string; size: number; sha256?:string };
 }
 
@@ -100,8 +102,8 @@ async function resumeParts(api: Client, path: string, signal: AbortSignal, sessi
   return whenAvailable(signal,()=>api.write<Upload>(path+'/complete',signal),progress);
 }
 
-export async function transfer(api: Client, signal: AbortSignal, session: Upload, file: File | null,
-                               progress: (text: string) => void): Promise<Receipt> {
+export async function stageFile(api: Client, signal: AbortSignal, session: Upload, file: File | null,
+                               progress: (text: string) => void): Promise<Upload> {
   const path = '/api/uploads/' + session.id;
   if (session.state==='merging') {
     progress('正在核对上次合并结果…');
@@ -117,13 +119,87 @@ export async function transfer(api: Client, signal: AbortSignal, session: Upload
       n => progress('上传 ' + n + '%')), progress);
     progress('已暂存');
   }
-  if (['staged','unknown','submitting'].includes(session.state)) {
-    progress(session.state === 'staged' ? '已暂存，登记中…' : '正在核对登记结果…');
-    session = await whenAvailable(signal, () => api.write<Upload>(path + '/submit', signal), progress);
+  return session;
+}
+
+interface Decision {
+  upload_id: string;
+  delegation_id: string;
+  registration: string;
+  status_url: string;
+}
+
+export const registrationLabels: Record<string,string> = {
+  queued:'已排队，等待登记', submitting:'正在归档登记', retry:'登记暂时失败，等待自动重试',
+  unknown:'正在核对登记结果', paused:'已暂停', blocked:'等待前一版发布', stopped:'授权已停止',
+  dead:'已停止自动重试', rejected:'登记未通过', quarantined:'原件已隔离', accepted:'已受理', pending:'待提交',
+};
+
+function pause(signal: AbortSignal, ms: number) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve,reject)=>{
+    const abort=()=>{clearTimeout(timer);reject(signal.reason);};
+    const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},ms);
+    signal.addEventListener('abort',abort,{once:true});
+  });
+}
+
+// Explicit consent is local to this click. A reload may poll an existing
+// dispatch but cannot silently grant another two hours or replay a dead job.
+export async function transfer(api: Client, signal: AbortSignal, initial: Upload, file: File | null,
+                               progress: (text: string) => void, confirmed = false): Promise<Receipt> {
+  let session=await stageFile(api,signal,initial,file,progress);
+  const path='/api/uploads/'+session.id;
+  const read=()=>whenAvailable(signal,()=>api.get<Upload>(path,signal),progress);
+  if (['staged','stopped','dead'].includes(session.state)) {
+    if (!confirmed) invalid('请确认本次原件与登记授权后继续。');
+    const sha256=session.sha256 || session.spec.sha256;
+    if (!sha256 || (session.spec.sha256 && sha256!==session.spec.sha256.toLowerCase()))
+      invalid('暂存摘要不一致，请核对原件。');
+    const grant=await whenAvailable(signal,()=>api.write<Decision>(path+'/delegation',signal,{confirm:true,sha256}),progress);
+    if (grant.upload_id!==session.id || grant.status_url!==path || !grant.delegation_id) invalid('登记授权与上传会话不符。');
+    const replay=session.state==='dead';
+    progress('已暂存，正在请求排队…');
+    const decision=await whenAvailable(signal,()=>api.write<Decision>(path+(replay?'/replay':'/dispatch'),signal,{
+      delegation_id:grant.delegation_id, ...(replay?{confirm:true}:{}),
+    }),progress);
+    if (decision.upload_id!==session.id || decision.delegation_id!==grant.delegation_id || decision.status_url!==path) invalid('请核对原操作结果。');
+    progress(registrationLabels[decision.registration] || '正在核对登记结果');
+    session=await read();
+  }
+  let delay=350;
+  const started=Date.now();
+  while (['queued','submitting','retry','unknown','paused'].includes(session.state)) {
+    const late=Date.now()-started>=30000 && session.state==='queued' ? '。等待时间较长，请勿重复上传' : '';
+    progress((registrationLabels[session.state] || '等待登记')+late+'。关闭后可在合同详情的「我的上传」中查看进度。');
+    await pause(signal,delay);
+    delay=Math.min(12000,Math.ceil(delay*1.6));
+    session=await read();
   }
   if (session.registration === 'quarantined') invalid('原件校验异常，已隔离，请联系管理员核对。');
   if (session.state !== 'accepted' || !session.receipt) {
-    invalid('待核对，请按原操作重查。');
+    invalid((registrationLabels[session.state] || '待核对')+'，请按原操作重查。');
   }
   return session.receipt;
+}
+
+interface Selection { upload_id:string; revision:number; sha256:string }
+interface Decisions { items:Decision[]; status_url:string }
+export async function dispatchItems(api:Client, signal:AbortSignal, path:string, digest:string,
+                                    selected:Selection[], progress:(text:string)=>void, replay=false) {
+  if (!selected.length) return;
+  const grants=await whenAvailable(signal,()=>api.write<Decisions>(path+'/delegations',signal,{
+    digest,confirm:true,items:selected,
+  }),progress);
+  const ids=new Map(grants.items.map(d=>[d.upload_id,d.delegation_id]));
+  if (grants.status_url!==path || grants.items.length!==selected.length || ids.size!==selected.length ||
+      new Set(ids.values()).size!==selected.length || selected.some(r=>!ids.get(r.upload_id))) invalid('批次授权与清单不符。');
+  const items=selected.map(({upload_id,revision})=>({upload_id,revision,delegation_id:ids.get(upload_id)}));
+  const result=await whenAvailable(signal,()=>api.write<Decisions>(path+(replay?'/replay':'/dispatch'),signal,{
+    digest,items,...(replay?{confirm:true}:{}),
+  }),progress);
+  if (result.status_url!==path || result.items.length!==items.length ||
+      new Set(result.items.map(d=>d.upload_id)).size!==items.length ||
+      result.items.some(d=>!ids.has(d.upload_id) || ids.get(d.upload_id)!==d.delegation_id)) invalid('请重新核对批次进度。');
+  progress('排队请求已保存，登记进度以核对结果为准。');
 }

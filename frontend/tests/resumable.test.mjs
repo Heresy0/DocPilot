@@ -23,6 +23,7 @@ test('only missing slices are sent with their own range and digest, then complet
   const api={
     get:async(path)=>{
       trace.push(path);
+      if (!path.endsWith('/parts')) return {...session,state:'accepted',receipt};
       return {size:raw.length,part_bytes:part,sha256:spec.sha256,missing:[2]};
     },
     upload:async(path,s,blob,progress,headers)=>{
@@ -35,12 +36,12 @@ test('only missing slices are sent with their own range and digest, then complet
     },
     write:async path=>{
       trace.push(path);
-      return path.endsWith('/complete')?{...session,state:'staged'}:{...session,state:'accepted',receipt};
+      return path.endsWith('/complete')?{...session,state:'staged'}:{upload_id:'fixed',delegation_id:'g',status_url:'/api/uploads/fixed',registration:'queued'};
     },
   };
   const progress=[];
-  assert.deepEqual(await transfer(api,signal,session,file,m=>progress.push(m)),receipt);
-  assert.deepEqual(trace,['parts','parts/2','complete','submit'].map(x=>'/api/uploads/fixed/'+x));
+  assert.deepEqual(await transfer(api,signal,session,file,m=>progress.push(m),true),receipt);
+  assert.deepEqual(trace,[...['parts','parts/2','complete','delegation','dispatch'].map(x=>'/api/uploads/fixed/'+x),'/api/uploads/fixed']);
   assert.ok(progress.some(m=>m.includes('100%')));
 });
 test('pause stops before the next part and a lost merge response needs no local file',async()=>{

@@ -8,13 +8,19 @@ SELECT set_config('uploads.target', :'target', true);
 DO $$
 DECLARE requested text := current_setting('uploads.target');
 BEGIN
-  IF requested NOT IN ('go','paused','legacy') THEN RAISE EXCEPTION 'invalid writer'; END IF;
+  IF requested NOT IN ('go','async','paused','legacy') THEN RAISE EXCEPTION 'invalid writer'; END IF;
   IF requested <> 'paused' THEN
     IF (SELECT mode FROM uploads.writer WHERE singleton) NOT IN ('paused',requested)
       THEN RAISE EXCEPTION 'pause writes first'; END IF;
     IF EXISTS (SELECT 1 FROM uploads.sessions WHERE state IN ('receiving','submitting','unknown','legacy_pending'))
       THEN RAISE EXCEPTION 'resolve in-flight operations first'; END IF;
   END IF;
+  IF requested IN ('go','legacy') AND EXISTS (
+    SELECT 1 FROM uploads.dispatches d WHERE d.state NOT IN ('accepted','stopped','dead')
+  ) THEN RAISE EXCEPTION 'drain or explicitly fence asynchronous operations first'; END IF;
+  REVOKE upload_registrar FROM upload_worker,upload_app;
+  IF requested='async' THEN GRANT upload_registrar TO upload_worker; END IF;
+  IF requested='go' THEN GRANT upload_registrar TO upload_app; END IF;
   UPDATE uploads.writer SET mode=requested WHERE singleton;
 END
 $$;

@@ -118,7 +118,7 @@ func (a *API) retry(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// For interrupted uploads and unknown submissions the browser resumes the same
-		// upload through GET and submit. Never manufacture a second operation key.
+		// upload through GET and dispatch. Never manufacture a second operation key.
 		current, _, code := a.load(r)
 		if code != 0 {
 			platform.Fail(w, code)

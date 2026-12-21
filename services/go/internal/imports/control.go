@@ -47,7 +47,7 @@ func (a *API) change(ctx context.Context, b Batch, scope contracts.Scope, action
 	var eligible int
 	err = tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT s.id FROM uploads.items i JOIN uploads.sessions s ON s.id=i.session_id
  WHERE i.batch=$1 AND s.actor=$2 AND s.tenant=$3 AND s.receipt IS NULL AND s.accepted_at IS NULL
- AND s.state IN ('waiting','parts','merging','receiving','staged','submitting','unknown') ORDER BY s.id FOR UPDATE OF s) candidates`,
+ AND s.state IN ('waiting','parts','merging','receiving','staged','submitting','unknown','queued','retry','blocked','paused','dead','stopped') ORDER BY s.id FOR UPDATE OF s) candidates`,
 		b.ID, scope.Actor, scope.Tenant).Scan(&eligible)
 	if err != nil {
 		return 503
@@ -73,16 +73,31 @@ func (a *API) change(ctx context.Context, b Batch, scope contracts.Scope, action
 	if action == "pause" {
 		// Fence an attempt between storage and registration even if the user
 		// resumes before the old goroutine returns. The verified stage is reusable.
-		if _, err = tx.Exec(ctx, `UPDATE uploads.sessions s SET state='staged',changed=now(),revision=s.revision+1
+		if _, err = tx.Exec(ctx, `UPDATE uploads.sessions s SET state='paused',changed=now(),revision=s.revision+1
  FROM uploads.items i WHERE i.batch=$1 AND s.id=i.session_id AND s.actor=$2 AND s.tenant=$3
- AND s.receipt IS NULL AND s.accepted_at IS NULL AND s.state IN ('submitting','unknown')`, b.ID, scope.Actor, scope.Tenant); err != nil {
+ AND s.receipt IS NULL AND s.accepted_at IS NULL AND s.state IN ('submitting','unknown','queued','retry','blocked')`, b.ID, scope.Actor, scope.Tenant); err != nil {
+			return 503
+		}
+	}
+	if action == "pause" {
+		if _, err = tx.Exec(ctx, `UPDATE uploads.dispatches SET state='paused',lease_until=NULL,next_at=now(),changed_at=clock_timestamp()
+  WHERE batch=$1 AND state IN ('running','queued','blocked','retry','unknown')`, b.ID); err != nil {
 			return 503
 		}
 	}
 	if action == "cancel" {
+		if _, err = tx.Exec(ctx, `UPDATE uploads.dispatches SET state='stopped',reason='cancelled',changed_at=clock_timestamp(),lease_until=NULL
+  WHERE batch=$1 AND state<>'accepted'`, b.ID); err != nil {
+			return 503
+		}
+		if _, err = tx.Exec(ctx, `UPDATE uploads.delegations g SET revoked_at=clock_timestamp() FROM uploads.sessions s
+  WHERE s.id=g.session_id AND g.batch=$1 AND s.receipt IS NULL AND revoked_at IS NULL`, b.ID); err != nil {
+			return 503
+		}
+
 		tag, err := tx.Exec(ctx, `UPDATE uploads.sessions s SET state='cancelled',changed=now(),revision=s.revision+1 FROM uploads.items i
  WHERE i.batch=$1 AND s.id=i.session_id AND s.actor=$2 AND s.tenant=$3 AND s.receipt IS NULL AND s.accepted_at IS NULL
- AND s.state IN ('waiting','parts','merging','receiving','staged','submitting','unknown')`, b.ID, scope.Actor, scope.Tenant)
+ AND s.state IN ('waiting','parts','merging','receiving','staged','submitting','unknown','queued','retry','blocked','paused','dead','stopped')`, b.ID, scope.Actor, scope.Tenant)
 		if err != nil {
 			return 503
 		}
@@ -140,6 +155,10 @@ func (a *API) failures(w http.ResponseWriter, r *http.Request) {
 		switch it.Issue {
 		case "task_failed":
 			action = "重试原任务"
+		case "delivery_failed":
+			action = "核对失败原因后按原操作重新授权并重放"
+		case "delegation_stopped":
+			action = "核对本行修订及编辑权限后重新授权"
 		case "integrity_check":
 			action = "联系管理员核对原件"
 		case "invalid_content", "expired":

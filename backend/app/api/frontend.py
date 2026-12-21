@@ -1,4 +1,5 @@
 """合同工作台的同源登录配置，只向浏览器返回公开字段。"""
+
 import os
 from urllib.parse import urlsplit
 
@@ -40,7 +41,8 @@ def browser_settings(request: Request) -> dict:
         "max_upload_bytes": settings.max_upload_bytes,
         "base_path": request.scope.get("root_path", ""),
         "workspaces": [],
-        "upload_paused": mode != "legacy" and (mode != "go" or os.getenv("UPLOAD_SINGLE") != "1"),
-        "batch_import": mode == "go" and os.getenv("UPLOAD_BATCH") == "1",
-        "upload_service": mode == "go" and os.getenv("UPLOAD_SINGLE") == "1",
+        "upload_paused": mode != "legacy"
+        and (mode not in ("go", "async") or os.getenv("UPLOAD_SINGLE") != "1"),
+        "batch_import": mode in ("go", "async") and os.getenv("UPLOAD_BATCH") == "1",
+        "upload_service": mode in ("go", "async") and os.getenv("UPLOAD_SINGLE") == "1",
     }

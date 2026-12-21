@@ -5,7 +5,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 
 from ..db.contracts import ContractOutbox, ContractTask, utcnow
@@ -16,6 +16,20 @@ logger = logging.getLogger(__name__)
 def publish_next(session_factory, publish: Callable[[ContractOutbox], None]) -> bool:
     """Leave the event pending unless confirmed publishing and the SQL commit succeed."""
     with session_factory.begin() as session:
+        # A hand-off waits for any in-flight publisher to release this shared
+        # row lock. Databases predating the import migration remain compatible.
+        if (
+            session.get_bind().dialect.name == "postgresql"
+            and session.scalar(
+                text(
+                    "SELECT to_regclass('contract_outbox') = to_regclass('public.contract_outbox') "
+                    "AND to_regprocedure('uploads.flow_gate()') IS NOT NULL"
+                )
+            )
+            and session.scalar(text("SELECT document_owner FROM uploads.flow_gate()"))
+            != "python"
+        ):
+            return False
         event = session.scalar(select(ContractOutbox).where(
             ContractOutbox.published_at.is_(None), ContractOutbox.available_at <= utcnow(),
         ).order_by(ContractOutbox.available_at, ContractOutbox.id).limit(1).with_for_update(skip_locked=True))
@@ -56,6 +70,10 @@ def _publish_event(pika, channel, queue_name, dead_queue, event):
     )
 
 
+def document_route(stage, queue_name, index_queue):
+    return index_queue if index_queue and stage == "index" else queue_name
+
+
 def run_relay(session_factory, broker_url, *, queue_name="contract.documents", index_queue=None, poll_seconds=1):
     import pika
     from pika.exceptions import AMQPError
@@ -69,7 +87,7 @@ def run_relay(session_factory, broker_url, *, queue_name="contract.documents", i
                 channel.confirm_delivery()
 
                 def publish(event, channel=channel, index_dead=index_dead, dead_queue=dead_queue):
-                    if index_queue and event.delivery_stage == "index":
+                    if index_queue and document_route(event.delivery_stage, queue_name, index_queue) == index_queue:
                         _publish_event(pika, channel, index_queue, index_dead, event)
                     else:
                         _publish_event(pika, channel, queue_name, dead_queue, event)

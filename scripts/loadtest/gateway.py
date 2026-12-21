@@ -40,6 +40,14 @@ def check():
             (f"uploads/{uid}/parts/1", "PUT"),
             (f"uploads/{uid}/complete", "POST"),
             (f"uploads/{uid}/cancel", "POST"),
+            ("uploads", "GET"),
+            (f"uploads/{uid}/delegation", "POST"),
+            (f"imports/{uid}/delegations", "POST"),
+            *(
+                (f"{scope}/{uid}/{action}", "POST")
+                for scope in ("uploads", "imports")
+                for action in ("dispatch", "revoke", "replay")
+            ),
             (f"imports/{uid}/pause", "POST"),
             (f"imports/{uid}/failures.csv", "GET"),
         ]:

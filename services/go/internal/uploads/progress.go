@@ -19,7 +19,7 @@ func Status(state string, receipt *contracts.Receipt) Progress {
 	switch state {
 	case "waiting", "receiving", "expired", "parts", "merging", "cancelled":
 		p.Transfer = state
-	case "submitting", "unknown", "quarantined", "rejected":
+	case "submitting", "unknown", "quarantined", "rejected", "queued", "blocked", "retry", "paused", "stopped", "dead":
 		p.Registration = state
 	case "accepted":
 		p.Registration = "unknown"
@@ -53,6 +53,7 @@ func (s Session) MarshalJSON() ([]byte, error) {
 	type fields Session
 	return json.Marshal(struct {
 		fields
+		StatusURL string `json:"status_url"`
 		Progress
-	}{fields(s), Status(s.State, s.Receipt).WithTransferFailure(s.State == "rejected" && s.version == "")})
+	}{fields(s), "/api/uploads/" + s.ID, Status(s.State, s.Receipt).WithTransferFailure(s.State == "rejected" && s.version == "")})
 }

@@ -14,7 +14,7 @@ from single import stage, submit, verify
 def mutate(path, action):
     uid = str(UUID(path.split("/")[1]))
     row = query(f"""SELECT tenant,object_key,version_id,candidate,bytes FROM uploads.sessions
-        WHERE id='{uid}' AND state='staged'""")[0]
+        WHERE id='{uid}' AND state IN ('staged','retry') AND receipt IS NULL""")[0]
     assert row["object_key"].startswith(f"uploads/v1/{row['tenant']}/{uid}/")
     if action == "formal":
         assert re.fullmatch("[a-f0-9]{32}[.]pdf", row["candidate"])

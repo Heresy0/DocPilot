@@ -13,7 +13,8 @@ CONTAINERS = [
     "uploads",
     "api",
     "document-worker",
-    "outbox-relay",
+    "upload-relay",
+    "upload-worker",
     "contract-originals",
     "contract-milvus",
     "contract-model-fixture",
@@ -85,7 +86,7 @@ def snapshot(folder, label):
 
 def sample():
     db = query("""SELECT
-      (SELECT count(*) FROM pg_stat_activity WHERE usename='upload_app') AS connections,
+      (SELECT count(*) FROM pg_stat_activity WHERE usename IN ('upload_front','upload_worker','upload_relay')) AS connections,
       (SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock') AS blocked,
       (SELECT max(extract(epoch FROM clock_timestamp()-query_start)) FROM pg_stat_activity WHERE wait_event_type='Lock') AS lock_age,
       (SELECT count(*) FROM contract_outbox WHERE published_at IS NULL) AS backlog,

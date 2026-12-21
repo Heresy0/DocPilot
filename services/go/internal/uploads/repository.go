@@ -29,6 +29,7 @@ type Spec struct {
 }
 
 type Session struct {
+	Delegation                                 string             `json:"delegation_id,omitempty"`
 	MaxBytes                                   int64              `json:"max_upload_bytes,omitempty"`
 	Changed                                    time.Time          `json:"-"`
 	Receipt                                    *contracts.Receipt `json:"receipt,omitempty"`
@@ -44,6 +45,8 @@ type Session struct {
 	requestKey, fingerprint, candidate, formal string
 	batchRevision                              int
 	multipart, handle, merged, resolved        string
+	batchID, manifest                          string
+	delivery                                   *delivery
 	partBytes                                  int64
 }
 
@@ -141,7 +144,7 @@ func (r Repo) transferTx(ctx context.Context, s *Session, change func(pgx.Tx, *S
 	if code = contracts.Protect(ctx, tx, v.owner(), v.Spec.Target.Library); code != 0 {
 		return code
 	}
-	if code = checkItem(ctx, tx, &v, false); code != 0 {
+	if code = checkItem(ctx, tx, &v, currentItem); code != 0 {
 		return code
 	}
 	if code = change(tx, &v); code != 0 {
@@ -166,7 +169,7 @@ func (r Repo) claimTransfer(ctx context.Context, s *Session) int {
 			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(428190)"); err != nil {
 				return 503
 			}
-			if code := r.CheckBudget(ctx, tx, v.Spec.Size); code != 0 {
+			if code := r.checkAttempt(ctx, tx, *v); code != 0 {
 				return code
 			}
 		}

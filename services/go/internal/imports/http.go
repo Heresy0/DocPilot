@@ -62,6 +62,10 @@ func (a *API) write(next http.HandlerFunc) http.HandlerFunc {
 
 func (a *API) Routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/imports", a.write(a.create))
+	m.HandleFunc("POST /api/imports/{batch}/delegations", a.write(a.operate("delegate")))
+	for _, action := range []string{"dispatch", "revoke", "replay"} {
+		m.HandleFunc("POST /api/imports/{batch}/"+action, a.write(a.operate(action)))
+	}
 	m.HandleFunc("GET /api/imports", a.list)
 	m.HandleFunc("GET /api/imports/{batch}", a.view)
 	m.HandleFunc("GET /api/imports/{batch}/items", a.view)
@@ -159,7 +163,7 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 			}
 			rows[i] = []any{id, it.Key, i, it.Spec, it.Issue}
 		}
-		if code = a.Repo.CheckBudget(ctx, tx, required); code != 0 {
+		if code = a.Repo.CheckBatchBudget(ctx, tx, required); code != 0 {
 			platform.Fail(w, code)
 			return
 		}
@@ -228,8 +232,11 @@ func (a *API) load(r *http.Request) (Batch, contracts.Scope, int) {
 	if err != nil {
 		return b, empty, 503
 	}
-	rows, err := a.Repo.DB.Query(ctx, `SELECT i.row_key,i.spec,i.issue,i.revision,coalesce(i.session_id::text,''),CASE WHEN s.expires<=now() AND s.state IN ('waiting','staged','parts','merging') THEN 'expired' ELSE coalesce(s.state,'waiting') END,coalesce(s.failure,0),coalesce(s.state='rejected' AND s.version_id IS NULL,false)
+	rows, err := a.Repo.DB.Query(ctx, `SELECT i.row_key,i.spec,i.issue,i.revision,coalesce(i.session_id::text,''),CASE WHEN s.expires<=now() AND s.state IN ('waiting','staged','parts','merging') THEN 'expired' ELSE coalesce(s.state,'waiting') END,coalesce(s.failure,0),coalesce(s.state='rejected' AND s.version_id IS NULL,false),coalesce(g.id::text,'')
  FROM uploads.items i LEFT JOIN uploads.sessions s ON s.id=i.session_id AND s.actor=$2 AND s.tenant=$3
+ LEFT JOIN uploads.delegations g ON g.session_id=s.id AND g.actor=$2 AND g.tenant=$3
+   AND g.batch=i.batch AND g.item_revision=i.revision AND g.revoked_at IS NULL AND g.expires_at>now()
+   AND s.state IN ('staged','queued','retry','blocked','submitting','unknown','paused')
  WHERE i.batch=$1 ORDER BY i.ordinal`, id, b.actor, b.tenant)
 	if err != nil {
 		return b, empty, 503
@@ -239,7 +246,7 @@ func (a *API) load(r *http.Request) (Batch, contracts.Scope, int) {
 	for rows.Next() {
 		var it Item
 		var failure int
-		if rows.Scan(&it.Key, &it.Spec, &it.Issue, &it.Revision, &it.ID, &it.State, &failure, &it.transferFailed) != nil {
+		if rows.Scan(&it.Key, &it.Spec, &it.Issue, &it.Revision, &it.ID, &it.State, &failure, &it.transferFailed, &it.Delegation) != nil {
 			return b, empty, 503
 		}
 		if it.ID != "" {
@@ -282,6 +289,12 @@ func (b *Batch) summarize(st contracts.Status) {
 		if it.State == "accepted" && it.Receipt == nil {
 			it.State = "unknown"
 		}
+		if it.State == "dead" {
+			it.Issue = "delivery_failed"
+		}
+		if it.State == "stopped" {
+			it.Issue = "delegation_stopped"
+		}
 		if it.State == "quarantined" {
 			it.Issue = "integrity_check"
 		}
@@ -292,6 +305,7 @@ func (b *Batch) summarize(st contracts.Status) {
 			it.State = "failed"
 		}
 		if it.Receipt != nil {
+			it.Delegation = ""
 			b.Registered++
 			it.State = it.Document
 			if it.Document == "failed" {

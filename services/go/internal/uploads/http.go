@@ -28,7 +28,8 @@ type Store interface {
 type API struct {
 	Executor
 	SingleEnabled, BatchEnabled bool
-	Commits                     chan struct{}
+	BatchStreams                chan struct{}
+	Limits                      *Limits
 	Store                       Store
 	PartsStore                  MultipartStore
 	Streams                     chan struct{}
@@ -36,6 +37,11 @@ type API struct {
 
 func (a *API) Routes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/uploads", a.create)
+	m.HandleFunc("GET /api/uploads", a.recent)
+	m.HandleFunc("POST /api/uploads/{id}/delegation", a.operation("delegate"))
+	for _, action := range []string{"dispatch", "revoke", "replay"} {
+		m.HandleFunc("POST /api/uploads/{id}/"+action, a.operation(action))
+	}
 	m.HandleFunc("GET /api/uploads/{id}/parts", a.parts)
 	m.HandleFunc("PUT /api/uploads/{id}/parts/{n}", a.putPart)
 	m.HandleFunc("POST /api/uploads/{id}/complete", a.complete)
@@ -90,6 +96,10 @@ func (a *API) create(w http.ResponseWriter, r *http.Request) {
 		platform.Fail(w, code)
 		return
 	}
+	if !a.Limits.Allow(scope.Tenant, false, 0) {
+		platform.Fail(w, 429)
+		return
+	}
 	s, code := a.Repo.Reserve(r.Context(), scope, key, spec)
 	if code != 0 {
 		platform.Fail(w, code)
@@ -121,7 +131,17 @@ func (a *API) load(w http.ResponseWriter, r *http.Request) (Session, bool) {
 		platform.Fail(w, 409)
 		return Session{}, false
 	}
+	if r.Method != http.MethodGet && !a.Limits.Allow(s.tenant, s.batchRevision > 0, max(r.ContentLength, 0)) {
+		platform.Fail(w, 429)
+		return Session{}, false
+	}
 	return s, true
+}
+func (a *API) streams(s Session) chan struct{} {
+	if s.batchRevision > 0 {
+		return a.BatchStreams
+	}
+	return a.Streams
 }
 
 func (a *API) enabled(s Session) bool {
@@ -133,6 +153,16 @@ func (a *API) enabled(s Session) bool {
 
 func (a *API) get(w http.ResponseWriter, r *http.Request) {
 	if s, ok := a.load(w, r); ok {
+		if s.State != "accepted" && s.batchRevision == 0 {
+			// An opaque ID alone grants nothing. Only the current owner can
+			// discover and revoke the grant after closing the original tab.
+			if err := a.Repo.DB.QueryRow(r.Context(), `SELECT coalesce((SELECT id::text FROM uploads.delegations
+                WHERE session_id=$1 AND actor=$2 AND tenant=$3 AND revoked_at IS NULL AND expires_at>clock_timestamp()),'')`,
+				s.ID, s.actor, s.tenant).Scan(&s.Delegation); err != nil {
+				platform.Fail(w, 503)
+				return
+			}
+		}
 		if code := a.current(r.Context(), &s); code != 0 {
 			platform.Fail(w, code)
 			return
@@ -159,8 +189,8 @@ func (a *API) put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	select {
-	case a.Streams <- struct{}{}:
-		defer func() { <-a.Streams }()
+	case a.streams(s) <- struct{}{}:
+		defer func() { <-a.streams(s) }()
 	default:
 		platform.Fail(w, 429)
 		return

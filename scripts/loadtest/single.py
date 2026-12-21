@@ -4,6 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 
+from async_client import dispatch, grant, register, rejected
 from probe import WEB, call, create, document, key, save, spec, token, wait
 
 
@@ -16,11 +17,7 @@ def stage(s, obj, data):
 
 
 def submit(s, path):
-    row = call(s, path + "/submit", "POST")
-    if row["state"] != "accepted":
-        row = call(s, path)
-    assert row["state"] == "accepted", row["state"]
-    return row["receipt"]
+    return register(s, path)
 
 
 def verify(s, receipt, data):
@@ -73,12 +70,15 @@ def main():
         name = "sample.docx" if kind == "docx" else "sample.pdf"
         path = stage(s, spec(lib, cid, data, name, n), data)
         if n == 0:
+            authorization = grant(s, path, sha256(data).hexdigest())
             with ThreadPoolExecutor(2) as pool:
                 replies = list(
                     pool.map(
-                        lambda _, path=path: (
+                        lambda _, path=path, authorization=authorization: (
                             s.post(
-                                WEB + "/api/" + path + "/submit", timeout=30
+                                WEB + "/api/" + path + "/dispatch",
+                                json={"delegation_id": authorization},
+                                timeout=30,
                             ).status_code
                         ),
                         range(2),
@@ -107,7 +107,9 @@ def main():
         and r["version_id"] == results[0]["receipt"]["version_id"]
     )
     obj["target"]["fields"] = {"party_a": "冲突字段"}
-    call(s, stage(s, obj, data) + "/submit", "POST", status=(409,))
+    conflict = stage(s, obj, data)
+    dispatch(s, conflict, grant(s, conflict, obj["sha256"]))
+    rejected(s, conflict, 409)
     assert len(call(s, "contracts/" + cid)["versions"]) == 3
     assert (
         s.post(WEB + "/internal/v1/upload-targets/check", timeout=10).status_code == 404

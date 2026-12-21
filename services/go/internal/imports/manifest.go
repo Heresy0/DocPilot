@@ -38,6 +38,7 @@ type Manifest struct {
 
 type Item struct {
 	transferFailed bool
+	Delegation     string       `json:"delegation_id,omitempty"`
 	Key            string       `json:"row_key"`
 	Spec           uploads.Spec `json:"spec"`
 	Issue          string       `json:"issue,omitempty"`

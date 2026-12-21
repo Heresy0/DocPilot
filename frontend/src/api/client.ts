@@ -147,7 +147,7 @@ export class Client {
   private async request<T>(path: string, signal: AbortSignal, method: Method, data?: object, file = false, key?: string): Promise<T> {
     const report = file && method === 'GET' && /^\/api\/imports\/[a-f0-9-]{36}\/failures\.csv$/.test(path);
     if (!report && !/^\/api\/[a-zA-Z0-9/_-]+(?:\?[^#]*)?$/.test(path)) invalid('接口路径无效。');
-    const timeout = path.endsWith('/complete') ? 130000 : path.endsWith('/submit') ? 100000 : file || method === 'POST' ? 60000 : 20000;
+    const timeout = path.endsWith('/complete') ? 130000 : file || method === 'POST' ? 60000 : 20000;
     const combined = AbortSignal.any([signal, this.session, AbortSignal.timeout(timeout)]);
     combined.throwIfAborted();
     const token = await this.currentToken();

@@ -3,6 +3,7 @@
 import json
 from uuid import uuid4
 
+from async_client import batch_submit, rejected
 from batch import current, make
 from batch_faults import prepare
 from lab import LAB, fresh_library, run, sql
@@ -17,7 +18,7 @@ def execute(s, *cases):
     assert path.is_file()
     payload = {
         "Token": s.headers["Authorization"].split(" ", 1)[1],
-        "Cases": [{"ID": up.split("/")[1], "Want": want} for up, want in cases],
+        "Cases": [{"ID": up.split("/")[1]} for up in cases],
     }
     run(
         [
@@ -50,15 +51,17 @@ def main():
     one = stage(s, spec(lib, cid, data), data)
     path, two = prepare(s, lib, make(1, uuid4().hex, data), data)
     original = counts(lib)
-    execute(token("peer"), (one, "unauthorized"), (two, "unauthorized"))
+    execute(token("peer"), one, two)
     uid = sql("SELECT id FROM users WHERE name='writer'")
     try:
         grant(uid, lib, "viewer")
-        execute(s, (one, "unauthorized"), (two, "unauthorized"))
+        execute(s, one, two)
     finally:
         grant(uid, lib, "admin")
     assert counts(lib) == original
-    execute(s, (one, "accepted"), (two, "accepted"))
+    execute(s, one, two)
+    assert counts(lib) == original
+    batch_submit(s, current(s, path))
     for up in (one, two):
         record = submit(s, up)
         assert wait(s, record["contract_id"], record["version_id"])["state"] == "ready"
@@ -68,7 +71,8 @@ def main():
     invalid = b"PK\x03\x04invalid content"
     name = uuid4().hex
     path, old = prepare(s, lib, make(1, name, invalid, kind="reject"), invalid)
-    call(s, old + "/submit", "POST", status=(422,))
+    batch_submit(s, current(s, path))
+    rejected(s, old, 422)
     fixed = document("fixed", "docx")
     item = call(
         s,
@@ -79,7 +83,9 @@ def main():
     assert item["revision"] == 2
     up = "uploads/" + item["upload_id"]
     call(s, up + "/content", "PUT", data=fixed)
-    execute(s, (same, "reused"), (old, "conflict"), (up, "accepted"))
+    execute(s, same, old, up)
+    assert submit(s, same)["reused"]
+    batch_submit(s, current(s, path))
     rec = submit(s, up)
     assert wait(s, rec["contract_id"], rec["version_id"])["state"] == "ready"
     verify(s, rec, fixed)
@@ -93,7 +99,7 @@ def main():
     )
     save("direct-core", {"before": original, "after": after})
     print(
-        "direct executor: single, batch, stale revision, revoke, lost result and reuse passed"
+        "denied direct executor, verified worker: single, batch, stale revision, revoke, lost result and reuse passed"
     )
 
 

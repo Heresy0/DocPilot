@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -59,23 +58,15 @@ func TestOperationBinding(t *testing.T) {
 }
 
 func TestClaimTransitions(t *testing.T) {
-	now := time.Now()
-	for _, tc := range []struct {
-		state string
-		age   time.Duration
-		want  bool
-	}{
-		{"waiting", 0, false}, {"receiving", 0, false}, {"expired", 0, false}, {"rejected", 0, false},
-		{"submitting", 0, false}, {"submitting", staleAttempt, true}, {"staged", 0, true},
-		{"unknown", 0, true}, {"quarantined", 0, false}, {"accepted", 0, false},
-	} {
-		s := Session{State: tc.state, Expires: now.Add(time.Minute), Changed: now.Add(-tc.age)}
-		if canClaim(s, now) != tc.want {
-			t.Errorf("%s", tc.state)
+	for _, state := range []string{"waiting", "receiving", "parts", "merging", "expired", "rejected", "submitting", "staged", "unknown", "queued", "retry", "paused", "blocked", "dead", "quarantined", "accepted"} {
+		s := Session{State: state}
+		if canClaim(s) {
+			t.Fatalf("%s without delivery", state)
 		}
-	}
-	if canClaim(Session{State: "staged", Expires: now}, now) {
-		t.Fatal("expired stage")
+		s.delivery = &delivery{}
+		if canClaim(s) != (state == "queued" || state == "retry") {
+			t.Error(state)
+		}
 	}
 }
 

@@ -11,9 +11,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / "deploy/compose"
 LAB = ROOT / "tmp/go-reg-lab"
-PROJECT = "dp-resume-f6b8572"
-KC = "http://127.0.0.1:30843"
-WEB = "http://127.0.0.1:30842"
+PROJECT = "dp-async-f6b8572"
+KC = "http://127.0.0.1:31843"
+WEB = "http://127.0.0.1:31842"
 
 
 def initialize():
@@ -50,20 +50,24 @@ def initialize():
         "cleaner",
         "auditor",
         "pg",
+        "pg_front",
+        "pg_worker",
+        "pg_relay",
         "pg_cleanup",
         "pg_audit",
     ):
         (LAB / name).write_text(secrets.token_hex(20))
     (LAB / "cache").write_text(secrets.token_hex(32))
     pg, mq = secrets.token_hex(20), secrets.token_hex(20)
+    (LAB / "amqp").write_text(f"amqp://contracts:{mq}@rabbitmq/contracts")
     values = {
         "IMAGE": "docpilot-split-test:api-20261214-r1",
         "POSTGRES_PASSWORD": pg,
         "DATABASE_URL": f"postgresql+psycopg://contracts:{pg}@postgres/contracts",
         "RABBITMQ_PASSWORD": mq,
         "AMQP_URL": f"amqp://contracts:{mq}@rabbitmq/contracts",
-        "PORT": 30842,
-        "KEYCLOAK_PORT": 30843,
+        "PORT": 31842,
+        "KEYCLOAK_PORT": 31843,
         "KEYCLOAK_PUBLIC_ORIGIN": KC,
         "BROWSER_ORIGIN": WEB,
         "KEYCLOAK_ADMIN_PASSWORD": secrets.token_hex(20),
@@ -111,7 +115,7 @@ def run(args, *, capture=False, stdin=None):
     if (
         args[:1] == ["mode"]
         and len(args) == 2
-        and args[1] in {"go", "legacy", "paused"}
+        and args[1] in {"go", "legacy", "paused", "async"}
     ):
         run(
             [

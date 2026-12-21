@@ -4,6 +4,7 @@ import sys
 from hashlib import sha256
 from uuid import UUID
 
+from async_client import batch_submit
 from batch import LAB, call, current, document, read, submit, token, verify, wait, write
 from lab import query, sql
 from permissions import grant, redact
@@ -139,6 +140,7 @@ def fix(s, folder):
     call(s, old + "/content", "PUT", data=data, status=(409,))
     up = "uploads/" + new["upload_id"]
     call(s, up + "/content", "PUT", data=data)
+    batch_submit(s, current(s, path), [new])
     result = submit(s, up)
     wait(s, result["contract_id"], result["version_id"])
     verify(s, result, data)

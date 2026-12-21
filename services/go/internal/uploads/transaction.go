@@ -14,13 +14,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"docpilot/upload/internal/contracts"
-	"docpilot/upload/internal/platform"
 )
 
-const (
-	submitTimeout = 90 * time.Second
-	staleAttempt  = 2 * time.Minute
-)
+const submitTimeout = 90 * time.Second
 
 // Keep the request and stage binding immutable across retries. No transient
 // status, mutable task data, storage credentials or timestamps in this digest.
@@ -52,29 +48,21 @@ func locked(ctx context.Context, tx pgx.Tx, expected Session) (Session, int) {
 	if code != 0 {
 		return Session{}, code
 	}
-	if code = contracts.Protect(ctx, tx, s.owner(), s.Spec.Target.Library); code != 0 {
-		return Session{}, code
+	s.delivery = expected.delivery
+	if s.delivery == nil {
+		return Session{}, 401
 	}
-	if !s.bound() || s.binding() != expected.binding() || s.fingerprint != "" && s.fingerprint != s.binding() {
+	if !s.bound() || s.binding() != expected.binding() || s.fingerprint != s.binding() || s.revision != expected.revision {
 		return Session{}, 409
 	}
-	if code = checkItem(ctx, tx, &s, true); code != 0 {
+	if code = s.checkExecution(ctx, tx); code != 0 {
 		return Session{}, code
 	}
 	return s, 0
 }
 
-func canClaim(s Session, now time.Time) bool {
-	switch s.State {
-	case "staged":
-		return now.Before(s.Expires)
-	case "submitting":
-		return !now.Before(s.Changed.Add(staleAttempt))
-	case "unknown":
-		return true // only after a successful SELECT ... FOR UPDATE
-	default:
-		return false
-	}
+func canClaim(s Session) bool {
+	return s.delivery != nil && (s.State == "queued" || s.State == "retry")
 }
 
 func (r Repo) claim(ctx context.Context, expected Session) (Session, int) {
@@ -87,14 +75,16 @@ func (r Repo) claim(ctx context.Context, expected Session) (Session, int) {
 	if code != 0 {
 		return Session{}, code
 	}
-	if s.State == "accepted" {
-		if s.Receipt == nil || s.fingerprint == "" {
-			return Session{}, 503
-		}
-		return s, 0
-	}
-	if !canClaim(s, time.Now()) || s.revision != expected.revision {
+	if !canClaim(s) {
 		return Session{}, 409
+	}
+	ticket := s.delivery
+	err = tx.QueryRow(ctx, `UPDATE uploads.dispatches SET state='running',execution=execution+1,attempts=attempts+1,
+ claimed_at=clock_timestamp(),changed_at=clock_timestamp(),lease_until=clock_timestamp()+interval '2 minutes'
+ WHERE session_id=$1 AND event_id=$2 AND generation=$3 AND state IN ('queued','retry') AND next_at<=clock_timestamp()
+ RETURNING execution,attempts`, s.ID, ticket.ID, ticket.Generation).Scan(&ticket.Execution, &ticket.Attempt)
+	if err != nil {
+		return Session{}, databaseFailure("lease", err)
 	}
 	s.fingerprint = s.binding()
 	tag, err := tx.Exec(ctx, `UPDATE uploads.sessions SET state='submitting',failure=0,fingerprint=$3,revision=revision+1,changed=now()
@@ -119,10 +109,13 @@ func (r Repo) claim(ctx context.Context, expected Session) (Session, int) {
 func (r Repo) candidate(ctx context.Context, s *Session, key string) int {
 	tag, err := r.DB.Exec(ctx, `WITH owner AS (
  UPDATE uploads.sessions SET candidate=$3 WHERE id=$1 AND revision=$2 AND state='submitting'
- AND (candidate IS NULL OR candidate=$3) RETURNING id,revision)
+ AND (candidate IS NULL OR candidate=$3) AND EXISTS (
+   SELECT 1 FROM uploads.dispatches d WHERE d.session_id=$1 AND d.state='running'
+   AND d.execution=$4 AND d.generation=$5 AND d.lease_until>clock_timestamp())
+ RETURNING id,revision)
  INSERT INTO uploads.candidates(session_id,attempt,object_key) SELECT id,revision,$3 FROM owner
  ON CONFLICT(object_key) DO UPDATE SET attempt=EXCLUDED.attempt,verified=NULL
- WHERE uploads.candidates.session_id=EXCLUDED.session_id AND uploads.candidates.attempt<=EXCLUDED.attempt`, s.ID, s.revision, key)
+ WHERE uploads.candidates.session_id=EXCLUDED.session_id AND uploads.candidates.attempt<=EXCLUDED.attempt`, s.ID, s.revision, key, s.delivery.Execution, s.delivery.Generation)
 	if err != nil {
 		return 503
 	}
@@ -149,7 +142,9 @@ func (r Repo) verified(ctx context.Context, s *Session, version string) int {
 	tag, err := r.DB.Exec(ctx, `UPDATE uploads.candidates c SET verified=now(),formal_version=$4
  FROM uploads.sessions u WHERE u.id=$1 AND u.revision=$2 AND u.state='submitting'
  AND u.candidate=$3 AND c.session_id=u.id AND c.object_key=u.candidate AND c.attempt=u.revision
- AND (c.formal_version IS NULL OR c.formal_version=$4)`, s.ID, s.revision, s.candidate, version)
+ AND (c.formal_version IS NULL OR c.formal_version=$4) AND EXISTS (
+ SELECT 1 FROM uploads.dispatches d WHERE d.session_id=$1 AND d.state='running'
+ AND d.execution=$5 AND d.generation=$6 AND d.lease_until>clock_timestamp())`, s.ID, s.revision, s.candidate, version, s.delivery.Execution, s.delivery.Generation)
 	if err != nil {
 		return 503
 	}
@@ -204,8 +199,10 @@ func (r Repo) register(ctx context.Context, expected Session, in contracts.Submi
 	if tag.RowsAffected() != 1 {
 		return 409, false
 	}
-	if _, ok := platform.Subject(ctx); !ok {
-		return 401, false
+	// Complete the dispatch and the business receipt in precisely the same
+	// commit. Check the wall clock after any slow statement or blocking lock.
+	if code = s.finishDelivery(ctx, tx); code != 0 {
+		return code, false
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return databaseFailure("commit", err), true

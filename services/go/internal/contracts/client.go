@@ -65,7 +65,7 @@ func writer(ctx context.Context, q queryer, lock bool) int {
 	if err := q.QueryRow(ctx, "SELECT uploads.writer_mode($1)", lock).Scan(&mode); err != nil {
 		return 503
 	}
-	if mode != "go" {
+	if mode != "async" {
 		return 409
 	}
 	return 0

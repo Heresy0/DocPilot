@@ -6,7 +6,7 @@
 
 1. 调用 `POST /api/uploads`，使用 JSON 和 `Idempotency-Key`。键长 8 至 100，只允许 ASCII 字母、数字、下划线和连字符。客户端可用随机 UUID。键作用域为租户和发起人，规范化参数一致时返回原会话，变更参数返回 409。单份路径向已有档案追加版本，空档案的期望版本为 0。带首版建档由下文的批量确认产生会话。
 2. 对处于 `waiting` 的会话调用 `PUT /api/uploads/{id}/content`。正文为单个文件的二进制内容，必须带准确的 Content-Length。文件名不得包含路径，格式限 PDF 或 DOCX。超过服务上限返回 413。服务流式计算 SHA-256，提供可选的 64 位十六进制 sha256 时需匹配。观察到 `staged` 表示暂存完成，尚未创建业务版本。不能重新 PUT 替换已确认的暂存对象。
-3. 调用 `GET /api/uploads/{id}` 获取当前状态，使用 `POST /api/uploads/{id}/submit` 空请求体提交同一操作。不要把登记超时作为新建会话或切换入口的依据。
+3. 暂存完成后核对会话和摘要，经本人确认再授权并请求排队。依据 `GET /api/uploads/{id}` 区分文件、登记和文档结果。超时保留原会话和操作键。
 
 申请示例使用合成标识。
 
@@ -46,16 +46,35 @@
 
 例如长度为 5242892 的文件，第二片传 12 字节，请求头为 `Content-Range: bytes 5242880-5242891/5242892`。重连、刷新或重新登录先 GET 原会话。`parts` 时核对同一原件的文件名、长度和整件摘要，再按服务端与 MinIO 核实的 `missing` 补传。`merging` 时优先核对或重试 complete，遇到正在合并的代次等待后再查。存储端提前回收未合并分片时，原会话会要求重新补齐全部缺片，既有片号的内容绑定保留。不可根据 ETag、自报摘要或分片列表为空直接判定成功。请求超时不切换会话。网页的暂停只中止本地请求，关闭对话框保留同一标签页的恢复提示。只有“取消本次上传”发起服务端取消。
 
-## 同步登记和结果核对
+## 单份授权、排队和结果核对
 
-`POST /api/uploads/{id}/submit` 不接收文件、目标或字段。HTTP 适配器验证请求及调用者，限制同时登记数并设置 90 秒执行时限。会话 ID 确定操作，若另传 Idempotency-Key，必须等于申请时的键。成功及成功重放都返回 202 和当前会话。客户端收到 202 时，主库已经提交本次登记或复用结果。新版本还要等待现有文档 Worker 处理，能否检索需继续看 document 和 current。确认批次或仅完成暂存不会触发后台归档。
+以下路径相对于 `/api/uploads/{id}`。单份不需要批次。服务端按会话来源分流，拒绝请求中的用户、队列、优先级、代次及未知字段。单份操作若带 `Idempotency-Key`，须与申请时一致。批次行使用后文的清单接口。异步 API 直连或通过网关调用旧 `POST /submit` 均返回 409。恢复第四阶段需要单独切换二进制和写入模式。
 
-单份与批量逐行共用同一进程的并发名额。默认同时传输 2 份、归档登记 1 份，实际值由 UPLOAD_STREAMS 和 UPLOAD_COMMITS 决定。已受理会话的重查不占新登记名额。名额已满直接返回 429，响应头为 `Retry-After: 2`。普通批次浏览器每次推进一行，多个历史组最多两路，组内按版本串行。对同一会话的 content 和 submit 分别仅在明确收到 429 时最多再试两次，先等 2 秒，再等 4 秒。网络中断、超时或返回状态不明时先按原 ID 查询，不自动换键、改入口或重传。统计延时按一次原操作合并各次尝试和实际等待。
+| 请求 | 正文和结果 |
+| --- | --- |
+| `POST /delegation` | `{"confirm":true,"sha256":"<实际整件摘要>"}`。完整暂存、核对目标和文件后才可确认。200 返回 upload_id、delegation_id、expires、registration、status_url。同一有效委托重复确认不会延长两小时期限 |
+| `POST /dispatch` | `{"delegation_id":"<委托 UUID>"}`。202 表示派发决策已经持久化，Location 与 status_url 指向会话。重复提交读取同一操作的进度 |
+| `POST /revoke` | 与 dispatch 相同的正文。200 表示已核对指定委托。登记前撤销会使执行代次失效，已提交的版本、任务和回执保留 |
+| `POST /replay` | 仅在自动重试耗尽后使用。撤销旧委托也不会解除重放确认要求。核对原件和原因，重新确认委托，再带 `{"confirm":true,"delegation_id":"<新委托 UUID>"}` 提交。202。沿用原操作键和类别，旧消息不能覆盖新代次 |
+| `GET /api/uploads?library_id={库 UUID}&contract_id={合同 UUID}` | 从合同详情「我的上传」恢复。返回 `{"upload_ids":[…]}`，仅含发起人仍可编辑的该合同最近 10 次有效单份会话。逐项 GET 获取进度，未受理时可返回仍有效的 delegation_id |
+
+例如首次成功排队。前端此时显示「已排队」。没有 receipt。
+
+```json
+{
+  "upload_id": "50000000-5555-4555-8555-555555555555",
+  "delegation_id": "60000000-6666-4666-8666-666666666666",
+  "registration": "queued",
+  "status_url": "/api/uploads/50000000-5555-4555-8555-555555555555"
+}
+```
+
+响应丢失先 GET 原会话。已排队或正在处理时退避轮询，单份从 350 ms 逐步增至 12 s，批次最长 15 s。仍为 staged 时核对有效委托后按同一操作重试。停止或委托到期时需用户重新确认。前端对可重试的 429 最多重试两次，先等 2 秒再等 4 秒。禁止换键、改走同步入口或因关闭页面自动续期。
 
 | 返回字段 | 含义 |
 | --- | --- |
 | transfer | waiting 等待原件，receiving 正在上传，failed 表示内容在接收时被拒绝，staged 曾完成暂存，expired 已失效。回收已受理文件的临时副本不会改变其传输历史 |
-| registration | pending 等待提交，submitting 执行中，unknown 必须核对，rejected 已拒绝，quarantined 完整性异常需人工核对，accepted 已在主库提交 |
+| registration | pending 待授权或排队，queued 已排队，blocked 等待前驱，paused 暂停，submitting 正在归档登记，retry 已安排重试，stopped 需重新授权，dead 自动重试耗尽，unknown 必须核对，rejected 已拒绝，quarantined 完整性异常需人工核对，accepted 已在主库提交 |
 | document | none 未登记，processing 处理中，awaiting_review 等待人工复核，failed 文档任务失败，ready 版本和任务均成功 |
 | state | 兼容原客户端。会话保留细分执行状态，批次行另提供用于筛选的汇总状态 |
 | receipt | 合同、版本及任务 ID 与业务版本号固定。reused 标识是否复用，state、task 和 current 每次按真实业务表重查 |
@@ -78,15 +97,12 @@
 }
 ```
 
-### Go 单项入口
+### 消息及提交边界
 
-[Executor.Execute](../services/go/internal/uploads/execution.go) 接收调用者控制时限的 context.Context 和主库读取的 uploads.Session，返回 Result。上下文必须含已有 Keycloak 中间件验证的有效主体。函数不接收 Request、ResponseWriter 或 Token。单份和批次行都走该入口，受理后立即返回，解析与发布独立进行。
-
-- Result.Outcome 区分 accepted、reused、conflict、rejected、unauthorized、retryable、unknown 和 quarantined。只有前两者返回成功会话。HTTP 适配器使用 Code 映射错误。
-- 提交指纹包含发起者、租户、会话 ID、业务操作键、批次行修订、规范化目标与字段、文件信息、暂存键、暂存版本及实际摘要。单份键由客户端给出，批次操作键为服务端生成的 `batch:<会话 UUID>`。同一行可有多个历史修订，每次修正都会换会话。执行代次随状态更新，独立于行修订和业务版本号。
-- 在事务中锁定会话，核对权限、指纹和当前行绑定。若已成功，按原业务 ID 查询当前状态。若仍在提交或结果不明，仅在主库取得行锁并核对代次后才能重试。主动执行时限短于 2 分钟的过期接管阈值。旧执行者不能写回新结果。断开客户端后用独立的 6 秒窗口有条件地记录失败状态。
-- 新版本的初始文档任务为 queued / parse。初始事件 `public.contract_outbox.id` 独立生成 UUID，关联 task_id，kind 为 index。现有 [Python Relay](../backend/app/workers/broker.py) 将该 UUID 写到 message_id，正文例如 `{"task_id":"40000000-4444-4444-8444-444444444444","kind":"index"}`。同一事件重投保留 ID。复核或重试可产生关联同一任务的新事件。HTTP 回执只给用户可见的业务 ID。复用不追加初始事件。
-- 第五阶段需要先独立实现有期限、可撤销的委托校验，然后才能让后台执行者提供合法的执行身份。当前仅允许已认证用户前台逐项提交，不能用消息中的用户 ID 替代授权。没有后台队列、消费者或导入 Outbox。
+- `uploads.Executor.Consume` 在主库验证事件、代次和操作后调用 [Execute](../services/go/internal/uploads/execution.go)。只有 Worker 可以领取。它没有 HTTP 上下文、用户令牌或服务账号代填的用户身份。授权记录绑定主体摘要、租户、发起人、合同库、目标、动作、业务键、文件摘要、指定暂存版本，批次还绑定清单和行修订。排队、领取和正式登记都复核实时身份与编辑权。
+- 派发与导入事件一起提交。`contract.import.single` 的 JSON 只含 schema_version、event_id、session_id、dispatch_generation。`contract.import.batch` 另含 batch_id、item_revision。导入契约版本为 1。发布重试沿用事件 ID，业务重试增加派发代次和事件 ID，接管另增执行代次。每次修正行都换会话。批次操作键为 `batch:<会话 UUID>`。
+- 正式归档在业务事务外完成。第二次业务提交原子保存合同变更、版本、任务、文档事件、审计、回执和派发终态。复用已有版本不会重复创建任务和初始事件。只在 `registration=accepted` 且有回执时显示「已受理」，`document=ready` 时该版本可检索，当前生效版本另看 current。
+- 文档事件沿用 `message_id=事件 UUID` 和 `{"task_id":"40000000-4444-4444-8444-444444444444","kind":"index"}`。新任务从 parse 开始，按实际任务阶段选择 contract.documents 或可选的 contract.index，failed 路由到相应 .dead。复核、重试和阶段交接可以为同一任务产生新事件。执行结果不随消息重复投递而重复。
 
 ## 批量预检与确认
 
@@ -111,7 +127,34 @@
 - 表头、编码、结构、重复行键或不明文件映射错误会退回整批。能定位的行错误在 `items[].issue` 返回。跨库或不可见目标统一提示 `invalid_target`。库内编号或版本冲突为 `number_conflict`、`version_conflict`，登记时竞争失利为 `target_conflict`。这些情况应由用户核对后重新预检。
 - 缺件为 `missing_file`。重复文件名、重复目标为 `duplicate_filename`、`duplicate_target`。元数据错误为 `invalid_mode`、`invalid_create`、`invalid_append`、`invalid_fields`、`invalid_file` 或 `too_large`。预检失败行不会分配上传会话。
 
-响应包含 `id`、`library_id`、`digest`、`confirmed`、`items` 和进度。使用 `POST /api/imports/{batch}/confirm?limit=100`，正文为 `{"digest":"<预检响应原值>"}`。至少要有一个有效行。确认事务为所有有效行一次性保留配额、分配会话并绑定修订。重复确认只读取已有批次。确认后浏览器逐项对 `upload_id` 调用相同的 PUT 和 submit。关闭页面后已登记任务继续，未上传文件需返回页面重新选择。初始修订为 1。
+响应包含 `id`、`library_id`、`digest`、`confirmed`、`items` 和进度。使用 `POST /api/imports/{batch}/confirm?limit=100`，正文为 `{"digest":"<预检响应原值>"}`。至少要有一个有效行。确认事务为所有有效行一次性保留配额、分配会话并绑定修订。重复确认只读取已有批次。确认后浏览器对各行 upload_id 使用整件 PUT 或分片，初始修订为 1。尚未传完的文件需要重新选择。
+
+### 批次授权与派发
+
+下列四个入口均使用 `POST /api/imports/{batch}/…`，正文上限 64 KiB。每次选 1 至 100 个不同的有效行，可只处理某个子集。先核对 digest、upload_id、revision 和 sha256，再将本人确认的行提交给 `delegations`。
+
+```json
+{
+  "confirm": true,
+  "digest": "<预检返回的清单摘要>",
+  "items": [
+    {"upload_id":"50000000-5555-4555-8555-555555555555","revision":1,"sha256":"<整件摘要>"}
+  ]
+}
+```
+
+授权成功返回 200。按 upload_id 关联返回的 delegation_id，提交到 `dispatch`。`revoke` 采用同一正文。`replay` 需要新授权且在外层另带 `"confirm":true`。
+
+```json
+{
+  "digest": "<预检返回的清单摘要>",
+  "items": [
+    {"upload_id":"50000000-5555-4555-8555-555555555555","revision":1,"delegation_id":"60000000-6666-4666-8666-666666666666"}
+  ]
+}
+```
+
+响应含批次 id、status_url、items。授权或撤销为 200，派发或重放为 202 且 Location 指向该批次。各项沿用单份响应结构，按 upload_id 关联。清单绑定、权限、委托或修订核验失败时整次选择回滚。查看各项 registration，等待前序的行只保留 blocked，尚未创建导入消息。重新登录可从「找回批次」读取结果。当前行仍有有效委托时返回 delegation_id，发起人可单独撤销该行。暂停期间也可撤销，恢复批次不会自动重启已撤销的行。
 
 ## 历史版本迁移
 
@@ -143,7 +186,9 @@ E2,append,e2.pdf,,,,20000000-2222-4222-8222-222222222222,6,,,,,,,E,2
 | 行级 state 或 issue | 操作 |
 | --- | --- |
 | waiting / receiving | 等待传输完成，确认 waiting 后才对原会话重传 |
-| staged / submitting / unknown | 先按 upload_id 核对主库，再提交原会话。进行中的操作不抢占 |
+| staged / queued / submitting / retry / unknown | 用原 ID 查询。仅 staged 且确认授权后请求排队，其他状态无需重复提交 |
+| blocked / paused | 等前一版正式发布或由发起人恢复批次，继续前复核权限和修订 |
+| failed 且 delegation_stopped 或 delivery_failed | 前者重新授权后 dispatch，后者确认新授权后 replay。已取消批次不可重放 |
 | processing / ready | 已登记。按 receipt.task_id 查询任务，按 contract_id、version_id 固定原件与引用 |
 | awaiting_review | 到现有 OCR 复核入口，保留旧生效版本直至发布 |
 | failed 且 task_failed | 以 `{"revision":1}` 重试已有文档任务。Go 只向现有 Python 重试接口转交当前授权，任务已排队或完成时仅刷新 |
@@ -151,4 +196,4 @@ E2,append,e2.pdf,,,,20000000-2222-4222-8222-222222222222,6,,,,,,,E,2
 | failed 且 integrity_check | 已隔离，交由运维核对两份原件，禁止替换或自动清除 |
 | 401 / 403 / 404 或无法重新授权 | 停止上传并隐藏明细。重新登录或恢复授权后再查询原批次 |
 
-所有上传路径只面向已认证的当前用户。无公开存储地址、浏览器直传凭据、Python 登记回执查询或后台导入接口。数据库写入模式与各入口开关的操作见[归档与回退说明](../services/go/README.md)。
+所有上传路径只面向已认证的当前用户。无公开存储地址、浏览器直传凭据、Python 登记回执查询或面向浏览器的消息队列入口。数据库写入模式与各入口开关的操作见[归档与回退说明](../services/go/README.md)。

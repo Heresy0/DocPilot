@@ -40,7 +40,7 @@ func TestIsolatedJWKSRecovery(t *testing.T) {
 	}))
 	defer keys.Close()
 
-	auth := NewAuthenticator("http://127.0.0.1:30843/realms/contracts", "contract-workspace", keys.URL)
+	auth := NewAuthenticator("http://127.0.0.1:31843/realms/contracts", "contract-workspace", keys.URL)
 	calls := 0
 	handler := auth.Authenticate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if sub, ok := Subject(r.Context()); !ok || sub != in.Subject {

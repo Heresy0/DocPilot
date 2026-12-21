@@ -89,8 +89,8 @@ func (a *API) putPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	select {
-	case a.Streams <- struct{}{}:
-		defer func() { <-a.Streams }()
+	case a.streams(s) <- struct{}{}:
+		defer func() { <-a.streams(s) }()
 	default:
 		platform.Fail(w, 429)
 		return
@@ -144,8 +144,8 @@ func (a *API) complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	select {
-	case a.Streams <- struct{}{}:
-		defer func() { <-a.Streams }()
+	case a.streams(s) <- struct{}{}:
+		defer func() { <-a.streams(s) }()
 	default:
 		platform.Fail(w, 429)
 		return
@@ -174,7 +174,7 @@ func (a *API) cancel(w http.ResponseWriter, r *http.Request) {
 			return 0
 		}
 		switch v.State {
-		case "receiving", "waiting", "parts", "merging", "staged", "submitting", "unknown":
+		case "receiving", "waiting", "parts", "merging", "staged", "submitting", "unknown", "queued", "retry", "blocked", "stopped", "dead", "paused":
 		default:
 			return 409
 		}
@@ -185,6 +185,12 @@ func (a *API) cancel(w http.ResponseWriter, r *http.Request) {
 		}
 		if tag.RowsAffected() != 1 {
 			return 409
+		}
+		if _, err = tx.Exec(ctx, `UPDATE uploads.dispatches SET state='stopped',reason='cancelled',lease_until=NULL,changed_at=clock_timestamp() WHERE session_id=$1 AND state<>'accepted'`, s.ID); err != nil {
+			return 503
+		}
+		if _, err = tx.Exec(ctx, `UPDATE uploads.delegations SET revoked_at=clock_timestamp() WHERE session_id=$1 AND revoked_at IS NULL`, s.ID); err != nil {
+			return 503
 		}
 		if _, err = tx.Exec(ctx, "INSERT INTO uploads.controls(session_id,actor,action,affected) VALUES($1,$2,'cancel',1)", s.ID, s.actor); err != nil {
 			return 503
