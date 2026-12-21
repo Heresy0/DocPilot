@@ -1,4 +1,7 @@
 """Finite synthetic workload for the isolated SSH overlay. No free-form prompts or real files."""
+import csv
+import hashlib
+import uuid
 import io
 import json
 import threading
@@ -66,10 +69,26 @@ def exercise(token, origin):
             library_id=library, number=number, title="虚构验收合同 " + number, kind="service")).json()["id"]
         path = "contracts/" + contract + "/versions"
         t = start()
-        result = call("POST", path, 202, files={"file": (number + "." + suffix, raw, mime)}).json()
+        sha = hashlib.sha256(raw).hexdigest()
+        payload = {"target": {"library_id": library, "contract_id": contract, "expected_version_no": 0},
+                   "filename": number + "." + suffix, "size": len(raw), "sha256": sha}
+        headers = {"Idempotency-Key": str(uuid.uuid4())}
+        op = "uploads/" + call("POST", "uploads", headers=headers, json=payload).json()["id"]
+        call("PUT", op + "/content", data=raw)
+        grant = call("POST", op + "/delegation", json={"confirm": True, "sha256": sha}).json()
+        call("POST", op + "/dispatch", 202, json={"delegation_id": grant["delegation_id"]})
         output = {"bytes": len(raw), "accepted_ms": ms(t)}
-        path += "/" + result["id"]
-        task = "contract-tasks/" + result["task"]["id"]
+        while start() - begin < 90:
+            receipt = call("GET", op).json().get("receipt")
+            if receipt:
+                break
+            time.sleep(0.2)
+        else:
+            raise RuntimeError("Synthetic import timed out")
+        assert receipt["contract_id"] == contract
+        output["registered_ms"] = ms(t)
+        path += "/" + receipt["version_id"]
+        task = "contract-tasks/" + receipt["task_id"]
         reviewed = False
         while start() - begin < 100:
             state = call("GET", task).json()
@@ -107,6 +126,40 @@ def exercise(token, origin):
         assert any("30" in item["text"] for item in row["evidence"])
         return {"ms": elapsed, "mode": row["retrieval_mode"]}
 
+    def backlog():
+        rows = []
+        files = []
+        bodies = {}
+        for i in range(8):
+            name = f"bulk-{i}.docx"
+            data = specimen("SYN-BULK-" + str(i), False)[0]
+            bodies[name] = data
+            rows.append([str(i+1), "create", name, "SYN-BULK-" + str(i), "Synthetic " + str(i),
+                         "service", "", "", "", "", "", "", "", ""])
+            files.append(dict(filename=name, size=len(data), sha256=hashlib.sha256(data).hexdigest()))
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow("row_key mode filename number title kind contract_id expected_version_no party_a party_b amount currency signed_on expires_on".split())
+        writer.writerows(rows)
+        first = call("POST", "imports?limit=100", headers={"Idempotency-Key": str(uuid.uuid4())},
+                     json=dict(library_id=library, csv=buf.getvalue(), files=files)).json()
+        path = "imports/" + first["id"]
+        digest = first["digest"]
+        batch = call("POST", path + "/confirm?limit=100", json={"digest": digest}).json()
+        ops = []
+        for row in batch["items"]:
+            body = bodies[row["spec"]["filename"]]
+            call("PUT", "uploads/" + row["upload_id"] + "/content", data=body)
+            ops.append(dict(upload_id=row["upload_id"], revision=row["revision"],
+                            sha256=hashlib.sha256(body).hexdigest()))
+        grants = call("POST", path + "/delegations", json=dict(confirm=True, digest=digest, items=ops)).json()
+        keys = {r["upload_id"]: r["delegation_id"] for r in grants["items"]}
+        items = [dict(upload_id=r["upload_id"], revision=r["revision"],
+                      delegation_id=keys[r["upload_id"]]) for r in ops]
+        response = call("POST", path + "/dispatch", 202, json=dict(digest=digest, items=items)).json()
+        assert len(response["items"]) == 8
+        return [r["upload_id"] for r in ops]
+
     for iteration in range(1, 4):
         tag = f"SYN-ACCEPT-{iteration}"
         samples = [specimen(tag + kind, kind == "-O") for kind in ("-T", "-O", "-M")]
@@ -121,6 +174,9 @@ def exercise(token, origin):
             print("sample", iteration, case, json.dumps(query(target, text)), flush=True)
         _, scanned = upload(tag + "-O", samples[1])
         print("sample", iteration, "scan", json.dumps(scanned), flush=True)
+        if iteration == 3:
+            batch_ops = backlog()
+            assert not call("GET", "uploads/" + batch_ops[-1]).json().get("receipt")
         barrier = threading.Barrier(2)
         mixed_start = start()
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -130,5 +186,14 @@ def exercise(token, origin):
         print("sample", iteration, "mixed", json.dumps(mixed), flush=True)
         print("sample", iteration, "round", json.dumps({"elapsed_ms": ms(t), "http": len(totals)-count,
               "limited": totals[count:].count(429)}), flush=True)
-    assert call("GET", "contracts").json()["total"] == 9
-    print("Completed 9 synthetic uploads, 3 OCR reviews, 12 comparisons, 9 verified downloads", flush=True)
+    deadline = start() + 120
+    for op in batch_ops:
+        while start() < deadline:
+            receipt = call("GET", "uploads/" + op).json().get("receipt")
+            if receipt and call("GET", "contract-tasks/" + receipt["task_id"]).json()["status"] == "succeeded":
+                break
+            time.sleep(0.4)
+        else:
+            raise RuntimeError("Synthetic batch did not finish")
+    assert call("GET", "contracts").json()["total"] == 17
+    print("Completed 9 single and 8 batch synthetic uploads, 3 OCR reviews, 12 comparisons, 9 verified downloads", flush=True)

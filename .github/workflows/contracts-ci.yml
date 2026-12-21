@@ -196,4 +196,7 @@ jobs:
         run: |
           docker build -f deploy/docker/Dockerfile.api -t docpilot-drill:api .
           docker build -f deploy/docker/Dockerfile.frontend -t docpilot-drill:frontend .
-          python3 -B deploy/cloud/tests/drill.py --pull grafana models identity vectors storage edge tunnel rollback
+          for service in api import-worker relay; do
+            docker build -f deploy/docker/Dockerfile.go --build-arg SERVICE="$service" -t "dp020-local:$service" services/go
+          done
+          python3 -B deploy/cloud/tests/drill.py --pull async grafana models identity vectors storage edge tunnel rollback workload

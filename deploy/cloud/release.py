@@ -1,11 +1,12 @@
 """Image-only releases on one enrolled Linux host. Never runs code supplied over SSH."""
+import async_stack
 import json
 import re
 import tempfile
 import time
 
 from backup import atomic, restic, snapshot, sql
-from stack import APPS, TUNNEL_ORIGIN, Failure, require, run, validate
+from stack import APPS, component, TUNNEL_ORIGIN, Failure, require, run, validate
 
 COLD = ("rabbitmq", "contract-etcd", "contract-minio", "contract-originals", "keycloak")
 VECTOR = "contract-milvus"
@@ -24,6 +25,8 @@ assert config['issuer'] == os.environ['CONTRACT_OIDC_ISSUER'] and config['analys
 assert 'enterprise_model_calls_total' in fetch(base + '/metrics').text
 assert 'enterprise_model_calls_total' in fetch('http://document-worker:9468/metrics').text
 assert fetch('http://frontend:8080/health/ready').json()['status'] == 'ready'
+for path in ('/api/uploads', '/api/imports'):
+    assert requests.get('http://frontend:8080' + path, timeout=4).status_code == 401
 for path in ('/metrics', '/health/dependencies', '/internal/v1/authorize'):
     assert requests.get('http://frontend:8080' + path, timeout=4).status_code == 404
 fetch("http://contract-prometheus:9090/-/ready")
@@ -98,8 +101,11 @@ def retry(fn, seconds=90):
 
 
 def verify_apps(s):
+    require(async_stack.position(s) == "async|go|shared|shared", "Unexpected routing")
+    async_stack.queues(s, idle=False)
+    require(not s.compose("ps", "-q", "outbox-relay"), "Duplicate publisher")
     for service in APPS:
-        ref = s.images["frontend" if service == "frontend" else "api"]
+        ref = s.images[component(service)]
         image = run("docker", "image", "inspect", "--format", "{{.Id}}", ref)
         ids = s.compose("ps", "-q", service).splitlines()
         require(ids, f"{service} missing")
@@ -138,6 +144,7 @@ def healthy(s):
 
 
 def drained(s):
+    async_stack.empty(s)
     pending = sql(s, """SELECT (SELECT count(*) FROM contract_tasks WHERE status IN ('running','queued'))
                       + (SELECT count(*) FROM contract_outbox WHERE published_at IS NULL)""")
     require(pending == "0", "Tasks or Outbox have not drained")
@@ -145,12 +152,15 @@ def drained(s):
                      "--no-table-headers", "name", "messages_ready", "messages_unacknowledged", timeout=30)
     require(any(row.split() == ["contract.documents", "0", "0"] for row in rows.splitlines()),
             "Document queue missing or busy")
+    for row in rows.splitlines():
+        if row.startswith("contract.import."):
+            require(row.split()[1:] == ["0", "0"], "Pending imports")
 
 
 def quiesce(s):
-    s.compose("stop", "-t", "90", "api")
+    s.compose("stop", "-t", "110", "uploads", "api")
     retry(lambda: drained(s), 240)
-    s.compose("stop", "-t", "120", "outbox-relay", "document-worker", "contract-queue-metrics",
+    s.compose("stop", "-t", "120", "upload-relay", "upload-worker", "document-worker", "contract-queue-metrics",
               "keycloak", timeout=300)
     drained(s)
     once(s, "api", "python", "-m", "backend.app.contracts", "originals", "--mode", "check")
@@ -290,6 +300,10 @@ def bootstrap(s, *, retry_install=False):
     once(s, "vector-init")
     once(s, "migrate")
     require(schema(s) == head, "Migration failed")
+    once(s, "staging-init")
+    async_stack.install(s)
+    async_stack.broker(s)
+    async_stack.enable(s)
     up(s, "keycloak")
     up(s, *APPS, "edge", "contract-prometheus", "contract-grafana", "contract-alertmanager")
     healthy(s)

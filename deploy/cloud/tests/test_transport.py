@@ -23,7 +23,8 @@ class Transport(unittest.TestCase):
                         LD_LIBRARY_PATH=os.environ.get('LD_LIBRARY_PATH', ''),
                         GITHUB_REF="refs/heads/release/docpilot", GITHUB_REPOSITORY="Heresy0/DocPilot",
                         GITHUB_SHA="d"*40, GH_TOKEN="not-a-credential-"+"a"*32, GITHUB_ACTOR="reviewer",
-                        API_DIGEST="sha256:"+"a"*64, FRONTEND_DIGEST="sha256:"+"b"*64,
+                        UPLOADS_DIGEST="sha256:"+"d"*64, IMPORTER_DIGEST="sha256:"+"e"*64,
+                        RELAY_DIGEST="sha256:"+"f"*64, API_DIGEST="sha256:"+"a"*64, FRONTEND_DIGEST="sha256:"+"b"*64,
                         APP_HOST="app.example.test", SSH_HOST="cloud.example.test",
                         SSH_KNOWN_HOSTS="synthetic-host-key", SSH_PRIVATE_KEY="synthetic-private-key",
                         BRANCH_HEAD="d"*40, PIN="ok")

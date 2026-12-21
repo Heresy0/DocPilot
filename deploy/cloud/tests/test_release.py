@@ -20,7 +20,7 @@ import stack
 
 
 def candidate(letter):
-    return stack.manifest(letter*40, "sha256:"+letter*64, "sha256:"+"1"*64)
+    return stack.manifest(letter*40, "sha256:"+letter*64, "sha256:"+"1"*64, *(["sha256:"+"d"*64]*3))
 
 
 @unittest.skipUnless(os.name == "posix", "Linux backup paths")
@@ -109,7 +109,7 @@ class Inputs(unittest.TestCase):
         with patch("release.run") as command, patch("release.tempfile.TemporaryDirectory") as folder:
             folder.return_value.__enter__.return_value = "/private"
             release.pull(s, self.payload["actor"], self.payload["token"])
-            self.assertEqual(command.call_count, 3)
+            self.assertEqual(command.call_count, 1 + len(stack.PACKAGES))
             self.assertEqual(command.call_args_list[0].kwargs["data"], self.payload["token"].encode())
             for call in command.call_args_list:
                 self.assertNotIn(self.payload["token"], str(call.args))

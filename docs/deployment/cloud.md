@@ -1,5 +1,7 @@
 # DocPilot 单机云部署与发布
 
+> v0.2.0 首次跨配置变更按[升级与回退](upgrade-020.md)执行。下文旧版安装步骤仅用于历史核对。
+
 适用范围为一台独立 Linux amd64 主机。云端项目固定为 `docpilot-prod`。首次安装从空环境开始，使用新的身份域、数据库、队列和卷。迁移已有用户、合同或向量需要单独制定并批准迁移清单。不要把本机 8012、Alice 的身份绑定或 SOPilot 东京项目作为安装输入。
 
 [生产覆盖文件](../../deploy/cloud/compose.yaml) · [发布工作流](../../.github/workflows/docpilot-release.yml) · [主机命令](../../deploy/cloud/ops.py) · [回退逻辑](../../deploy/cloud/release.py) · [备份逻辑](../../deploy/cloud/backup.py)

@@ -19,10 +19,19 @@ BAILIAN_FILE = "/run/secrets/bailian"
 BAILIAN_GROUP = 18912
 ACCESS = {"ssh": "compose.ssh.yaml", "https": "compose.https.yaml"}
 FILES = ("compose/compose.yaml", "compose/compose.services.yaml",
-         "compose/compose.monitoring.yaml", "cloud/compose.yaml")
+         "compose/compose.monitoring.yaml", "cloud/compose.yaml", "cloud/compose.go.yaml")
 PACKAGES = {"api": "ghcr.io/heresy0/docpilot-api", "frontend": "ghcr.io/heresy0/docpilot-frontend"}
-APPS = ("api", "frontend", "outbox-relay", "document-worker", "contract-queue-metrics", "host-metrics")
+GO = {"uploads": "uploads", "upload-worker": "importer", "upload-relay": "relay"}
+PACKAGES.update({k: "ghcr.io/heresy0/docpilot-" + k for k in GO.values()})
+
+
+def component(service):
+    return GO.get(service, "frontend" if service == "frontend" else "api")
+
+
+APPS = ("api", "frontend", *GO, "document-worker", "contract-queue-metrics", "host-metrics")
 INFRA = {
+    "staging-init": "minio",
     "edge": "caddy", "postgres": "postgres", "keycloak": "keycloak", "rabbitmq": "rabbitmq",
     "redis": "redis", "contract-cache": "redis", "contract-etcd": "etcd",
     "contract-originals": "minio", "contract-originals-init": "minio", "contract-minio": "minio",
@@ -170,6 +179,8 @@ def prepare(private, state, app=None, auth=None, *, ssh_host=None):
     realm = json.loads((ROOT / "deploy/keycloak/contracts-realm.json").read_text("utf-8"))
     realm["sslRequired"] = "external"
     write("realm.json", json.dumps(realm))
+    from async_stack import provision
+    provision(private)
     env = private / "cloud.env"
     env.write_text("".join(f"{k}={v}\n" for k, v in values.items()), "utf-8", newline="\n")
     env.chmod(0o600)
@@ -181,9 +192,11 @@ def prepare(private, state, app=None, auth=None, *, ssh_host=None):
 def fingerprint():
     """Refuse application-only deploys across an unreviewed host configuration change."""
     files = [*FILES, "keycloak/contracts-realm.json", "docker/originals-policy.json"]
+    files.extend("docker/" + p.name for p in (ROOT / "deploy/docker").glob("staging*") if p.is_file())
+    files.extend("../" + p.relative_to(ROOT).as_posix() for p in (ROOT / "services/go").rglob("*.sql"))
     for directory in ("cloud", "monitoring"):
         for path in (ROOT / "deploy" / directory).iterdir():
-            if path.is_file() and (path.suffix in (".json", ".yml", ".yaml", ".sh", ".py")
+            if path.is_file() and (path.suffix in (".sql", ".json", ".yml", ".yaml", ".sh", ".py")
                                    or path.name in ("Caddyfile", "Caddyfile.ssh")):
                 files.append(path.relative_to(ROOT / "deploy").as_posix())
     digest = hashlib.sha256()
@@ -192,14 +205,14 @@ def fingerprint():
     return digest.hexdigest()
 
 
-def manifest(revision, api, frontend, version=VERSION):
-    data = dict(revision=revision, api=api, frontend=frontend, version=version, config=fingerprint())
+def manifest(revision, api, frontend, uploads, importer, relay, version=VERSION):
+    data = dict(revision=revision, api=api, frontend=frontend, uploads=uploads, importer=importer, relay=relay, version=version, config=fingerprint())
     validate(data)
     return data
 
 
 def validate(data):
-    require(isinstance(data, dict) and set(data) == {"version", "revision", "api", "frontend", "config"}
+    require(isinstance(data, dict) and set(data) == {"version", "revision", *PACKAGES, "config"}
             and all(isinstance(v, str) for v in data.values()), "Invalid release fields")
     require(re.fullmatch(r"v(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}", data["version"], re.ASCII)
             and re.fullmatch(HEX + "{40}", data["revision"]), "Invalid release version or revision")
@@ -229,6 +242,11 @@ class Stack:
         self.images = refs(release)
         self.env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "PROGRAMFILES", "PROGRAMDATA")}
         self.env.update(CONTRACT_IMAGE=self.images["api"], CONTRACT_FRONTEND_IMAGE=self.images["frontend"])
+        self.env.update(UPLOAD_IMAGE=self.images["uploads"], IMPORT_IMAGE=self.images["importer"],
+                        RELAY_IMAGE=self.images["relay"])
+        runtime = private / "async/python"
+        if runtime.is_file():
+            self.env["DOCUMENT_PASSWORD"] = runtime.read_text()
         # Public CI drills do not need access to private GHCR packages.
         self.infrastructure = images()
         self.env.update({f"MIRROR_{key.upper()}": image.target if project == PROJECT else image.source
@@ -275,7 +293,7 @@ class Stack:
                     and not spec.get("privileged") and spec.get("network_mode") != "host",
                     f"Unexpected runtime configuration for {name}")
             if name in (*APPS, "migrate", "vector-init"):
-                expected = self.images["frontend" if name == "frontend" else "api"]
+                expected = self.images[component(name)]
                 require(spec["image"] == expected, f"Unapproved image for {name}")
             else:
                 image = self.infrastructure[INFRA[name]]
@@ -284,9 +302,16 @@ class Stack:
             published = {(p.get("host_ip", ""), int(p["published"]), p["target"]) for p in spec.get("ports", [])}
             allowed = {"edge": ports, "contract-grafana": {("127.0.0.1", 8312, 3000)}}
             require(published == allowed.get(name, set()), f"Unexpected port on {name}")
-        for name in ("outbox-relay", "document-worker", "contract-queue-metrics"):
+        for name in ("upload-relay", "document-worker", "contract-queue-metrics"):
             require(services[name]["environment"]["CONTRACT_INDEX_QUEUE"] == "", "Queue mismatch")
         api = services["api"]["environment"]
+        require(services["frontend"]["environment"]["UPLOAD_UPSTREAM"] == "uploads:8080"
+                and api["CONTRACT_UPLOAD_MANAGED"] == "1", "Upload routing mismatch")
+        for name, keys in {"uploads": {"writer", "pg_front"}, "upload-worker": {"archive", "pg_worker", "mq_worker"},
+                           "upload-relay": {"pg_relay", "mq_relay"}}.items():
+            spec = services[name]
+            require({item["source"] for item in spec["secrets"]} == keys and spec["read_only"]
+                    and bool(spec.get("volumes")) == (name == "upload-worker"), "Upload privilege mismatch")
         identity = services["keycloak"]["environment"]
         require(identity["KC_HOSTNAME"] == login_origin and identity["CONTRACT_BROWSER_ORIGIN"] == browser_origin
                 and services["frontend"]["environment"]["CONTRACT_OIDC_ISSUER"] == api["CONTRACT_OIDC_ISSUER"]

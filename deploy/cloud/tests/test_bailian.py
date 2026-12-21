@@ -27,7 +27,7 @@ class CredentialTest(unittest.TestCase):
             "CONTRACT_EMBEDDING_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1\n"
             "CONTRACT_EMBEDDING_MODEL=text-embedding-v4\nCONTRACT_EMBEDDING_API_KEY=" + self.old + "\n"))
         self.workspace = "ws-synthetic"
-        self.app = stack.Stack(stack.manifest("c"*40, "sha256:"+"a"*64, "sha256:"+"b"*64),
+        self.app = stack.Stack(stack.manifest("c"*40, "sha256:"+"a"*64, "sha256:"+"b"*64, *(["sha256:"+"d"*64]*3)),
                                private=self.private, state=self.state)
         self.journal = self.state / "transaction.json"
         self.gate = self.state / "gate/maintenance"

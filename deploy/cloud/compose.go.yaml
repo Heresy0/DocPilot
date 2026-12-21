@@ -1,0 +1,96 @@
+x-go: &go
+  pull_policy: never
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 64
+  logging: {driver: local, options: {max-size: "10m", max-file: "3"}}
+  stop_grace_period: 110s
+
+services:
+  frontend:
+    environment:
+      UPLOAD_UPSTREAM: uploads:8080
+  document-worker:
+    environment:
+      CONTRACT_DATABASE_URL: &runtime postgresql+psycopg://document_service:${DOCUMENT_PASSWORD:?}@postgres:5432/contracts
+  api:
+    environment:
+      CONTRACT_DATABASE_URL: *runtime
+      CONTRACT_UPLOAD_MANAGED: "1"
+      UPLOAD_SINGLE: "1"
+      UPLOAD_BATCH: "1"
+  outbox-relay:
+    profiles: [legacy-relay]
+    restart: "no"
+  uploads:
+    <<: *go
+    image: ${UPLOAD_IMAGE:?}
+    networks: [default, upstream, objects, login]
+    mem_limit: 128m
+    cpus: 0.60
+    secrets: [writer, {source: pg_front, target: pg}]
+    environment:
+      UPLOAD_DSN: postgres://upload_front@postgres/contracts?sslmode=disable&pool_max_conns=8
+      CONTRACT_OIDC_ISSUER: ${CONTRACT_OIDC_ISSUER:?}
+      CONTRACT_OIDC_AUDIENCE: contract-workspace
+      CONTRACT_OIDC_JWKS_URL: ${CONTRACT_OIDC_JWKS_URL:?}
+      CONTRACT_MAX_UPLOAD_BYTES: ${CONTRACT_MAX_UPLOAD_BYTES:-20971520}
+      UPLOAD_BUDGET_MIB: "2048"
+      UPLOAD_SINGLE: "1"
+      UPLOAD_BATCH: "1"
+      UPLOAD_STREAMS: "1"
+      UPLOAD_BATCH_STREAMS: "1"
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: 92MiB
+  upload-worker:
+    <<: *go
+    image: ${IMPORT_IMAGE:?}
+    user: "999:999"
+    networks: [default, objects]
+    volumes: [originals:/app/data/contracts]
+    mem_limit: 144m
+    cpus: 0.65
+    secrets: [archive, {source: pg_worker, target: pg}, {source: mq_worker, target: amqp}]
+    environment:
+      UPLOAD_DSN: postgres://upload_worker@postgres/contracts?sslmode=disable&pool_max_conns=6
+      CONTRACT_STORAGE_ROOT: /app/data/contracts
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: 96MiB
+  upload-relay:
+    <<: *go
+    image: ${RELAY_IMAGE:?}
+    networks: [default]
+    mem_limit: 80m
+    cpus: 0.30
+    secrets: [{source: pg_relay, target: pg}, {source: mq_relay, target: amqp}]
+    environment:
+      UPLOAD_DSN: postgres://upload_relay@postgres/contracts?sslmode=disable&pool_max_conns=5
+      CONTRACT_INDEX_QUEUE: ""
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: 52MiB
+  staging-init:
+    image: ${MIRROR_MINIO:?}
+    networks: [objects]
+    mem_limit: 224m
+    environment: {GOMAXPROCS: "2", GOMEMLIMIT: 144MiB}
+    secrets: [originals_admin, originals_password, writer, archive, cleaner, auditor]
+    volumes:
+      - ../docker/staging.sh:/policies/staging.sh:ro
+      - ../docker/staging-writer.json:/policies/staging-writer.json:ro
+      - ../docker/staging-archive.json:/policies/staging-archive.json:ro
+      - ../docker/staging-cleaner.json:/policies/staging-cleaner.json:ro
+      - ../docker/staging-auditor.json:/policies/staging-auditor.json:ro
+    entrypoint: [/bin/sh, /policies/staging.sh]
+
+secrets:
+  writer: {file: "${CLOUD_PRIVATE:?}/async/writer"}
+  archive: {file: "${CLOUD_PRIVATE:?}/async/archive"}
+  cleaner: {file: "${CLOUD_PRIVATE:?}/async/cleaner"}
+  auditor: {file: "${CLOUD_PRIVATE:?}/async/auditor"}
+  pg_front: {file: "${CLOUD_PRIVATE:?}/async/pg_front"}
+  pg_worker: {file: "${CLOUD_PRIVATE:?}/async/pg_worker"}
+  pg_relay: {file: "${CLOUD_PRIVATE:?}/async/pg_relay"}
+  mq_worker: {file: "${CLOUD_PRIVATE:?}/async/mq_worker"}
+  mq_relay: {file: "${CLOUD_PRIVATE:?}/async/mq_relay"}

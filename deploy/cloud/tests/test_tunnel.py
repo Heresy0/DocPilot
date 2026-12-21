@@ -21,7 +21,7 @@ class Tunnel(unittest.TestCase):
         self.private = Path(folder.name) / "private"
         self.state = Path(folder.name) / "state"
         self.target = "192.0.2.18"
-        self.release = stack.manifest("c"*40, "sha256:"+"a"*64, "sha256:"+"b"*64)
+        self.release = stack.manifest("c"*40, "sha256:"+"a"*64, "sha256:"+"b"*64, *(["sha256:"+"d"*64]*3))
         stack.prepare(self.private, self.state, ssh_host=self.target)
         self.env = self.private / "cloud.env"
 
