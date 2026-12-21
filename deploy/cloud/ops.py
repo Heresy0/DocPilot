@@ -45,8 +45,8 @@ def accept(payload):
     first = not (STATE / "active.json").exists()
     allowed = (PRIVATE / "enabled").read_text().strip()
     expected = ("bootstrap " + new.release["revision"]) if first else "deploy"
-    if not first and allowed == "upgrade-020 " + new.release["revision"]:
-        import upgrade
+    if not first and allowed == "upgrade-021 " + new.release["revision"]:
+        import upgrade021 as upgrade
         require(not (STATE / "transaction.json").exists(), "Previous operation incomplete")
         old = active()["active"]
         upgrade.validate(old, new)
@@ -81,6 +81,7 @@ def main():
     for name in ("configure-bailian", "migrate-bailian-key"):
         sub.add_parser(name).add_argument("--workspace")
     for name in ("candidate", "request", "receive", "backup", "rollback", "verify", "rotate-bailian-key",
+                 "rollback-021", "cleanup-preview", "cleanup-apply", "cleanup-scheduled",
                  "metrics", "check-repository", "retention-preview", "recover", "resume-bootstrap"):
         sub.add_parser(name)
     restore = sub.add_parser("restore-copy")
@@ -148,19 +149,27 @@ def main():
             return
         record = active()
         current = Stack(record["active"])
-        if action.action == "verify":
+        if action.action.startswith("cleanup-"):
+            from cleanup import run_cleanup
+            current.check()
+            run_cleanup(current, apply=action.action != "cleanup-preview",
+                        scheduled=action.action == "cleanup-scheduled")
+        elif action.action == "verify":
             healthy(current)
             require(schema(current) == record["schema"], "Schema drift")
             print("Healthy", record["active"]["revision"])
         elif action.action == "backup":
             print("Verified snapshot", maintain(current))
+        elif action.action == "rollback-021":
+            import upgrade021
+            upgrade021.rollback(current)
         elif action.action == "rollback":
             require(record["previous"], "No previous release")
             maintain(current, Stack(record["previous"]), rollback=True)
             print("Restored previous application images")
         elif action.action == "recover":
             require((STATE / "transaction.json").exists(), "No interrupted operation")
-            require(json.loads((STATE / "transaction.json").read_text())["operation"] != "upgrade-020",
+            require(json.loads((STATE / "transaction.json").read_text())["operation"] not in ("upgrade-020", "upgrade-021", "rollback-021"),
                     "Review the migration journal before recovery")
             require(schema(current) == record["schema"], "Review SQL changes before recovery")
             current.check()

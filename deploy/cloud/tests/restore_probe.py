@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 def restore_probe(stack, snapshot):
-    from backup import DATABASES, INVENTORY, VOLUMES, restic, restore_copy
+    from backup import UPLOAD_ROLES, UPLOAD_INVENTORY, DATABASES, INVENTORY, VOLUMES, restic, restore_copy
     from stack import require, run
 
     require(re.fullmatch("[a-f0-9]{64}", snapshot), "Supply the exact snapshot ID")
@@ -80,8 +80,29 @@ def restore_probe(stack, snapshot):
                 require(db in ("contracts", "identity"), "Unexpected database")
                 query("postgres", f"CREATE ROLE {db} LOGIN")
                 query("postgres", f"CREATE DATABASE {db} OWNER {db}")
-                execute("pg_restore", "--no-owner", "--no-acl", "--exit-on-error",
-                        "-U", db, "-d", db, data=(copies / (db + ".dump")).read_bytes())
+                if db == "contracts" and "uploads" in meta:
+                    has_cleaner, worker, app, writer = meta["uploads"].split("|")[-4:]
+                    require(has_cleaner in ("0", "1") and (worker, app) in (("t","f"), ("f","f"), ("f","t"))
+                            and writer == "t", "Unexpected principals")
+                    for role in UPLOAD_ROLES + (("upload_sweeper",) if has_cleaner == "1" else ()):
+                        query(db, f"CREATE ROLE {role} NOLOGIN")
+                    query(db, "GRANT upload_document_writer TO document_service")
+                    for granted, role in ((worker,"upload_worker"),(app,"upload_app")):
+                        if granted == "t":
+                            query(db, "GRANT upload_registrar TO " + role)
+                options = [] if "uploads" in meta else ["--no-owner","--no-acl"]
+                execute("pg_restore", *options, "--exit-on-error", "-U", "postgres" if not options else db,
+                        "-d", db, data=(copies / (db + ".dump")).read_bytes())
+                if db == "contracts" and "uploads" in meta:
+                    require(query(db, UPLOAD_INVENTORY) == meta["uploads"], "Upload or Outbox drift")
+                    require(query(db, "SET ROLE upload_relay; SELECT count(*) >= 0 FROM public.outbox_events") == "t",
+                            "Relay ACL lost")
+                    if has_cleaner == "1":
+                        require(query(db, "SET ROLE upload_sweeper; SELECT count(*)>=0 AND NOT "
+                                "has_table_privilege('public.contract_versions','DELETE') FROM uploads.cleanup_candidates")
+                                == "t", "Cleaner ACL drift")
+                    require((root / "contract-object-data/contract-staging").is_dir(), "Missing staging bucket")
+                    print("Cold staging directory, Go roles, reservations and Outbox verified", flush=True)
                 require(query(db, INVENTORY[db]) == meta["inventory"][db], "Inventory mismatch")
                 print(db, "restored and inventory verified", flush=True)
         finally:

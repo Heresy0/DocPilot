@@ -22,6 +22,22 @@ INVENTORY = {
 }
 
 
+# Fixed role list. No pg_authid, role password hashes or PostgreSQL globals in snapshots.
+UPLOAD_ROLES = ("upload_migrator", "upload_app", "upload_audit", "upload_cleanup", "upload_registrar",
+                "upload_worker", "upload_front", "upload_relay", "upload_document_writer", "document_service")
+UPLOAD_INVENTORY = """SELECT mode,document_owner,import_writer,document_writer,
+ (SELECT count(*) FROM uploads.sessions),(SELECT count(receipt) FROM uploads.sessions),
+ (SELECT coalesce(sum(bytes*greatest(transfers,1)),0) FROM uploads.sessions WHERE NOT cleaned),
+ (SELECT count(*) FROM uploads.parts),(SELECT count(*) FROM uploads.batches),
+ (SELECT count(*) FROM uploads.dispatches),(SELECT count(*) FROM uploads.outbox),
+ (SELECT count(*) FROM public.outbox_events),(SELECT count(*) FROM uploads.event_backlog),
+ (SELECT count(*) FROM pg_roles WHERE rolname='upload_sweeper'),
+ pg_has_role('upload_worker','upload_registrar','MEMBER'),
+ pg_has_role('upload_app','upload_registrar','MEMBER'),
+ pg_has_role('document_service','upload_document_writer','MEMBER')
+ FROM uploads.writer CROSS JOIN uploads.flow CROSS JOIN uploads.event_sources"""
+
+
 def sql(s, query, db="contracts"):
     return s.compose("exec", "-T", "postgres", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
                      "-U", "postgres", "-d", db, "-c", query, timeout=30)
@@ -116,11 +132,11 @@ def snapshot(s):
         for db in DATABASES:
             with (root / (db + ".dump")).open("xb") as f:
                 s.compose("exec", "-T", "postgres", "pg_dump", "-U", "postgres", "--format=custom",
-                          "--no-owner", "--no-acl", db, output=f, timeout=1800)
+                          db, output=f, timeout=1800)
         for name, args in copies.items():
             with (root / (name + ".tar")).open("xb") as f:
                 run(*args, "tar -cf - -C /source .", output=f, timeout=1800)
-        meta = {"release": s.release, "inventory": {db: sql(s, INVENTORY[db], db) for db in DATABASES},
+        meta = {"release": s.release, "uploads": sql(s, UPLOAD_INVENTORY), "inventory": {db: sql(s, INVENTORY[db], db) for db in DATABASES},
                 "sha256": {p.name: checksum(p) for p in root.iterdir()}}
         (root / "manifest.json").write_text(json.dumps(meta, sort_keys=True))
         check_space(root, repository, sum(p.stat().st_size for p in root.iterdir()), staged=True)

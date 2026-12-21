@@ -69,8 +69,13 @@ func main() {
 	}
 	if role == "cleaner" {
 		apply := len(os.Args) == 3 && os.Args[2] == "--apply"
-		n, v, e := repo.Clean(ctx, b, apply)
-		slog.Info("cleanup", "apply", apply, "sessions", n, "objects", v)
+		bounded, cancel := context.WithTimeout(ctx, 4*time.Minute)
+		defer cancel()
+		report, e := repo.Clean(bounded, b, apply, os.Getenv("CLEANUP_EXPECTED_SCOPE"))
+		slog.Info("cleanup", "apply", apply, "sessions", report.Sessions, "objects", report.Objects)
+		if json.NewEncoder(os.Stdout).Encode(report) != nil {
+			os.Exit(1)
+		}
 		if e != nil {
 			slog.Error("cleanup failed", "type", fmt.Sprintf("%T", e))
 			os.Exit(1)
@@ -111,7 +116,7 @@ func main() {
 				return
 			}
 		}
-		mux.ServeHTTP(w, r)
+		uploads.ObserveQuota(mux).ServeHTTP(w, r)
 	}))
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limiter := writes
@@ -132,6 +137,16 @@ func main() {
 		}
 		secured.ServeHTTP(w, r)
 	})
+	if os.Getenv("UPLOAD_METRICS") == "1" {
+		metrics := http.NewServeMux()
+		metrics.HandleFunc("GET /metrics", uploads.QuotaMetrics)
+		go func() {
+			m := http.Server{Addr: ":9091", Handler: metrics, ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
+			if m.ListenAndServe() != http.ErrServerClosed {
+				panic("metrics listen failed")
+			}
+		}()
+	}
 	srv := http.Server{Addr: ":8080", Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 4 * time.Minute, WriteTimeout: 5 * time.Minute, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16384}
 	go func() {
 		if err := srv.ListenAndServe(); err != http.ErrServerClosed {

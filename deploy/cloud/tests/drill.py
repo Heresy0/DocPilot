@@ -51,9 +51,9 @@ def isolated(*, tunnel=False, workload=False):
                  "  fixture:", f"    image: {json.dumps(api)}", "    networks: [models]",
                  "    command: [python, /fixture.py]", "    mem_limit: 64m",
                  f"    volumes: ['{ROOT}/deploy/docker/model_fixture.py:/fixture.py:ro']"]
-        binaries = {"uploads": "api", "upload-worker": "import-worker", "upload-relay": "relay"}
-        for service in (*APPS, "outbox-relay", "migrate", "vector-init"):
-            image = "dp020-local:" + binaries[service] if service in binaries else ui if service == "frontend" else api
+        binaries = {"upload-cleaner": "api", "uploads": "api", "upload-worker": "import-worker", "upload-relay": "relay"}
+        for service in (*APPS, "upload-cleaner", "outbox-relay", "migrate", "vector-init"):
+            image = "dp021-local:" + binaries[service] if service in binaries else ui if service == "frontend" else api
             lines += [f"  {service}:", "    pull_policy: never", "    image: " + json.dumps(image)]
             if workload and service in ("api", "document-worker"):
                 lines += ["    environment:", "      CONTRACT_EMBEDDING_BASE_URL: http://fixture:8080/v1",
@@ -116,6 +116,10 @@ def once(s, service, *args):
 def grafana(s):
     """Require genuine database readiness on a fresh volume and on container replacement."""
     from release import up
+    config = ROOT / "deploy/cloud"
+    tool = s.config()["services"]["contract-prometheus"]["image"]
+    run("docker", "run", "--rm", "--network=none", "--pull=never", "--entrypoint", "promtool",
+        "-v", str(config) + ":/rules:ro", "-w", "/rules/tests", tool, "test", "rules", "alerts-test.yml")
     service = "contract-grafana"
     previous = None
     volume = None
@@ -136,6 +140,12 @@ def grafana(s):
                              "http://127.0.0.1:3000/api/health")
         require(json.loads(response)["database"] == "ok", "Dashboard database unavailable")
         print(f"Grafana {phase} healthy in {time.monotonic()-started:.1f}s, 768 MiB, no restarts", flush=True)
+        dashboard = s.compose("exec", "-T", service, "sh", "-ec",
+                              'curl -fsS -u "admin:$(cat /run/secrets/dashboard_password)" '
+                              'http://127.0.0.1:3000/api/dashboards/uid/docpilot-host')
+        panels = json.loads(dashboard)["dashboard"]["panels"]
+        require(len(panels) >= 12 and any("docpilot_upload_usage_ratio" in t["expr"]
+                                         for p in panels for t in p["targets"]), "Missing quota panels")
         previous, volume = cid, data
 
 
@@ -225,6 +235,7 @@ def storage(s):
     start(s, "keycloak", "rabbitmq", "contract-originals")
     s.compose("stop", "keycloak")
     once(s, "contract-originals-init")
+    once(s, "staging-init")
     once(s, "migrate")
     import async_stack
     async_stack.install(s)
@@ -303,6 +314,7 @@ def edge(s):
     from release import retry, up
     start(s, "keycloak", "contract-originals", "redis", "contract-cache")
     once(s, "contract-originals-init")
+    once(s, "staging-init")
     once(s, "migrate")
     import async_stack
     async_stack.install(s)
@@ -445,6 +457,10 @@ def workload(s):
     require(sql(s, "SELECT count(*) FROM contract_versions WHERE state='ready' "
                    "AND vector_indexed_at IS NOT NULL") == "17", "Missing indexes")
     print("Fixture requests", counts, flush=True)
+    from cleanup_probe import business
+    business(s)
+    from cleanup_probe import quota_http
+    quota_http(s, password, net, services["api"]["image"])
 
 
 def pull_infrastructure():
@@ -525,7 +541,15 @@ with create_database_engine(database_url()).begin() as conn:
 """)
     require(sql(s, "SELECT version_num FROM contract_schema_version") == "contract0007", "Baseline")
     once(s, "migrate")
-    flow.install(s)
+    # Recreate the previous installation, then exercise only the additive upgrade.
+    from unittest.mock import patch
+    from shutil import copytree
+    prior = s.state / "prior"
+    copytree(flow.SOURCE, prior, ignore=lambda _, names: [n for n in names if not n.endswith(".sql") and n != "migrations"])
+    shared = prior / "shared.sql"
+    shared.write_text(shared.read_text().replace(r"\ir migrations/009.sql", ""))
+    with patch.object(flow, "SOURCE", prior), patch.object(flow, "cleaner_role", return_value=""):
+        flow.install(s)
     flow.broker(s)
     print("contract0007 -> contract0008 + uploads 001..008 and broker OK", flush=True)
     flow.enable(s)
@@ -538,6 +562,13 @@ with create_database_engine(database_url()).begin() as conn:
     flow.enable(s)
     require(flow.position(s) == "async|go|shared|shared", "Second handoff failed")
     print("Rollback and repeated handoff OK", flush=True)
+    require(sql(s, "SELECT to_regclass('uploads.cleanup_candidates') IS NULL") == "t", "Not 008")
+    flow.install_cleanup(s)
+    require(flow.position(s) == "async|go|shared|shared", "Unexpected selector change")
+    print("008 -> 009 additive migration OK", flush=True)
+    from cleanup_probe import faults
+    (s.state / "gate/maintenance").unlink()
+    faults(s)
 
 
 def main():

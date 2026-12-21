@@ -1,0 +1,13 @@
+[Unit]
+Description=Reclaim terminal DocPilot staging objects
+After=docker.service
+StartLimitIntervalSec=45min
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -EsB /opt/docpilot/deploy/cloud/ops.py cleanup-scheduled
+TimeoutStartSec=12min
+Restart=on-failure
+RestartSec=2min
+UMask=0077

@@ -36,3 +36,57 @@ groups:
         for: 3m
         labels: {severity: warning}
         annotations: {summary: "导入或文档事件持续积压，先检查 Relay 与消费者"}
+      - alert: DocPilotUploadWarning
+        expr: docpilot_upload_usage_ratio >= 0.70 and docpilot_upload_usage_ratio < 0.85
+        for: 10m
+        keep_firing_for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "暂存使用率达到 70%"}
+      - alert: DocPilotUploadCritical
+        expr: docpilot_upload_usage_ratio >= 0.85 and docpilot_upload_usage_ratio < 0.95
+        for: 5m
+        keep_firing_for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "暂存使用率达到 85%"}
+      - alert: DocPilotUploadEmergency
+        expr: docpilot_upload_usage_ratio >= 0.95
+        for: 2m
+        keep_firing_for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "紧急，暂存使用率达到 95%"}
+      - alert: DocPilotUploadCleanupFailed
+        expr: docpilot_upload_cleanup_consecutive_failures >= 2
+        for: 1m
+        keep_firing_for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "暂存回收连续失败，检查系统日志"}
+      - alert: DocPilotUploadCleanupStale
+        expr: absent(docpilot_upload_cleanup_last_success) or time() - docpilot_upload_cleanup_last_success > 9000
+        for: 10m
+        keep_firing_for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "暂存清理超过两小时半未成功"}
+      - alert: DocPilotUploadDiskStale
+        expr: absent(docpilot_upload_disk_time) or time() - docpilot_upload_disk_time > 9000
+        for: 10m
+        keep_firing_for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "暂存目录占用采样超时"}
+      - alert: DocPilotUploadDiskDrift
+        expr: docpilot_upload_disk_difference_bytes > 536870912
+        for: 65m
+        keep_firing_for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "暂存目录比配额记账多出 512 MiB，需核查历史版本"}
+      - alert: DocPilotUploadQuotaRejected
+        expr: increase(docpilot_upload_quota_rejections_total[15m]) > 0
+        for: 1m
+        keep_firing_for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "上传因配额不足被拒绝"}
+      - alert: DocPilotUploadMetricsDown
+        expr: up{job="docpilot-uploads"} == 0 or absent(docpilot_upload_usage_ratio)
+        for: 5m
+        keep_firing_for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "上传指标缺失"}

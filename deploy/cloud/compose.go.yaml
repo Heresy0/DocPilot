@@ -37,6 +37,7 @@ services:
       CONTRACT_OIDC_AUDIENCE: contract-workspace
       CONTRACT_OIDC_JWKS_URL: ${CONTRACT_OIDC_JWKS_URL:?}
       CONTRACT_MAX_UPLOAD_BYTES: ${CONTRACT_MAX_UPLOAD_BYTES:-20971520}
+      UPLOAD_METRICS: "1"
       UPLOAD_BUDGET_MIB: "2048"
       UPLOAD_SINGLE: "1"
       UPLOAD_BATCH: "1"
@@ -44,6 +45,19 @@ services:
       UPLOAD_BATCH_STREAMS: "1"
       GOMAXPROCS: "2"
       GOMEMLIMIT: 92MiB
+  upload-cleaner:
+    <<: *go
+    image: ${UPLOAD_IMAGE:?}
+    restart: "no"
+    command: [clean]
+    networks: [default, objects]
+    mem_limit: 96m
+    cpus: 0.30
+    secrets: [cleaner, {source: pg_cleanup, target: pg}]
+    environment:
+      UPLOAD_DSN: postgres://upload_sweeper@postgres/contracts?sslmode=disable&pool_max_conns=2
+      GOMAXPROCS: "1"
+      GOMEMLIMIT: 62MiB
   upload-worker:
     <<: *go
     image: ${IMPORT_IMAGE:?}
@@ -89,6 +103,7 @@ secrets:
   archive: {file: "${CLOUD_PRIVATE:?}/async/archive"}
   cleaner: {file: "${CLOUD_PRIVATE:?}/async/cleaner"}
   auditor: {file: "${CLOUD_PRIVATE:?}/async/auditor"}
+  pg_cleanup: {file: "${CLOUD_PRIVATE:?}/async/pg_cleanup"}
   pg_front: {file: "${CLOUD_PRIVATE:?}/async/pg_front"}
   pg_worker: {file: "${CLOUD_PRIVATE:?}/async/pg_worker"}
   pg_relay: {file: "${CLOUD_PRIVATE:?}/async/pg_relay"}
