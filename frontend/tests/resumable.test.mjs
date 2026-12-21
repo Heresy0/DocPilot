@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { descriptor, transfer } from '../src/api/uploads.ts';
+import { descriptor, stageFile, transfer } from '../src/api/uploads.ts';
+import { RequestError } from '../src/api/client.ts';
 
 const digest = data => createHash('sha256').update(data).digest('hex');
 const part = 5 * 1024 * 1024;
@@ -11,6 +12,40 @@ const signal = new AbortController().signal;
 const spec = { filename:file.name, size:raw.length, sha256:digest(raw) };
 const session = {id:'fixed', spec, state:'parts'};
 const receipt = { version_id:'vid', number:1 };
+
+test('a lost merge rechecks the same session before resending missing parts',async()=>{
+  const paths=[];
+  let completes=0;
+  const api={
+    write:async path=>{
+      assert.equal(path,'/api/uploads/fixed/complete');
+      if (++completes===1) throw new RequestError(409,'check session');
+      return {...session,state:'staged'};
+    },
+    get:async path=>path==='/api/uploads/fixed' ? session :
+      {state:'parts',size:file.size,part_bytes:part,sha256:spec.sha256,missing:[1,2,3]},
+    upload:async path=>paths.push(path),
+  };
+  const result=await stageFile(api,signal,{...session,state:'merging'},file,()=>{});
+  assert.equal(result.state,'staged');
+  assert.equal(completes,2);
+  assert.deepEqual(paths,[1,2,3].map(n=>'/api/uploads/fixed/parts/'+n));
+});
+
+test('uncertain or still active merges never trigger blind retransmission',async()=>{
+  const merging={...session,state:'merging'};
+  for (const [status,reply,selected] of [[503,null,file],[409,merging,file],
+      [409,{...session,id:'another'},file],[409,session,null],
+      [409,session,new File([Buffer.alloc(file.size)],file.name)]]) {
+    let reads=0;
+    const api={
+      write:async()=>{throw new RequestError(status,'retry later');},
+      get:async()=>{reads++;return reply;}, upload:assert.fail,
+    };
+    await assert.rejects(stageFile(api,signal,merging,selected,()=>{}),RequestError);
+    assert.equal(reads,status===409?1:0);
+  }
+});
 
 test('file selection is bound by its full SHA-256 before asking for missing parts',async()=>{
   assert.deepEqual(await descriptor(file,signal), spec);

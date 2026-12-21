@@ -271,14 +271,51 @@ func (r Repo) claimMerge(ctx context.Context, s *Session) int {
 		if !v.acceptsParts() || v.multipart != s.multipart || s.handle == "" || v.handle != s.handle || v.revision != s.revision {
 			return 409
 		}
-		if v.State != "parts" && (v.State != "merging" || time.Since(v.Changed) < mergeLease) {
-			return 409
-		}
-		_, err := tx.Exec(ctx, "UPDATE uploads.sessions SET state='merging',revision=revision+1,changed=now() WHERE id=$1", v.ID)
+		tag, err := tx.Exec(ctx, `UPDATE uploads.sessions SET state='merging',revision=revision+1,changed=clock_timestamp()
+ WHERE id=$1 AND expires>clock_timestamp() AND NOT cleaned AND merged_version IS NULL
+ AND (state='parts' OR (state='merging' AND changed<=clock_timestamp()-$2::interval))`, v.ID, mergeLease)
 		if err != nil {
 			return 503
 		}
+		if tag.RowsAffected() != 1 {
+			return 409
+		}
 		v.State = "merging"
+		v.revision++
+		return 0
+	})
+}
+
+// Both the provider handle and the merged object were missing. Fence the
+// old merge by revision and attempt, but keep the same upload, key, quota
+// and immutable part digests. A concurrent pin does not bump revision.
+func (r Repo) reopenParts(ctx context.Context, s *Session) int {
+	return r.transferTx(ctx, s, func(tx pgx.Tx, v *Session) int {
+		if v.State != "merging" || v.revision != s.revision || v.multipart != s.multipart ||
+			v.handle != s.handle || v.key != s.key || v.merged != "" {
+			return 409
+		}
+		next := uuid.NewString()
+		tag, err := tx.Exec(ctx, `UPDATE uploads.sessions SET state='parts',provider_id=NULL,multipart=$2,
+ revision=revision+1,changed=clock_timestamp()
+ WHERE id=$1 AND merged_version IS NULL AND version_id IS NULL AND receipt IS NULL AND NOT cleaned
+ AND expires>clock_timestamp() AND changed<=clock_timestamp()-$3::interval`, v.ID, next, mergeLease)
+		if err != nil {
+			return 503
+		}
+		if tag.RowsAffected() != 1 {
+			return 409
+		}
+		tag, err = tx.Exec(ctx, `INSERT INTO uploads.parts(session_id,attempt,part_no,byte_start,bytes,sha)
+ SELECT session_id,$3,part_no,byte_start,bytes,sha FROM uploads.parts WHERE session_id=$1 AND attempt=$2`,
+			v.ID, v.multipart, next)
+		if err != nil {
+			return 503
+		}
+		if tag.RowsAffected() != (v.Spec.Size+storage.PartBytes-1)/storage.PartBytes {
+			return 409
+		}
+		v.State, v.handle, v.multipart = "parts", "", next
 		v.revision++
 		return 0
 	})
@@ -318,6 +355,13 @@ func (a *API) merge(ctx context.Context, s *Session) int {
 		switch {
 		case errors.Is(err, storage.ErrNoUpload) && s.State == "merging":
 			version, err = a.PartsStore.FindMerge(ctx, s.key, s.multipart)
+			if errors.Is(err, storage.ErrMergeMissing) {
+				if code := a.Repo.reopenParts(ctx, s); code != 0 {
+					return code
+				}
+				// The file is not staged. Ask the client to re-read this session.
+				return 409
+			}
 		case err != nil:
 			return partCode(err)
 		case len(view.Missing) > 0:

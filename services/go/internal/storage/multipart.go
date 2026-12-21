@@ -18,6 +18,7 @@ import (
 const PartBytes int64 = 5 << 20
 
 var ErrNoUpload = errors.New("multipart handle not found")
+var ErrMergeMissing = errors.New("no merged object for the missing upload")
 
 type Part struct {
 	Number int    `json:"number"`
@@ -103,6 +104,13 @@ func (b *Bucket) MergeParts(ctx context.Context, key, handle string, list []Part
 func (b *Bucket) FindMerge(ctx context.Context, key, attempt string) (string, error) {
 	o, err := b.client.StatObject(ctx, bucket, key, minio.StatObjectOptions{})
 	if err != nil {
+		// The SDK may synthesize NoSuchKey for a proxy's bare 404. Only a
+		// storage response without a tombstone or version can allow a reset.
+		reply := minio.ToErrorResponse(err)
+		if reply.StatusCode == http.StatusNotFound && reply.Code == "NoSuchKey" &&
+			reply.RequestID != "" && !o.IsDeleteMarker && o.VersionID == "" {
+			return "", ErrMergeMissing
+		}
 		return "", err
 	}
 	if !pinned(o.VersionID) || attempt == "" || o.Metadata.Get("X-Amz-Meta-Attempt") != attempt {

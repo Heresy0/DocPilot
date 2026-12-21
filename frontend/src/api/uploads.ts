@@ -107,8 +107,18 @@ export async function stageFile(api: Client, signal: AbortSignal, session: Uploa
   const path = '/api/uploads/' + session.id;
   if (session.state==='merging') {
     progress('正在核对上次合并结果…');
-    session = await whenAvailable(signal,()=>api.write<Upload>(path+'/complete',signal),progress);
-  } else if (session.state === 'waiting' || session.state === 'parts') {
+    try {
+      session = await whenAvailable(signal,()=>api.write<Upload>(path+'/complete',signal),progress);
+    } catch (error) {
+      if (!(error instanceof RequestError) || error.status!==409) throw error;
+      const current = await whenAvailable(signal,()=>api.get<Upload>(path,signal),progress);
+      if (current.id!==session.id || current.state!=='parts' || !session.spec.sha256 ||
+          current.spec.sha256!==session.spec.sha256) throw error;
+      session = current;
+      progress('原分片已失效，正在同一会话中补传…');
+    }
+  }
+  if (session.state === 'waiting' || session.state === 'parts') {
     if (!file || file.name !== session.spec.filename || file.size !== session.spec.size)
       invalid('请重新选择清单对应的原件。');
     if (session.spec.sha256 && await digest(file,signal)!==session.spec.sha256.toLowerCase())
