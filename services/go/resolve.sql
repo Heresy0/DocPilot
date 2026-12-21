@@ -14,6 +14,8 @@ BEGIN
    RAISE NOTICE 'already accepted, use the stored result';
    RETURN;
  END IF;
+ IF EXISTS(SELECT 1 FROM uploads.dispatches d WHERE d.session_id=entry.id)
+ THEN RAISE EXCEPTION 'asynchronous dispatch requires primary reconciliation and worker recovery'; END IF;
  IF entry.state NOT IN ('submitting','unknown') OR entry.fingerprint IS NULL OR entry.receipt IS NOT NULL
     OR entry.accepted_at IS NOT NULL OR entry.cleaned OR entry.changed>now()-interval '2 minutes'
     OR entry.sha IS NULL OR entry.version_id IS NULL OR entry.object_key IS NULL

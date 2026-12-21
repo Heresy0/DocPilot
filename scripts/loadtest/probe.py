@@ -169,10 +169,10 @@ def first(s, lib):
     call(requests.Session(), path, status=(401,))
     call(s, path + "/content", "PUT", data=b"Z" * len(data), status=(422,))
     call(s, path + "/content", "PUT", data=data + b"! ", status=(413,))
-    with socket.create_connection(("127.0.0.1", 29842)) as sock:
+    with socket.create_connection(("127.0.0.1", 31842)) as sock:
         sock.sendall(
             (
-                f"PUT /api/{path}/content HTTP/1.1\r\nHost: 127.0.0.1:29842\r\nAuthorization: "
+                f"PUT /api/{path}/content HTTP/1.1\r\nHost: 127.0.0.1:31842\r\nAuthorization: "
                 + s.headers["Authorization"]
                 + f"\r\nContent-Length: {len(data)}\r\n\r\n"
             ).encode()

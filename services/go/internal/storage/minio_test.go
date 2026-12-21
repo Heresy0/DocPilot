@@ -83,6 +83,12 @@ func TestIsolatedMinIO(t *testing.T) {
 	}
 	obj := Object{SHA: hex.EncodeToString(hash[:]), Size: size}
 	vault := Originals{bucket: archive}
+	for _, missing := range []string{"", "null"} {
+		if !errors.Is(vault.read(ctx, bucket, stage, missing, obj, nil), ErrIntegrity) {
+			t.Fatal("unversioned stage read permitted")
+		}
+	}
+	summary["unversioned_rejected"] = true
 	if err = vault.read(ctx, bucket, stage, version, obj, nil); err != nil {
 		t.Fatal(err)
 	}

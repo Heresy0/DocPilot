@@ -6,6 +6,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID, uuid4
 
+from async_client import dispatch
+from async_client import grant as authorize
 from lab import LAB, query, sql
 from probe import WEB, call, create, document, key, save, spec, token, wait
 from single import stage, submit
@@ -29,7 +31,10 @@ def grant(uid, lib, level):
 
 
 def wait_sql(q):
-    for _ in range(18):
+    # The deliberately delayed transaction sleeps seven seconds. Use a
+    # wall-clock deadline independent of the local Compose round-trip time.
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
         if sql(q) == "t":
             return
         time.sleep(0.1)
@@ -52,7 +57,7 @@ def duplicate_subject(reader, uid, path, cid):
            SELECT '{shadow}',t.id,'ambiguous-{shadow}','active',u.external_subject,now(),now()
            FROM tenants t CROSS JOIN users u WHERE t.name='Other' AND u.id='{UUID(uid)}'""")
         redact(reader, path, status=(403,))
-        redact(reader, path + "/submit", "POST", status=(403,))
+        redact(reader, path + "/dispatch", "POST", status=(403,))
         call(reader, "contracts/" + cid, status=(403,))
     finally:
         sql(
@@ -83,21 +88,20 @@ def competing_revocation(writer, reader, uid, lib):
     pause_acceptance(session)
     try:
         with ThreadPoolExecutor(2) as pool:
-            request = pool.submit(
-                reader.post, WEB + "/api/" + path + "/submit", timeout=25
-            )
+            authorization = authorize(reader, path, call(reader, path)["sha256"])
+            request = pool.submit(dispatch, reader, path, authorization)
             wait_sql(
-                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE usename='upload_app' AND wait_event='PgSleep')"
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE usename='upload_worker' AND wait_event='PgSleep')"
             )
             downgrade = pool.submit(grant, uid, lib, "viewer")
             wait_sql("""SELECT EXISTS(SELECT 1 FROM pg_stat_activity waiting
                        JOIN pg_stat_activity holder ON holder.pid=ANY(pg_blocking_pids(waiting.pid))
                        WHERE waiting.wait_event_type='Lock'
                        AND waiting.query LIKE '%INSERT INTO knowledge_base_user_grants%'
-                       AND holder.usename='upload_app' AND holder.wait_event='PgSleep')""")
+                       AND holder.usename='upload_worker' AND holder.wait_event='PgSleep')""")
             downgrade.result()
             response = request.result()
-            assert response.status_code in (202, 404), response.status_code
+            assert response["registration"] == "queued"
     finally:
         resume_acceptance()
     redact(reader, path)
@@ -111,7 +115,7 @@ def competing_revocation(writer, reader, uid, lib):
     rec = submit(reader, path)
     assert wait(reader, cid, rec["version_id"])["state"] == "ready"
     assert len(call(writer, "contracts/" + cid)["versions"]) == 1
-    return response.status_code
+    return 202
 
 
 def check():
@@ -143,13 +147,13 @@ def check():
     path = "uploads/" + first["id"]
     for other in (writer, peer, none, outside):
         redact(other, path)
-        redact(other, path + "/submit", "POST")
+        redact(other, path + "/dispatch", "POST")
     try:
         duplicate_subject(reader, uid, path, cid)
-        with socket.create_connection(("127.0.0.1", 29842), timeout=30) as sock:
+        with socket.create_connection(("127.0.0.1", 31842), timeout=30) as sock:
             sock.sendall(
                 (
-                    f"PUT /api/{path}/content HTTP/1.1\r\nHost: 127.0.0.1:29842\r\nAuthorization: "
+                    f"PUT /api/{path}/content HTTP/1.1\r\nHost: 127.0.0.1:31842\r\nAuthorization: "
                     + reader.headers["Authorization"]
                     + f"\r\nContent-Length: {len(data)}\r\n\r\n"
                 ).encode()
@@ -166,7 +170,7 @@ def check():
         assert call(reader, path)["state"] == "waiting"
         call(reader, path + "/content", "PUT", data=data)
         grant(uid, lib, "viewer")
-        redact(reader, path + "/submit", "POST")
+        redact(reader, path + "/dispatch", "POST")
         grant(uid, lib, "editor")
         # The second check must be in the business transaction. Widen the
         # gap immediately after the remote PUT using only a lab DB trigger.
@@ -175,22 +179,26 @@ def check():
              CREATE OR REPLACE TRIGGER lab_wait BEFORE UPDATE OF verified ON uploads.candidates
              FOR EACH ROW WHEN (NEW.verified IS NOT NULL) EXECUTE FUNCTION uploads.lab_wait();""")
         try:
-            with ThreadPoolExecutor(1) as pool:
-                fut = pool.submit(redact, reader, path + "/submit", "POST")
-                wait_sql(
-                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE usename='upload_app' AND wait_event='PgSleep')"
-                )
-                grant(uid, lib, "viewer")
-                assert fut.result() == 404
+            authorization = authorize(reader, path, obj["sha256"])
+            dispatch(reader, path, authorization)
+            wait_sql(
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE usename='upload_worker' AND wait_event='PgSleep')"
+            )
+            grant(uid, lib, "viewer")
+            wait_sql(
+                f"SELECT state='stopped' FROM uploads.sessions WHERE id='{UUID(first['id'])}'"
+            )
+            redact(reader, path)
         finally:
             sql("DROP TRIGGER IF EXISTS lab_wait ON uploads.candidates")
         assert not call(writer, "contracts/" + cid)["versions"]
         grant(uid, lib, "admin")
+        dispatch(reader, path, authorize(reader, path, obj["sha256"]))
         record = submit(reader, path)
         wait(reader, cid, record["version_id"])
         grant(uid, lib, "viewer")
         redact(reader, path)
-        redact(reader, path + "/submit", "POST")
+        redact(reader, path + "/dispatch", "POST")
         grant(uid, lib, "editor")
         assert submit(reader, path)["version_id"] == record["version_id"]
         raced = competing_revocation(writer, reader, uid, lib)
@@ -222,7 +230,7 @@ def check():
         dep = stage(peer, dep_obj, data)
         sql(f"UPDATE departments SET status='disabled' WHERE id='{did}'")
         redact(peer, dep)
-        redact(peer, dep + "/submit", "POST")
+        redact(peer, dep + "/dispatch", "POST")
         call(
             peer,
             "contracts/" + dcid + "/versions",

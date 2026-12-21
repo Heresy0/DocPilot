@@ -54,9 +54,11 @@ def inspect():
             "networks": networks,
             "volumes": sorted(filter(None, mounts.split(","))),
         }
-    assert exposed == {"frontend": 29842, "keycloak": 29843}
-    for service in ("api", "document-worker", "uploads"):
+    assert exposed == {"frontend": 31842, "keycloak": 31843}
+    for service in ("api", "document-worker", "upload-worker"):
         assert PROJECT + "_originals" in services[service]["volumes"]
+    for service in ("uploads", "upload-relay"):
+        assert PROJECT + "_originals" not in services[service]["volumes"]
     for service in ("postgres", "contract-originals", "contract-milvus", "rabbitmq"):
         assert any(n.startswith(PROJECT + "_") for n in services[service]["volumes"])
     database = query("""SELECT current_database() AS name,current_setting('server_version') AS server,

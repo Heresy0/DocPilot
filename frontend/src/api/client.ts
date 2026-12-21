@@ -109,8 +109,10 @@ export class Client {
     });
   }
 
-  async upload<T>(path: string, signal: AbortSignal, file: File, progress: (percent: number) => void): Promise<T> {
-    if (!/^\/api\/uploads\/[a-f0-9-]{36}\/content$/.test(path)) invalid('上传地址无效。');
+  async upload<T>(path: string, signal: AbortSignal, file: Blob, progress: (percent: number) => void,
+                  part?: { range:string; sha256:string }): Promise<T> {
+    const valid = part ? /^\/api\/uploads\/[a-f0-9-]{36}\/parts\/(?:[1-9]|10)$/ : /^\/api\/uploads\/[a-f0-9-]{36}\/content$/;
+    if (!valid.test(path)) invalid('上传地址无效。');
     const combined = AbortSignal.any([signal, this.session, AbortSignal.timeout(240000)]);
     combined.throwIfAborted();
     const token = await this.currentToken();
@@ -119,6 +121,10 @@ export class Client {
       const xhr = new XMLHttpRequest();
       xhr.open('PUT', (this.auth.config.base_path || '') + path);
       xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+      if (part) {
+        xhr.setRequestHeader('Content-Range', part.range);
+        xhr.setRequestHeader('X-Part-SHA256', part.sha256);
+      }
       xhr.responseType = 'json';
       xhr.upload.onprogress = event => progress(Math.floor(event.loaded * 100 / file.size));
       const abort = () => xhr.abort();
@@ -139,8 +145,9 @@ export class Client {
   }
 
   private async request<T>(path: string, signal: AbortSignal, method: Method, data?: object, file = false, key?: string): Promise<T> {
-    if (!/^\/api\/[a-zA-Z0-9/_-]+(?:\?[^#]*)?$/.test(path)) invalid('接口路径无效。');
-    const timeout = path.endsWith('/submit') ? 100000 : file || method === 'POST' ? 60000 : 20000;
+    const report = file && method === 'GET' && /^\/api\/imports\/[a-f0-9-]{36}\/failures\.csv$/.test(path);
+    if (!report && !/^\/api\/[a-zA-Z0-9/_-]+(?:\?[^#]*)?$/.test(path)) invalid('接口路径无效。');
+    const timeout = path.endsWith('/complete') ? 130000 : file || method === 'POST' ? 60000 : 20000;
     const combined = AbortSignal.any([signal, this.session, AbortSignal.timeout(timeout)]);
     combined.throwIfAborted();
     const token = await this.currentToken();

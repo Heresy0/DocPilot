@@ -71,7 +71,7 @@ def tally(cid, uid):
     return query(f"""SELECT c.latest_version_no AS latest,c.current_version_no AS published,
       (SELECT count(*) FROM contract_versions v WHERE v.contract_id=c.id) AS versions,
       (SELECT count(*) FROM contract_tasks t JOIN contract_versions v ON t.version_id=v.id WHERE v.contract_id=c.id) AS tasks,
-      (SELECT count(*) FROM contract_outbox o JOIN contract_tasks t ON o.task_id=t.id JOIN contract_versions v ON t.version_id=v.id WHERE v.contract_id=c.id) AS events,
+      (SELECT count(*) FROM uploads.document_events o JOIN contract_tasks t ON o.task_id=t.id JOIN contract_versions v ON t.version_id=v.id WHERE v.contract_id=c.id) AS events,
       (SELECT count(*) FROM contract_audit a WHERE a.contract_id=c.id AND a.action='contract.version_uploaded') AS audits,
       (SELECT count(*) FROM uploads.sessions s WHERE s.id='{UUID(uid)}' AND (s.state='accepted' OR s.receipt IS NOT NULL OR s.accepted_at IS NOT NULL)) AS accepted
        FROM contracts c WHERE c.id='{UUID(cid)}'""")[0]
@@ -130,7 +130,7 @@ def rollback(s, lib):
       char_length(u.fingerprint) AS digest_size,u.formal_version IS NOT NULL AS pinned
       FROM uploads.sessions u JOIN contract_versions v ON v.id=(u.receipt->>'version_id')::uuid
       JOIN contracts c ON c.id=v.contract_id JOIN contract_tasks t ON v.id=t.version_id
-      JOIN contract_outbox o ON o.task_id=t.id WHERE u.id='{UUID(uid)}'""")
+      JOIN uploads.document_events o ON o.task_id=t.id WHERE u.id='{UUID(uid)}'""")
     assert sql_result == [
         {
             "state": "pending",

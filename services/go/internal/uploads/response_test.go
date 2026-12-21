@@ -1,76 +1,95 @@
 package uploads
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
 )
 
-// Opt in only with a disposable staged session in the local fixture. Discard
-// the entire upstream response after commit, before sending even the headers.
+// A client loses the complete response after the upstream committed. Inputs
+// arrive only via an anonymous pipe in the dedicated synthetic environment.
 func TestLostHTTPResponse(t *testing.T) {
-	id := os.Getenv("LAB_STAGED_ID")
-	if id == "" {
-		t.Skip("requires the isolated synthetic lab")
+	if os.Getenv("DOCPILOT_ISOLATED_DISPATCH") != "1" {
+		t.Skip("requires a staged operation on the isolated lab")
 	}
-	if uuid.Validate(id) != nil {
-		t.Fatal("invalid session")
+	var probe struct {
+		ID, Batch, Authorization string
+		Body                     json.RawMessage
 	}
-	local := "http://127.0.0.1:29842/api/uploads/" + id
-	c := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	fetch := func(method string) (Session, error) {
-		target := local
-		if method == "POST" {
-			target += "/submit"
+	if json.NewDecoder(io.LimitReader(os.Stdin, 8192)).Decode(&probe) != nil || !canonical(probe.ID) || probe.Authorization == "" {
+		t.Fatal("invalid isolated operation")
+	}
+	const base = "http://127.0.0.1:31842/api/"
+	path := "uploads/" + probe.ID
+	if probe.Batch != "" {
+		if !canonical(probe.Batch) {
+			t.Fatal("invalid batch")
 		}
-		req, _ := http.NewRequestWithContext(t.Context(), method, target, nil)
-		req.Header.Set("Authorization", os.Getenv("LAB_AUTHORIZATION"))
+		path = "imports/" + probe.Batch
+	}
+	c := &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	defer c.CloseIdleConnections()
+	send := func() error {
+		req, err := http.NewRequestWithContext(t.Context(), "POST", base+path+"/dispatch", bytes.NewReader(probe.Body))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", probe.Authorization)
+		req.Header.Set("Content-Type", "application/json")
 		res, err := c.Do(req)
 		if err != nil {
-			return Session{}, err
+			return err
 		}
 		defer res.Body.Close()
-		var s Session
-		if res.StatusCode != 200 && res.StatusCode != 202 {
-			return s, io.ErrUnexpectedEOF
+		if res.StatusCode != 202 || res.Header.Get("Location") != "/api/"+path {
+			return fmt.Errorf("dispatch status %d or invalid location", res.StatusCode)
 		}
-		err = json.NewDecoder(res.Body).Decode(&s)
-		return s, err
+		var reply struct {
+			Decision
+			Items []Decision `json:"items"`
+		}
+		if json.NewDecoder(res.Body).Decode(&reply) != nil {
+			return fmt.Errorf("invalid dispatch response")
+		}
+		d := reply.Decision
+		if probe.Batch != "" {
+			if len(reply.Items) != 1 {
+				return fmt.Errorf("missing batch row")
+			}
+			d = reply.Items[0]
+		}
+		if d.ID != probe.ID || d.StatusURL != "/api/uploads/"+probe.ID || d.Registration != "queued" && d.Registration != "submitting" && d.Registration != "accepted" {
+			return fmt.Errorf("mismatched operation")
+		}
+		return nil
 	}
-	committed := make(chan Session, 1)
+	committed := make(chan error, 1)
 	proxy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		s, err := fetch("POST")
-		if err != nil {
-			t.Error("upstream did not commit")
-		}
-		committed <- s
+		committed <- send()
 		panic(http.ErrAbortHandler)
 	}))
 	defer proxy.Close()
-	res, err := c.Post(proxy.URL, "application/json", nil)
-	if err == nil {
+	if res, err := c.Post(proxy.URL, "application/json", nil); err == nil {
 		res.Body.Close()
 		t.Fatal("client received response")
 	}
-	var first Session
 	select {
-	case first = <-committed:
-	case <-time.After(5 * time.Second):
-		t.Fatal("missing server observation")
+	case err := <-committed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(16 * time.Second):
+		t.Fatal("missing upstream result")
 	}
-	if first.Receipt == nil || first.State != "accepted" {
-		t.Fatal("missing original receipt")
-	}
-	for _, method := range []string{"GET", "POST", "POST"} {
-		s, err := fetch(method)
-		if err != nil || s.ID != first.ID || s.State != "accepted" || s.Receipt == nil || s.Receipt.Version != first.Receipt.Version || s.Receipt.TaskID != first.Receipt.TaskID || s.Receipt.Contract != first.Receipt.Contract {
-			t.Fatal("replay changed durable result")
+	for range 2 {
+		if err := send(); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

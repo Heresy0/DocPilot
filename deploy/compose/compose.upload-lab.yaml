@@ -6,6 +6,11 @@ x-app: &app
   - ../../backend:/app/backend:ro
   - ../../scripts:/app/scripts:ro
 services:
+  contract-milvus:
+    cpus: 2
+    cpuset: "0-1"
+    mem_limit: 850m
+    memswap_limit: 930m
   keycloak:
     networks: [default, edge]
     environment:
@@ -16,7 +21,8 @@ services:
     volumes:
       - ../../services/go/migrations:/migrations:ro
       - ../../services/go/roles.sql:/roles.sql:ro
-    secrets: [pg, pg_cleanup, pg_audit]
+      - ../../services/go/async_roles.sql:/async_roles.sql:ro
+    secrets: [pg, pg_front, pg_worker, pg_relay, pg_cleanup, pg_audit]
   migrate:
     volumes: *app
   api:
@@ -45,7 +51,7 @@ services:
     networks: [default, edge]
     environment:
       UPLOAD_UPSTREAM: uploads:8080
-      OIDC_ORIGIN: http://127.0.0.1:29843
+      OIDC_ORIGIN: http://127.0.0.1:31843
     volumes:
       - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ../../frontend/dist:/srv:ro
@@ -64,11 +70,11 @@ services:
   uploads:
     image: caddy:2-alpine
     user: "999:999"
-    entrypoint: [/upload]
-    volumes: [../../tmp/go-reg-lab/upload:/upload:ro, originals:/app/data/contracts]
-    secrets: [writer, archive, pg]
+    entrypoint: [/binlab/upload]
+    volumes: [../../tmp/go-reg-lab/bin:/binlab:ro]
+    secrets: [writer, {source: pg_front, target: pg}]
     environment:
-      UPLOAD_DSN: postgres://upload_app@postgres/contracts?sslmode=disable&pool_max_conns=8
+      UPLOAD_DSN: postgres://upload_front@postgres/contracts?sslmode=disable&pool_max_conns=8
       CONTRACT_OIDC_ISSUER: ${CONTRACT_OIDC_ISSUER:?}
       CONTRACT_OIDC_AUDIENCE: contract-workspace
       CONTRACT_OIDC_JWKS_URL: ${CONTRACT_OIDC_JWKS_URL:?}
@@ -78,9 +84,51 @@ services:
       GOMEMLIMIT: 92MiB
       UPLOAD_BATCH: ${LAB_BATCH:-1}
       UPLOAD_SINGLE: ${LAB_SINGLE:-1}
-      UPLOAD_STREAMS: ${LAB_STREAMS:-2}
-      UPLOAD_COMMITS: ${LAB_COMMITS:-1}
+      UPLOAD_STREAMS: ${LAB_STREAMS:-1}
+      UPLOAD_BATCH_STREAMS: ${LAB_BATCH_STREAMS:-1}
+    mem_limit: 128m
+  upload-relay:
+    image: caddy:2-alpine
+    user: "65532"
+    entrypoint: [/binlab/relay]
+    volumes: [../../tmp/go-reg-lab/bin:/binlab:ro]
+    secrets: [amqp, {source: pg_relay, target: pg}]
+    environment:
+      UPLOAD_DSN: postgres://upload_relay@postgres/contracts?sslmode=disable&pool_max_conns=5
+      CONTRACT_INDEX_QUEUE: ""
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: 52MiB
+    mem_limit: 80m
+  upload-worker:
+    image: caddy:2-alpine
+    user: "999:999"
+    entrypoint: [/binlab/import-worker]
+    volumes: [../../tmp/go-reg-lab/bin:/binlab:ro, originals:/app/data/contracts]
+    secrets: [archive, amqp, {source: pg_worker, target: pg}]
+    environment:
+      UPLOAD_DSN: postgres://upload_worker@postgres/contracts?sslmode=disable&pool_max_conns=6
+      CONTRACT_STORAGE_ROOT: /app/data/contracts
       UPLOAD_NATIVE_SHA256: ${LAB_NATIVE_SHA256:-off}
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: 96MiB
+    mem_limit: 144m
+  uploads-sync:
+    profiles: [sync-rollback]
+    image: caddy:2-alpine
+    user: "999:999"
+    entrypoint: [/sync]
+    volumes: [../../tmp/go-reg-lab/sync:/sync:ro, originals:/app/data/contracts]
+    secrets: [writer, archive, pg]
+    environment:
+      UPLOAD_DSN: postgres://upload_app@postgres/contracts?sslmode=disable&pool_max_conns=4
+      CONTRACT_OIDC_ISSUER: ${CONTRACT_OIDC_ISSUER:?}
+      CONTRACT_OIDC_AUDIENCE: contract-workspace
+      CONTRACT_OIDC_JWKS_URL: ${CONTRACT_OIDC_JWKS_URL:?}
+      CONTRACT_STORAGE_ROOT: /app/data/contracts
+      UPLOAD_SINGLE: "1"
+      UPLOAD_BATCH: "1"
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: 92MiB
     mem_limit: 128m
   cleanup:
     image: caddy:2-alpine
@@ -104,6 +152,10 @@ services:
       - auditor
       - {source: pg_audit, target: pg}
 secrets:
+  amqp: {file: ../../tmp/go-reg-lab/amqp}
+  pg_front: {file: ../../tmp/go-reg-lab/pg_front}
+  pg_relay: {file: ../../tmp/go-reg-lab/pg_relay}
+  pg_worker: {file: ../../tmp/go-reg-lab/pg_worker}
   pg_cleanup: {file: ../../tmp/go-reg-lab/pg_cleanup}
   pg_audit: {file: ../../tmp/go-reg-lab/pg_audit}
   archive: {file: ../../tmp/go-reg-lab/archive}

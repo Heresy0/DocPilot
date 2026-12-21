@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"docpilot/upload/internal/contracts"
-	"docpilot/upload/internal/platform"
 	"docpilot/upload/internal/storage"
 )
 
@@ -41,9 +40,8 @@ type Authorizer interface {
 	Check(context.Context, contracts.Target) (contracts.Scope, int)
 }
 
-// Executor handles one synchronous operation. Both single uploads and confirmed
-// batch rows reach this entry point. The context carries a verified, expiring
-// subject, not a bearer token. Transport limits belong to the caller.
+// Executor owns the only path from a delegated operation to registration.
+// Request authentication and broker acknowledgments remain outside the core.
 type Executor struct {
 	Repo      Repo
 	Auth      Authorizer
@@ -65,9 +63,10 @@ const (
 )
 
 type Result struct {
-	Outcome Outcome
-	Code    int
-	Session Session
+	Outcome  Outcome
+	Code     int
+	Session  Session
+	fallback string
 }
 
 func stopped(code int, state string) Result {
@@ -98,66 +97,28 @@ func (a *Executor) check(ctx context.Context, s Session) int {
 	return 0
 }
 
-// Execute requires a session loaded from the primary. The claim re-reads it
-// with row locks and checks subject, immutable binding and item revision.
-// A successful return always comes from a durable receipt on the primary.
+// Execute requires a primary-backed ticket from Consume. A Keycloak subject
+// alone cannot trigger synchronous registration, even inside the API process.
 func (a *Executor) Execute(ctx context.Context, expected Session) Result {
-	if _, ok := platform.Subject(ctx); !ok {
+	if expected.delivery == nil {
 		return stopped(401, "")
 	}
 	s, code := a.Repo.claim(ctx, expected)
 	if code != 0 {
 		return stopped(code, expected.State)
 	}
-	if s.State != "accepted" {
-		code, fallback := a.archive(ctx, &s)
-		if code != 0 {
-			// A disconnected caller cannot make a committed receipt disappear.
-			// A concurrent transaction must release its row lock before this CAS.
-			settle, done := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
-			defer done()
-			updated, err := a.Repo.settle(settle, s, fallback, code)
-			if err != nil {
-				return stopped(503, "unknown")
-			}
-			if updated {
-				return stopped(code, fallback)
-			}
-		}
+	if code, fallback := a.archive(ctx, &s); code != 0 {
+		return Result{Outcome: stopped(code, fallback).Outcome, Code: code, Session: s, fallback: fallback}
 	}
-	return a.confirm(ctx, s)
-}
-
-func (a *Executor) confirm(ctx context.Context, s Session) Result {
 	current, code := a.Repo.Get(ctx, s.ID)
-	if code != 0 {
-		return stopped(code, "unknown")
+	if code != 0 || current.binding() != s.binding() || current.State != "accepted" || current.Receipt == nil {
+		return stopped(503, "unknown")
 	}
-	if code = a.check(ctx, current); code != 0 {
-		return stopped(code, "")
-	}
-	if current.binding() != s.binding() {
-		return stopped(409, "")
-	}
-	if current.State != "accepted" {
-		return stopped(409, current.State)
-	}
-	if code = a.current(ctx, &current); code != 0 {
-		return stopped(code, "unknown")
-	}
-	kind := Accepted
+	outcome := Accepted
 	if current.Receipt.Reused {
-		kind = Reused
+		outcome = Reused
 	}
-	return Result{Outcome: kind, Session: current}
-}
-
-func (r Repo) settle(ctx context.Context, s Session, next string, code int) (bool, error) {
-	tag, err := r.DB.Exec(ctx, `UPDATE uploads.sessions SET state=$3,failure=$4,changed=now(),revision=revision+1,
- version_id=CASE WHEN $3='waiting' THEN NULL ELSE version_id END,
- fingerprint=CASE WHEN $3='waiting' THEN NULL ELSE fingerprint END
- WHERE id=$1 AND revision=$2 AND state='submitting' AND receipt IS NULL`, s.ID, s.revision, next, code)
-	return tag.RowsAffected() == 1, err
+	return Result{Outcome: outcome, Session: current}
 }
 
 func storageFailure(err error) (int, string) {
@@ -189,7 +150,7 @@ func (a *Executor) archive(ctx context.Context, s *Session) (int, string) {
 		return storageFailure(err)
 	}
 	defer p.Discard()
-	in := contracts.Submission{Owner: s.owner(), Target: s.Spec.Target, Filename: s.Spec.Filename, Format: format, SHA: s.SHA, Size: s.Spec.Size}
+	in := contracts.Submission{Owner: s.owner(), History: s.Spec.History != nil, Target: s.effectiveTarget(), Filename: s.Spec.Filename, Format: format, SHA: s.SHA, Size: s.Spec.Size}
 	reuse, err := contracts.CanReuse(ctx, a.Repo.DB, in)
 	if err != nil {
 		code := databaseFailure("preflight", err)

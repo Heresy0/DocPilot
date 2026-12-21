@@ -11,13 +11,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / "deploy/compose"
 LAB = ROOT / "tmp/go-reg-lab"
-PROJECT = "dp-reg-9ad212b"
-KC = "http://127.0.0.1:29843"
-WEB = "http://127.0.0.1:29842"
+PROJECT = "dp-async-f6b8572"
+KC = "http://127.0.0.1:31843"
+WEB = "http://127.0.0.1:31842"
 
 
 def initialize():
     LAB.mkdir(parents=True, exist_ok=False)
+    (LAB / "bin").mkdir()
     realm = json.loads(
         (ROOT / "deploy/keycloak/contracts-realm.json").read_text("utf8")
     )
@@ -49,20 +50,24 @@ def initialize():
         "cleaner",
         "auditor",
         "pg",
+        "pg_front",
+        "pg_worker",
+        "pg_relay",
         "pg_cleanup",
         "pg_audit",
     ):
         (LAB / name).write_text(secrets.token_hex(20))
     (LAB / "cache").write_text(secrets.token_hex(32))
     pg, mq = secrets.token_hex(20), secrets.token_hex(20)
+    (LAB / "amqp").write_text(f"amqp://contracts:{mq}@rabbitmq/contracts")
     values = {
         "IMAGE": "docpilot-split-test:api-20261214-r1",
         "POSTGRES_PASSWORD": pg,
         "DATABASE_URL": f"postgresql+psycopg://contracts:{pg}@postgres/contracts",
         "RABBITMQ_PASSWORD": mq,
         "AMQP_URL": f"amqp://contracts:{mq}@rabbitmq/contracts",
-        "PORT": 29842,
-        "KEYCLOAK_PORT": 29843,
+        "PORT": 31842,
+        "KEYCLOAK_PORT": 31843,
         "KEYCLOAK_PUBLIC_ORIGIN": KC,
         "BROWSER_ORIGIN": WEB,
         "KEYCLOAK_ADMIN_PASSWORD": secrets.token_hex(20),
@@ -91,6 +96,51 @@ def run(args, *, capture=False, stdin=None):
     if args == ["init"]:
         initialize()
         return
+    if args == ["db-shared"]:
+        cmd = (ROOT / "services/go/shared.sql").read_text("utf8")
+        # The lab already mounts this worktree's migrations read-only.
+        run(
+            [
+                "exec",
+                "-T",
+                "postgres",
+                "psql",
+                "-X",
+                "-U",
+                "contracts",
+                "-d",
+                "contracts",
+            ],
+            stdin=cmd.replace(r"\ir migrations/008.sql", r"\i /migrations/008.sql"),
+        )
+        return
+    if (
+        len(args) == 3
+        and args[0] == "destination"
+        and args[1] in ("import", "document")
+        and args[2] in ("legacy", "paused", "shared")
+    ):
+        return run(
+            [
+                "exec",
+                "-T",
+                "postgres",
+                "psql",
+                "-X",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-v",
+                "source=" + args[1],
+                "-v",
+                "target=" + args[2],
+                "-U",
+                "contracts",
+                "-d",
+                "contracts",
+            ],
+            stdin=(ROOT / "services/go/destination.sql").read_text("utf8"),
+            capture=capture,
+        )
     if args == ["db"]:
         run(
             [
@@ -110,7 +160,7 @@ def run(args, *, capture=False, stdin=None):
     if (
         args[:1] == ["mode"]
         and len(args) == 2
-        and args[1] in {"go", "legacy", "paused"}
+        and args[1] in {"go", "legacy", "paused", "async"}
     ):
         run(
             [

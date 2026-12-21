@@ -4,6 +4,7 @@ import sys
 from hashlib import sha256
 from uuid import UUID
 
+from async_client import batch_submit
 from batch import LAB, call, current, document, read, submit, token, verify, wait, write
 from lab import query, sql
 from permissions import grant, redact
@@ -49,7 +50,7 @@ def check(s, folder):
     ids = ",".join("'" + str(UUID(v["upload"])) + "'" for v in verified)
     rows = sql(f"""
         select r.id,v.sha256,v.id,c.id,c.page,c.source_kind,
-               (select count(*) from contract_outbox o where o.task_id=t.id),
+               (select count(*) from uploads.document_events o where o.task_id=t.id),
                (select max(finished_at) from contract_stage_runs where task_id=t.id),
                r.accepted_at,v.size_bytes,v.created_at,t.available_at,r.formal_version IS NOT NULL,r.receipt->>'task_id',r.receipt->>'contract_id'
         from uploads.sessions r join contract_versions v on (r.receipt->>'version_id')::uuid=v.id
@@ -139,6 +140,7 @@ def fix(s, folder):
     call(s, old + "/content", "PUT", data=data, status=(409,))
     up = "uploads/" + new["upload_id"]
     call(s, up + "/content", "PUT", data=data)
+    batch_submit(s, current(s, path), [new])
     result = submit(s, up)
     wait(s, result["contract_id"], result["version_id"])
     verify(s, result, data)
@@ -149,7 +151,7 @@ def fix(s, folder):
     print("revision 2 only R096 changed")
 
 
-def events(folder):
+def events(folder, shared=None):
     """Reconcile the original attempts, including a subsequently replaced row."""
     items = read(folder, "after")["items"]
     ids = ",".join("'" + str(UUID(it["upload_id"])) + "'" for it in items)
@@ -160,9 +162,10 @@ def events(folder):
       v.tenant_id=u.tenant AND v.knowledge_base_id::text=u.spec->'target'->>'library_id'
         AND v.sha256=u.sha AND v.size_bytes=u.bytes AS consistent,
       (SELECT json_agg(json_build_object('event',o.id,'kind',o.kind,
-           'published',o.published_at IS NOT NULL,'initial_here',o.available_at=u.accepted_at)
+           'published',o.published_at IS NOT NULL,'initial_here',o.available_at=u.accepted_at,
+             'shared',o.shared,'on_time',o.published_at>=o.available_at)
            ORDER BY o.available_at,o.id)
-         FROM public.contract_outbox o WHERE o.task_id=t.id) AS events
+         FROM uploads.document_events o WHERE o.task_id=t.id) AS events
       FROM uploads.sessions u LEFT JOIN public.contract_tasks t ON t.id=(u.receipt->>'task_id')::uuid
       LEFT JOIN public.contract_versions v ON v.id=t.version_id WHERE u.id IN ({ids})""")
     by_id = {r["id"]: r for r in data}
@@ -186,7 +189,8 @@ def events(folder):
         assert len(r["events"]) == (2 if row["category"] == "scan" else 1)
         assert sum(e["initial_here"] for e in r["events"]) == int(not rec["reused"])
         for e in r["events"]:
-            assert e["kind"] == "index" and e["published"]
+            assert e["kind"] == "index" and e["published"] and e["on_time"]
+            assert shared is None or e["shared"] == shared
             event = UUID(e["event"])
             assert event not in seen
             seen.add(event)

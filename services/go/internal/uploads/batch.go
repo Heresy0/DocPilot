@@ -27,7 +27,7 @@ func (r Repo) ReserveGroup(ctx context.Context, tx pgx.Tx, scope contracts.Scope
 		ids[i] = id.String()
 		rows[i] = []any{id, uuid.MustParse(scope.Tenant), uuid.MustParse(scope.Actor), "batch:" + ids[i], spec, spec.Size, revision}
 	}
-	if code := r.CheckBudget(ctx, tx, total); code != 0 {
+	if code := r.CheckBatchBudget(ctx, tx, total); code != 0 {
 		return nil, code
 	}
 	_, err := tx.CopyFrom(ctx, pgx.Identifier{"uploads", "sessions"}, []string{"id", "tenant", "actor", "request_key", "spec", "bytes", "batch_revision"}, pgx.CopyFromRows(rows))

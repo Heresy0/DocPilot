@@ -42,7 +42,7 @@ def run():
         results = Counter(pool.map(get, range(130)))
     assert set(results) == {401, 429}, results
     db = query("""SELECT current_database() db,(select count(*) from contract_versions) versions,
-     (select count(*) from contract_tasks) tasks,(select count(*) from contract_outbox) outbox,
+     (select count(*) from contract_tasks) tasks,(select count(*) from uploads.document_events) outbox,
      (select count(*) from upload_receipts) legacy_receipts,
      (select count(*) from uploads.sessions where state='accepted') accepted""")
     assert db[0]["accepted"] == int(baseline) and db[0]["legacy_receipts"] == 0

@@ -87,12 +87,15 @@ def demo(s, lib):
         path, batch = confirm(s, payload, h)
         up = "uploads/" + batch["items"][0]["upload_id"]
         call(s, up + "/content", "PUT", data=data)
-        if i == 2:
-            from recovery import lost
+        from async_client import bulk, enqueue
+        from async_lost import lose
 
-            first = lost(s, up)
+        bp, decision = bulk(s, batch)
+        if i == 2:
+            lose(s, up.split("/")[1], decision, batch["id"])
         else:
-            first = submit(s, up)
+            enqueue(s, bp, decision)
+        first = submit(s, up)
         cid = first["contract_id"]
         assert first["number"] == i
         assert wait(s, cid, first["version_id"])["state"] == "ready"
@@ -212,7 +215,7 @@ def settle(s, path, folder, label):
         batch = current(s, path)
         assert sum(batch["counts"].values()) == 100
         metrics.append([time.time(), batch["counts"]])
-        if not batch["counts"].get("processing"):
+        if all(k in {"ready", "failed", "awaiting_review"} for k in batch["counts"]):
             break
         time.sleep(1.2)
     write(folder, label + "-timeline", metrics)
@@ -231,7 +234,7 @@ def backoff(s, path, method, attempts, *, trace=None, **kwargs):
     # Mirror uploads.ts. Only a busy transfer or submit may be retried.
     # Keep wall time for cross-request correlation and monotonic durations.
     phase = path.split("?")[0].rsplit("/", 1)[-1]
-    retryable = phase in ("content", "submit")
+    retryable = phase in ("content", "submit", "dispatch", "delegations", "delegation")
     for index in range(3):
         entry = {
             "phase": phase,
