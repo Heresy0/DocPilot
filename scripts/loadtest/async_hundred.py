@@ -12,12 +12,58 @@ from uuid import UUID
 from async_client import bulk, enqueue
 from audit import check as sources
 from audit import events, fix
-from batch import backoff, check, confirm, read, write
-from contrast import baseline, durations
-from lab import LAB, query
+from batch import backoff, check, confirm, manifest, read, write
+from lab import LAB, fresh_library, query
 from measure import Monitor, snapshot
-from probe import token
+from probe import create, key, spec, token, wait
 from report import verified_rows
+from single import stage, submit
+
+
+def baseline(s, source, folder):
+    cases = read(source, "expected")
+    lib = fresh_library()
+    for i, row in enumerate(cases, 1):
+        file = row["filename"]
+        assert file == f"case-{i}." + (
+            "docx" if row["category"] in ("reject", "docx") else "pdf"
+        )
+        data = (source / file).read_bytes()
+        assert sha256(data).hexdigest() == row["sha256"] and len(data) == row["size"]
+        (folder / file).write_bytes(data)
+        if row["initial"]:
+            cid = create(s, lib)
+            name = f"baseline-{i}.pdf"
+            data = (source / name).read_bytes()
+            (folder / name).write_bytes(data)
+            old = submit(s, stage(s, spec(lib, cid, data, "base.pdf"), data))
+            row.update(contract_id=cid, old=old["version_id"], old_task=old["task_id"])
+        else:
+            row["number"] = folder.name + "-" + row["row_key"]
+    write(folder, "expected", cases)
+    write(folder, "request", {"payload": manifest(lib, cases), "headers": key()})
+    for row in reversed(cases):
+        if row["initial"]:
+            assert wait(s, row["contract_id"], row["old"])["state"] == "ready"
+    print("baseline 37 ready", flush=True)
+
+
+def durations(folder):
+    ids = ",".join("'" + str(UUID(v["upload"])) + "'" for v in read(folder, "verified"))
+    timings = query(f"""SELECT i.row_key, u.id, u.accepted_at, v.number, t.attempts, v.reviewed_at,
+       extract(epoch from (p.finished_at-p.started_at)) as parse_seconds,
+       extract(epoch from (x.finished_at-x.started_at)) as index_seconds,
+       extract(epoch from (x.finished_at-u.accepted_at)) as ready_seconds,
+       extract(epoch from (p.started_at-u.accepted_at)) as queue_seconds,
+       extract(epoch from (v.reviewed_at-p.finished_at)) as review_seconds
+       FROM uploads.sessions u JOIN uploads.items i ON i.session_id=u.id
+       JOIN contract_tasks t ON t.id=(u.receipt->>'task_id')::uuid
+       JOIN contract_versions v ON v.id=t.version_id
+       JOIN contract_stage_runs p ON p.task_id=t.id AND p.stage='parse' AND p.status='succeeded'
+       JOIN contract_stage_runs x ON x.task_id=t.id AND x.stage='index' AND x.status='succeeded'
+       WHERE u.id IN ({ids}) AND NOT (u.receipt->>'reused')::boolean ORDER BY i.row_key""")
+    assert len(timings) == 90, len(timings)
+    write(folder, "durations", timings)
 
 
 def send(s, folder):

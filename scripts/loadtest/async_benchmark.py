@@ -23,8 +23,8 @@ from async_drill import gate
 from batch import backoff, confirm, make, manifest, write
 from lab import LAB, PROJECT, fresh_library, query, sql
 from measure import DOCKER, Monitor
-from mixed import seed
-from probe import create, key, spec, token
+from probe import create, key, spec, token, wait
+from single import stage, submit
 
 
 @contextmanager
@@ -416,6 +416,28 @@ def summarize(folder):
     return report
 
 
+def seed(s, data):
+    lib = fresh_library()
+    cid = create(s, lib)
+    rec = submit(s, stage(s, spec(lib, cid, data, "base.pdf"), data))
+    assert wait(s, cid, rec["version_id"])["state"] == "ready"
+    return lib, cid, rec
+
+
+def prepare_backlog(lib, folder, data):
+    """Accumulate ten batches and restore both gates on success or failure."""
+    gate(batch_consume=False, batch_publish=False)
+    try:
+        ids = [batch_run(lib, folder, n, data) for n in range(10)]
+        initial = backlog(ids)
+        assert initial["total"] == initial["queued"] == 1000 and not initial["accepted"]
+        write(folder, "initial", initial)
+        print("before resume", initial, flush=True)
+        return ids
+    finally:
+        gate(batch_publish=True, batch_consume=True)
+
+
 def run(source, mode, rounds, cycles):
     assert mode in ("ordinary", "mixed", "backlog")
     assert sql("SHOW track_commit_timestamp") == "on"
@@ -440,7 +462,7 @@ def run(source, mode, rounds, cycles):
     single = (source / "baseline-51.pdf").read_bytes()
     data = [(source / f"case-{i}.pdf").read_bytes() for i in range(1, 71)]
     s = token("writer")
-    scope, cid, rec, _ = seed(s, single)
+    scope, cid, rec = seed(s, single)
     targets = [create(s, scope) if i % 2 == 0 else cid for i in range(rounds * cycles)]
     lib = fresh_library()
     write(
@@ -474,19 +496,7 @@ def run(source, mode, rounds, cycles):
             time.sleep(5)
         write(folder, "warmup", warm)
         if mode == "backlog":
-            gate(batch_consume=False, batch_publish=False)
-            try:
-                for n in range(10):
-                    ids.append(batch_run(lib, folder, n, data))
-                initial = backlog(ids)
-                assert (
-                    initial["total"] == initial["queued"] == 1000
-                    and not initial["accepted"]
-                )
-                write(folder, "initial", initial)
-                print("before resume", initial, flush=True)
-            finally:
-                gate(batch_publish=True, batch_consume=True)
+            ids = prepare_backlog(lib, folder, data)
         windows = []
         with (folder / "samples.jsonl").open("x", encoding="utf8") as f:
             for trial in range(rounds):

@@ -5,12 +5,12 @@ from hashlib import sha256
 from io import StringIO
 from uuid import uuid4
 
+from async_client import accepted, batch_submit, delegation_request
 from batch import HEADER, confirm, current, make
 from history import proof
 from lab import fresh_library
 from probe import call, document, key, save, token, wait
 from resumable import put
-from single import submit
 
 
 def case():
@@ -42,12 +42,12 @@ def check():
     a, failed, last = ["uploads/" + it["upload_id"] for it in b["items"]]
     call(s, a + "/content", "PUT", data=data[0])
     call(s, last + "/content", "PUT", data=data[2])
-    first = submit(s, a)
+    batch_submit(s, b, [b["items"][0]])
+    first = accepted(s, a)
     cid = first["contract_id"]
     wait(s, cid, first["version_id"])
     put(s, failed, bytes(len(data[1])), 1, 422)
     assert current(s, path)["counts"] == {"ready": 1, "failed": 1, "blocked": 1}
-    call(s, last + "/submit", "POST", status=(409,))
     assert call(s, "contracts/" + cid)["latest_version_no"] == 1
     url = path + "/items/R002/retry"
     fix = {
@@ -57,18 +57,27 @@ def check():
     repaired = call(s, url, "POST", json=fix)
     assert repaired["revision"] == 2
     call(s, url, "POST", json=fix, status=(409,))
-    call(s, failed + "/submit", "POST", status=(409,))
+    # A stale revision must fail on the batch endpoint even with the right digest.
+    call(
+        s,
+        path + "/delegations",
+        "POST",
+        status=(409,),
+        json=delegation_request(s, b, [b["items"][1]]),
+    )
     up = "uploads/" + repaired["upload_id"]
     assert up != failed
     call(s, up + "/content", "PUT", data=data[1])
-    call(s, last + "/submit", "POST", status=(409,))
+    revised = current(s, path)
+    queued = batch_submit(s, revised, revised["items"][1:])
+    assert {i["registration"] for i in queued["items"]} == {"queued", "blocked"}
     for u, n in [(up, 2), (last, 3)]:
-        receipt = submit(s, u)
+        receipt = accepted(s, u)
         assert receipt["contract_id"] == cid and receipt["number"] == n
         wait(s, cid, receipt["version_id"])
     assert confirm(s, manifest, h)[1]["counts"] == {"ready": 3}
     results = [
-        proof(s, submit(s, u), d) for u, d in zip([a, up, last], data, strict=True)
+        proof(s, accepted(s, u), d) for u, d in zip([a, up, last], data, strict=True)
     ]
     detail = call(s, "contracts/" + cid)
     assert (

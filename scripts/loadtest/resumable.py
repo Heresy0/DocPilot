@@ -1,4 +1,4 @@
-"""Real, isolated stage-four recovery and fault probes. Run only via lab.py's project."""
+"""Multipart recovery and asynchronous dispatch probes for lab.py's project."""
 
 import csv
 from concurrent.futures import ThreadPoolExecutor
@@ -6,6 +6,8 @@ from hashlib import sha256
 from io import StringIO
 from uuid import UUID, uuid4
 
+from async_client import accepted, batch_submit
+from async_client import grant as authorize
 from batch import confirm, make, manifest
 from lab import fresh_library, query, run, sql, wait_uploads
 from permissions import grant, redact
@@ -91,10 +93,13 @@ def rejection(s, lib, data):
 def cancel_race(s, lib, data):
     path = reserve(s, lib, data)
     put(s, path, data, 1)
-    call(s, path + "/complete", "POST")
+    staged = call(s, path + "/complete", "POST")
+    payload = {"delegation_id": authorize(s, path, staged["sha256"])}
     uid = UUID(path.split("/")[1])
     with ThreadPoolExecutor(2) as pool:
-        submitted = pool.submit(s.post, WEB + "/api/" + path + "/submit", timeout=60)
+        submitted = pool.submit(
+            s.post, WEB + "/api/" + path + "/dispatch", json=payload, timeout=60
+        )
         cancel = call(s, path + "/cancel", "POST")
         response = submitted.result()
         assert response.status_code in (202, 409)
@@ -105,7 +110,7 @@ def cancel_race(s, lib, data):
         verify(s, current["receipt"], data)
     else:
         assert current["state"] == "cancelled" and not current.get("receipt")
-        call(s, path + "/submit", "POST", status=(409,))
+        call(s, path + "/dispatch", "POST", status=(409,), json=payload)
         assert (
             sql(
                 f"SELECT count(*) FROM uploads.sessions WHERE id='{uid}' AND receipt IS NOT NULL"
@@ -128,7 +133,8 @@ def controls(s, lib, uid, data):
     put(s, v, data, 1, 409)
     call(s, path + "/resume", "POST")
     call(s, u + "/complete", "POST")
-    receipt = submit(s, u)
+    batch_submit(s, b, [b["items"][0]])
+    receipt = accepted(s, u)
     call(s, w + "/content", "PUT", data=b"x" * len(data), status=(422,))
     report = WEB + "/api/" + path + "/failures.csv"
     result = s.get(report, timeout=20)

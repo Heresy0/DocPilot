@@ -1,11 +1,11 @@
 """Producer compatibility and recovery semantics without an external broker."""
 
 from datetime import timedelta
-from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+from psycopg.errors import lookup
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 
@@ -63,9 +63,7 @@ def test_shared_write_error_never_falls_back_to_old_table(code):
     session = Mock()
     session.get_bind.return_value.dialect.name = "postgresql"
     session.scalar.return_value = True
-    session.execute.side_effect = DBAPIError(
-        "redacted", {}, SimpleNamespace(sqlstate=code)
-    )
+    session.execute.side_effect = DBAPIError("redacted", {}, lookup(code)())
     expected = outbox.DocumentWritesPaused if code == "55000" else DBAPIError
     with pytest.raises(expected):
         outbox.enqueue(session, uuid4())

@@ -13,6 +13,7 @@ def run():
     lib = call(s, "contract-libraries")[0]["id"]
     cid = create(s, lib)
     baseline = sql("SELECT count(*) FROM uploads.sessions WHERE state='accepted'")
+    receipts = sql("SELECT count(*) FROM upload_receipts")
     data = document("mismatch")
     target = spec(lib, cid, data)
     target["sha256"] = "0" * 64
@@ -45,7 +46,9 @@ def run():
      (select count(*) from contract_tasks) tasks,(select count(*) from uploads.document_events) outbox,
      (select count(*) from upload_receipts) legacy_receipts,
      (select count(*) from uploads.sessions where state='accepted') accepted""")
-    assert db[0]["accepted"] == int(baseline) and db[0]["legacy_receipts"] == 0
+    assert db[0]["accepted"] == int(baseline) and db[0]["legacy_receipts"] == int(
+        receipts
+    )
     save("limits", {"blocked": results, "db": db})
     print(results, db)
 

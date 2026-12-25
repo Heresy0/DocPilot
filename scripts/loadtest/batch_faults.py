@@ -1,16 +1,12 @@
-"""Negative cases and competing batches in their own libraries."""
+"""Batch preview, invalid rows and permission checks in a fresh library."""
 
-from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID, uuid4
 
-from atomic import inject, triggers
+from async_client import accepted, batch_submit
 from batch import confirm, current, make, manifest
 from lab import fresh_library, sql
 from permissions import grant, redact
-from probe import WEB, call, create, document, key, save, token, wait
-from recovery import inventory
-from serial import reload_api
-from single import submit
+from probe import call, create, document, key, save, token, wait
 
 
 def preflight(s, lib):
@@ -85,7 +81,8 @@ def preflight(s, lib):
     ] * 8
     up = "uploads/" + batch["items"][0]["upload_id"]
     call(s, up + "/content", "PUT", data=data)
-    rec = submit(s, up)
+    batch_submit(s, batch, [batch["items"][0]])
+    rec = accepted(s, up)
     wait(s, rec["contract_id"], rec["version_id"])
     assert current(s, path)["counts"] == {"ready": 1, "failed": 8}
     return path, rejected, errors
@@ -121,78 +118,10 @@ def prepare(s, lib, row, data):
     return path, up
 
 
-def compete(s, lib):
-    data = document("compete")
-    row = make(1, uuid4().hex, data)
-    entries = [prepare(s, lib, row, data) for _ in range(2)]
-    with ThreadPoolExecutor(2) as pool:
-        status = list(
-            pool.map(
-                lambda q: (
-                    s.post(WEB + "/api/" + q[1] + "/submit", timeout=40).status_code
-                ),
-                entries,
-            )
-        )
-    assert sorted(status) == [202, 409], status
-    accepted = entries[status.index(202)]
-    rejected = entries[status.index(409)]
-    r = submit(s, accepted[1])
-    assert current(s, rejected[0])["items"][0]["issue"] == "target_conflict"
-    wait(s, r["contract_id"], r["version_id"])
-    assert call(s, "contracts?number=" + row["number"])["total"] == 1
-    return {
-        "status": status,
-        "receipt": r,
-        "failed": rejected[0],
-        "inventory": inventory(),
-    }
-
-
-def rollback_create(s, lib):
-    data = document("creation")
-    row = make(1, uuid4().hex, data)
-    path, up = prepare(s, lib, row, data)
-    triggers(True)
-    try:
-        for point in ("contracts", "contract_audit", "sessions"):
-            inject(point)
-            call(s, up + "/submit", "POST", status=(503,))
-            assert call(s, "contracts?number=" + row["number"])["total"] == 0
-            assert current(s, path)["items"][0]["state"] == "staged"
-    finally:
-        triggers(False)
-    r = submit(s, up)
-    wait(s, r["contract_id"], r["version_id"])
-    assert (
-        sql(
-            f"SELECT count(*) FROM contract_audit WHERE contract_id='{UUID(r['contract_id'])}' AND action IN ('contract.created','contract.version_uploaded')"
-        )
-        == "2"
-    )
-    return r
-
-
 if __name__ == "__main__":
     s = token("writer")
     lib = fresh_library()
     path, invalid, issues = preflight(s, lib)
     rights(s, lib, path)
-    print("preflight, mixed success, owner and ACL passed", flush=True)
-    reload_api(commits=2)
-    try:
-        race = compete(s, lib)
-        record = rollback_create(s, lib)
-        save(
-            "batch-faults",
-            {
-                "path": path,
-                "invalid": invalid,
-                "issues": issues,
-                "race": race,
-                "record": record,
-            },
-        )
-        print("number race and all-or-nothing create passed")
-    finally:
-        reload_api()
+    save("batch-preflight", {"path": path, "invalid": invalid, "issues": issues})
+    print("preflight, mixed success, owner and ACL passed")

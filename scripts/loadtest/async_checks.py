@@ -212,10 +212,18 @@ def check(probe, shared):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--list", action="store_true", help="List probes without connecting to the lab"
+    )
     parser.add_argument("--shared", action="store_true")
     parser.add_argument("probes", nargs="*")
     args = parser.parse_args()
-    assert not set(args.probes).difference(PROBES)
+    if args.list:
+        print(*PROBES, sep="\n")
+        return
+    unknown = set(args.probes).difference(PROBES)
+    if unknown:
+        parser.error("Unknown probes: " + ", ".join(sorted(unknown)))
     for probe in args.probes or PROBES:
         idle(args.shared)
         check(probe, args.shared)

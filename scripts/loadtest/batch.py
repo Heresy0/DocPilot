@@ -1,14 +1,12 @@
 """Deterministic input order. Use a fresh namespace and artifact directory per trial."""
 
+import argparse
 import csv
 import json
-import sys
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from io import BytesIO, StringIO
-from threading import Semaphore
 
 import requests
 from lab import LAB, fresh_library
@@ -231,10 +229,10 @@ def settle(s, path, folder, label):
 
 
 def backoff(s, path, method, attempts, *, trace=None, **kwargs):
-    # Mirror uploads.ts. Only a busy transfer or submit may be retried.
+    # Mirror uploads.ts. Retry 429 only for transfer, delegation or dispatch.
     # Keep wall time for cross-request correlation and monotonic durations.
     phase = path.split("?")[0].rsplit("/", 1)[-1]
-    retryable = phase in ("content", "submit", "dispatch", "delegations", "delegation")
+    retryable = phase in ("content", "dispatch", "delegations", "delegation")
     for index in range(3):
         entry = {
             "phase": phase,
@@ -262,80 +260,6 @@ def backoff(s, path, method, attempts, *, trace=None, **kwargs):
         wait_start = time.perf_counter()
         time.sleep(2 * (index + 1))
         entry["wait"] = time.perf_counter() - wait_start
-
-
-def send(s, folder, streams=2, commits=1, start_probes=None, interval_ms=0):
-    from measure import Monitor, snapshot
-
-    assert 0 <= interval_ms <= 3000 and (not interval_ms or streams == 1)
-    snapshot(folder, "initial")
-    request = read(folder, "request")
-    if start_probes:
-        start_probes.set()
-    start = time.time()
-    path, batch = confirm(s, request["payload"], request["headers"])
-    write(
-        folder,
-        "batch",
-        {
-            "path": path,
-            "start": start,
-            "streams": streams,
-            "commits": commits,
-            "interval_ms": interval_ms,
-        },
-    )
-    lock = Semaphore(commits)
-    next_start = 0.0
-
-    def process(it):
-        nonlocal next_start
-        if interval_ms:
-            # Only used by a single sending thread. Never catch up in a burst.
-            time.sleep(max(0, next_start - time.perf_counter()))
-            next_start = time.perf_counter() + interval_ms / 1000
-        t = time.time()
-        up = "uploads/" + it["upload_id"]
-        data = (folder / it["spec"]["filename"]).read_bytes()
-        puts = []
-        trace = []
-        try:
-            received = backoff(s, up + "/content", "PUT", puts, trace=trace, data=data)
-            assert received.ok, received.status_code
-            result = received.json()
-            assert result["sha256"] == sha256(data).hexdigest()
-            staged = time.time()
-            with lock:
-                attempts = []
-                res = backoff(s, up + "/submit", "POST", attempts, trace=trace)
-                assert res.status_code in (202, 422), (it["row_key"], res.status_code)
-                output = res.json()
-                assert res.status_code == 422 or output["state"] == "accepted", output[
-                    "state"
-                ]
-        except Exception:
-            write(
-                folder, "failed-" + it["row_key"], {"start": t, "attempt_trace": trace}
-            )
-            raise
-        row = {
-            "key": it["row_key"],
-            "start": t,
-            "staged": staged,
-            "accepted": time.time(),
-            "response": output,
-            "attempts": attempts,
-            "puts": puts,
-            "attempt_trace": trace,
-        }
-        write(folder, "actual-" + it["row_key"], row)
-        return row
-
-    with Monitor(folder), ThreadPoolExecutor(streams) as pool:
-        timings = list(pool.map(process, batch["items"]))
-    write(folder, "responses", timings)
-    print("submitted", round(time.time() - start, 2), flush=True)
-    check(s, folder)
 
 
 def check(s, folder):
@@ -422,17 +346,24 @@ def reconcile(s, folder):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(
+        description="For asynchronous imports use async_hundred.py <sample> [--shared]."
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("demo")
+    commands.add_parser("prepare")
+    for action in ("check", "reconcile"):
+        commands.add_parser(action).add_argument("folder")
+    args = parser.parse_args()
     s = token("writer")
-    cmd = sys.argv[1]
-    if cmd in ("demo", "prepare"):
+    if args.command == "demo":
+        demo(s, fresh_library())
+    elif args.command == "prepare":
         lib = fresh_library()
-    if cmd == "demo":
-        demo(s, lib)
-    elif cmd == "prepare":
         folder = LAB / ("hundred-" + str(time.time_ns()))
         folder.mkdir()
         print(folder.name, flush=True)
         prepare(s, lib, folder)
     else:
-        folder = LAB / sys.argv[2]
-        {"send": send, "check": check, "reconcile": reconcile}[cmd](s, folder)
+        folder = LAB / args.folder
+        {"check": check, "reconcile": reconcile}[args.command](s, folder)

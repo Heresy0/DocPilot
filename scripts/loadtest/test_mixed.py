@@ -4,8 +4,10 @@ import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
+from uuid import uuid4
 
-import contrast
+import async_benchmark as benchmark
+import async_client
 import requests
 from batch import backoff
 from report import attempt_summary, interactive, pool_mixed
@@ -25,12 +27,12 @@ class MixedTest(unittest.TestCase):
 
     def test_single_operation_with_busy_retries(self):
         trace, sleeps = self.run_request(
-            "uploads/synthetic-session/submit", [429, 429, 202]
+            "uploads/synthetic-session/dispatch", [429, 429, 202]
         )
         self.assertEqual(sleeps, [call(2), call(4)])
         for row, wait in zip(trace, [2, 4, 0], strict=True):
             row.update(wait=wait, elapsed=0.01)
-        summary = attempt_summary([{"attempt_trace": trace}], 60)["phases"]["submit"]
+        summary = attempt_summary([{"attempt_trace": trace}], 60)["phases"]["dispatch"]
         self.assertEqual(summary["operations"], 1)
         self.assertEqual(summary["429"], 2)
         self.assertEqual(summary["attempts"], 3)
@@ -54,7 +56,8 @@ class MixedTest(unittest.TestCase):
         for path, status in [
             ("uploads", 429),
             ("contracts/compare", 429),
-            ("uploads/synthetic-session/submit", 503),
+            ("uploads/synthetic-session/submit", 429),
+            ("uploads/synthetic-session/dispatch", 503),
         ]:
             with self.subTest(path=path):
                 trace, sleeps = self.run_request(path, [status, 200])
@@ -65,10 +68,41 @@ class MixedTest(unittest.TestCase):
         trace = []
         with self.assertRaises(requests.Timeout):
             backoff(
-                session, "uploads/synthetic-session/submit", "POST", [], trace=trace
+                session, "uploads/synthetic-session/dispatch", "POST", [], trace=trace
             )
         self.assertEqual(session.request.call_count, 1)
         self.assertEqual(trace[0]["status"], "timeout")
+
+    def test_only_selected_revisions_are_authorized_and_dispatched(self):
+        batch_id, upload_id = str(uuid4()), str(uuid4())
+        row = {"upload_id": upload_id, "revision": 2, "spec": {"sha256": "a" * 64}}
+        batch = {"id": batch_id, "digest": "b" * 64, "items": [{}, row]}
+        grant = {"upload_id": upload_id, "delegation_id": str(uuid4())}
+        queued = {"items": [{"registration": "queued"}]}
+        with patch.object(
+            async_client, "call", side_effect=[{"items": [grant]}, queued]
+        ) as http:
+            result = async_client.batch_submit(None, batch, [row])
+        self.assertEqual(result, queued)
+        auth, dispatch = http.call_args_list
+        self.assertEqual(auth.args[1:], (f"imports/{batch_id}/delegations", "POST"))
+        self.assertEqual(
+            auth.kwargs["json"],
+            {
+                "confirm": True,
+                "digest": batch["digest"],
+                "items": [{"upload_id": upload_id, "revision": 2, "sha256": "a" * 64}],
+            },
+        )
+        self.assertEqual(dispatch.args[1:], (f"imports/{batch_id}/dispatch", "POST"))
+        self.assertEqual(dispatch.kwargs["status"], (202,))
+        self.assertEqual(
+            dispatch.kwargs["json"],
+            {
+                "digest": batch["digest"],
+                "items": [grant | {"revision": 2}],
+            },
+        )
 
     def test_pooled_windows_exclude_gaps_and_preserve_long_tail(self):
         def samples(folder, _mode):
@@ -93,30 +127,36 @@ class MixedTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             pool_mixed(["mixed-1", "mixed-1"])
 
-    def test_keep_service_on_interrupted_trial(self):
-        command = ["contrast.py", "hundred-offline", "1/1", "--mixed", "--keep-service"]
+    def test_interrupted_backlog_reopens_batch_gates(self):
         with (
-            patch("sys.argv", command),
-            patch.object(contrast, "trial", side_effect=TimeoutError()) as trial,
-            patch.object(contrast, "reload_api") as reload_api,
+            patch.object(benchmark, "gate") as gate,
+            patch.object(benchmark, "batch_run", side_effect=TimeoutError()),
+            self.assertRaises(TimeoutError),
         ):
-            with self.assertRaises(TimeoutError):
-                contrast.main()
-            self.assertTrue(trial.call_args.args[-1])
-            reload_api.assert_not_called()
+            benchmark.prepare_backlog("library", None, [])
+        self.assertEqual(
+            gate.call_args_list,
+            [
+                call(batch_consume=False, batch_publish=False),
+                call(batch_consume=True, batch_publish=True),
+            ],
+        )
 
-    def test_keep_service_refuses_configuration_mismatch(self):
+    def test_mismatched_sources_stop_before_login_or_gate_changes(self):
+        flow = {
+            "document_owner": "go",
+            "import_writer": "shared",
+            "document_writer": "legacy",
+        }
         with (
-            patch.object(contrast, "run", return_value="2\n1\noff\n") as run,
-            patch.object(contrast, "reload_api") as reload_api,
-            patch.object(contrast, "token") as login,
+            patch.object(benchmark, "sql", side_effect=["on", "0"]),
+            patch.object(benchmark, "query", return_value=[flow]),
+            patch.object(benchmark, "gate") as gate,
+            patch.object(benchmark, "token") as login,
         ):
-            with self.assertRaises(RuntimeError):
-                contrast.trial(None, 1, 1, True, keep_service=True)
-            self.assertEqual(
-                run.call_args.args[0][:4], ["exec", "-T", "uploads", "printenv"]
-            )
-            reload_api.assert_not_called()
+            with self.assertRaises(AssertionError):
+                benchmark.run(None, "backlog", 3, 20)
+            gate.assert_not_called()
             login.assert_not_called()
 
     def test_pre_trace_reports_do_not_guess(self):

@@ -4,11 +4,7 @@ import json
 import re
 from uuid import UUID
 
-from atomic import inject, triggers
 from lab import query, run, sql
-from probe import call, create, document, save, spec, token, wait
-from recovery import inventory
-from single import stage, submit, verify
 
 
 def mutate(path, action):
@@ -71,90 +67,3 @@ else:
     raise ValueError(mode)
 """
     run(["exec", "-T", "api", "python", "-c", code, key, mode])
-
-
-def unavailable(s, path):
-    run(["stop", "contract-originals"])
-    try:
-        call(s, path + "/submit", "POST", status=(503,))
-        assert call(s, path)["state"] == "staged"
-    finally:
-        run(["up", "-d", "--no-deps", "--no-build", "--wait", "contract-originals"])
-
-
-def faults():
-    s = token("writer")
-    lib = call(s, "contract-libraries")[0]["id"]
-    report = {}
-    for case in ("newer", "missing", "unavailable", "formal"):
-        data = document("storage-" + case)
-        cid = create(s, lib)
-        path = stage(s, spec(lib, cid, data), data)
-        if case == "unavailable":
-            unavailable(s, path)
-        elif case == "formal":
-            triggers(True)
-            try:
-                inject("contract_versions")
-                call(s, path + "/submit", "POST", status=(503,))
-            finally:
-                triggers(False)
-            uid = str(UUID(path.split("/")[1]))
-            diff = inventory()
-            assert {
-                d["kind"] for d in diff["differences"] if d.get("session") == uid
-            } == {"deferred_formal", "deferred_local"}
-            report["rollback"] = diff
-            mutate(path, case)
-            call(s, path + "/submit", "POST", status=(503,))
-            assert call(s, path)["registration"] == "quarantined"
-            assert not call(s, "contracts/" + cid)["versions"]
-            call(s, path + "/submit", "POST", status=(409,))
-            report["quarantine"] = inventory()
-            assert any(
-                d["kind"] == "check_quarantined" and d.get("session") == uid
-                for d in report["quarantine"]["differences"]
-            )
-            continue
-        else:
-            mutate(path, case)
-        if case == "missing":
-            call(s, path + "/submit", "POST", status=(409,))
-            state = call(s, path)
-            assert state["transfer"] == "waiting" and not state.get("receipt")
-            assert not call(s, "contracts/" + cid)["versions"]
-            call(s, path + "/content", "PUT", data=data)
-        result = submit(s, path)
-        wait(s, cid, result["version_id"])
-        root = verify(s, result, data)
-        report[case] = result
-        if case == "newer":
-            local(result, "corrupt")
-            call(s, root + "/file", status=(503,))
-            local(result, "assert")
-            corrupt = inventory()
-            assert any(
-                d["kind"] == "local_corrupt"
-                and d.get("version") == result["version_id"]
-                for d in corrupt["differences"]
-            )
-            local(result, "missing")
-            missing = inventory()
-            assert any(
-                d["kind"] == "local_missing"
-                and d.get("version") == result["version_id"]
-                for d in missing["differences"]
-            )
-            verify(s, result, data)
-            local(result, "compare")
-            report["corruption"] = corrupt
-            report["missing_local"] = missing
-        print(case, "recovered", flush=True)
-    save("storage-faults", report)
-    print(
-        "missing stage, version substitution, missing local, local corruption, unavailable bucket, formal mismatch passed"
-    )
-
-
-if __name__ == "__main__":
-    faults()

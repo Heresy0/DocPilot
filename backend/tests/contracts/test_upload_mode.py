@@ -5,11 +5,11 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from backend.app.contracts.upload_mode import require_legacy_writer, writer_mode
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.api.frontend import browser_settings
+from backend.app.contracts.upload_mode import require_legacy_writer, writer_mode
 
 
 def postgres():
@@ -18,7 +18,7 @@ def postgres():
     return session
 
 
-@pytest.mark.parametrize("mode", ["go", "paused", None])
+@pytest.mark.parametrize("mode", ["go", "async", "paused", None])
 def test_legacy_rejected_even_when_called_directly(monkeypatch, mode):
     monkeypatch.setenv("CONTRACT_UPLOAD_MANAGED", "1")
     db = postgres()
@@ -70,7 +70,7 @@ def test_login_config_still_available_without_a_verified_writer(monkeypatch):
     state = SimpleNamespace(
         settings=settings, database_session_factory=lambda: nullcontext(db)
     )
-    request = SimpleNamespace(app=SimpleNamespace(state=state), scope={})
+    request = Request({"type": "http", "app": SimpleNamespace(state=state)})
     config = browser_settings(request)
     assert (
         config["issuer"] == settings.oidc_issuer and config["client_id"] == "contracts"

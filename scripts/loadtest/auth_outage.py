@@ -1,20 +1,13 @@
 """Exercise token expiry and dependency failures in the private synthetic realm."""
 
-import argparse
 import base64
 import json
 import os
 import subprocess
 import time
-from uuid import UUID
 
 import requests
-from atomic import tally
-from lab import KC, LAB, ROOT, fresh_library, run, sql, wait_uploads
-from permissions import pause_acceptance, redact, resume_acceptance
-from probe import WEB, call, create, document, save, spec, token, wait
-from serial import reload_api
-from single import stage, submit
+from lab import KC, LAB, ROOT
 
 
 def short_lived():
@@ -111,106 +104,3 @@ def verify_jwks_recovery(s):
     )
     assert "--- PASS: TestIsolatedJWKSRecovery" in result.stdout
     print("Go middleware rejected a cold JWKS 503 and recovered the original subject")
-
-
-def jwks_outage(s, path, cid):
-    override = LAB / "jwks-outage.yml"
-    override.write_text("""services:
-  uploads:
-    environment:
-      CONTRACT_OIDC_JWKS_URL: http://keycloak:1/unavailable
-""")
-    try:
-        run(
-            [
-                "-f",
-                str(override),
-                "up",
-                "-d",
-                "--no-deps",
-                "--no-build",
-                "--force-recreate",
-                "uploads",
-            ]
-        )
-        wait_uploads()
-        redact(s, path, status=(401, 503))
-        redact(s, path + "/submit", "POST", status=(401, 503))
-        assert not call(s, "contracts/" + cid)["versions"]
-    finally:
-        reload_api()
-
-
-def main(keep_service):
-    s = token("writer")
-    lib = fresh_library()
-    cid = create(s, lib)
-    data = document("outage")
-    path = stage(s, spec(lib, cid, data), data)
-    uid = str(UUID(path.split("/")[1]))
-    # Hold the final UPDATE until a previously verified access token expires.
-    # The transaction must roll back even though file I/O already succeeded.
-    pause_acceptance(uid)
-    try:
-        short = short_lived()
-        for _ in range(40):
-            if short.get(WEB + "/api/" + path, timeout=5).status_code == 200:
-                break
-            time.sleep(0.25)
-        else:
-            raise RuntimeError("short token did not become valid")
-        redact(short, path + "/submit", "POST", status=(401,))
-        assert set(tally(cid, uid).values()) == {0}
-        assert (
-            sql(f"""SELECT s.state='staged' AND s.failure=401 AND c.verified IS NOT NULL
-                       FROM uploads.sessions s JOIN uploads.candidates c ON c.session_id=s.id
-                       WHERE s.id='{uid}'""")
-            == "t"
-        )
-    finally:
-        resume_acceptance()
-    redact(short, path, status=(401,))
-    redact(short, path + "/submit", "POST", status=(401,))
-    call(short, "contracts/" + cid, status=(401,))
-    try:
-        sql(
-            "REVOKE EXECUTE ON FUNCTION uploads.can_edit(uuid,uuid,uuid,boolean) FROM upload_app"
-        )
-        redact(s, path, status=(503,))
-        redact(s, path + "/submit", "POST", status=(503,))
-    finally:
-        sql(
-            "GRANT EXECUTE ON FUNCTION uploads.can_edit(uuid,uuid,uuid,boolean) TO upload_app"
-        )
-    assert not call(s, "contracts/" + cid)["versions"]
-    if keep_service:
-        verify_jwks_recovery(s)
-        assert set(tally(cid, uid).values()) == {0}
-    else:
-        jwks_outage(s, path, cid)
-    record = submit(s, path)
-    assert record["number"] == 1
-    assert wait(s, cid, record["version_id"])["state"] == "ready"
-    assert submit(s, path)["task_id"] == record["task_id"]
-    assert set(tally(cid, uid).values()) == {1}
-    save(
-        "auth-outage",
-        {
-            "expired": True,
-            "expired_before_commit": True,
-            "jwks": None if keep_service else True,
-            "middleware_jwks_503_then_recovery": True if keep_service else None,
-            "acl": True,
-            "recovery": record,
-        },
-    )
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--keep-service",
-        action="store_true",
-        help="use an offline Go build to test JWKS failure without replacing the API container",
-    )
-    main(parser.parse_args().keep_service)

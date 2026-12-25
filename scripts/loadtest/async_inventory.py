@@ -7,7 +7,12 @@ from collections import Counter
 from async_drill import depths
 from lab import PROJECT, query, run, sql
 from probe import save
-from recovery import inventory
+
+
+def inventory():
+    return json.loads(
+        run(["run", "--rm", "--no-deps", "-T", "reconcile"], capture=True)
+    )
 
 
 def events():

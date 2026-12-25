@@ -2,7 +2,7 @@
 
 在同一工作台里管理合同版本，按公司比较付款期限、违约责任、续约和解除条件。每个结论可以回到具体的合同、版本和原文位置。
 
-[开发指南](docs/DEVELOPMENT.md) · [架构与五阶段清单](docs/architecture/contract-platform.md) · [从空环境部署](docs/deployment/README.md) · [运行维护](docs/deployment/operations.md) · [评测与限制](docs/evaluation/quality.md) · [持续集成](.github/workflows/contracts-ci.yml)
+[开发指南](docs/DEVELOPMENT.md) · [架构与五阶段清单](docs/architecture/contract-platform.md) · [脚本索引](scripts/README.md) · [从空环境部署](docs/deployment/README.md) · [运行维护](docs/deployment/operations.md) · [评测与限制](docs/evaluation/quality.md) · [持续集成](.github/workflows/contracts-ci.yml)
 
 [原生 Web 前端](frontend/README.md)使用 Vite、TypeScript 和 HTML/CSS 独立构建。Caddy 托管静态资源，将业务请求和登录配置转发到内网 FastAPI。合同权限、版本选择和原件读取由后端校验。见 [32 项功能对照](docs/design/frontend.md)与[部署及回退](docs/deployment/frontend.md)。
 

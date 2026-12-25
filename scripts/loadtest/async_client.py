@@ -52,9 +52,7 @@ def register(s, path):
     return accepted(s, path)
 
 
-def bulk(s, batch, selected=None):
-    path = "imports/" + str(UUID(batch["id"]))
-    rows = selected if selected is not None else batch["items"]
+def delegation_request(s, batch, rows):
     operations = [
         {
             "upload_id": r["upload_id"],
@@ -64,11 +62,14 @@ def bulk(s, batch, selected=None):
         }
         for r in rows
     ]
+    return {"confirm": True, "digest": batch["digest"], "items": operations}
+
+
+def bulk(s, batch, selected=None):
+    path = "imports/" + str(UUID(batch["id"]))
+    rows = selected if selected is not None else batch["items"]
     grants = call(
-        s,
-        path + "/delegations",
-        "POST",
-        json={"confirm": True, "digest": batch["digest"], "items": operations},
+        s, path + "/delegations", "POST", json=delegation_request(s, batch, rows)
     )
     keys = {x["upload_id"]: x["delegation_id"] for x in grants["items"]}
     return path, {

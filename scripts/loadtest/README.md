@@ -2,6 +2,27 @@
 
 在本工作树根目录运行。所有命令仅适用于本机合成数据。参考[服务与切换说明](../../services/go/README.md)、[接口](../../api-contracts/uploads.md)、[前三阶段基线](../../docs/architecture/go-upload-results.md)和[第四阶段结果](../../docs/architecture/go-resumable-results.md)。不要用仓库根目录的默认 Compose 或正式服务验证。
 
+## 先选入口
+
+以下三条命令只列出当前探针或检查离线逻辑，无需登录、启动容器或初始化实验。
+
+```powershell
+python -B scripts/loadtest/async_checks.py --list
+python -B scripts/loadtest/test_mixed.py
+python -B scripts/loadtest/async_analysis_test.py
+```
+
+| 目的 | 入口与注意事项 |
+| --- | --- |
+| 初始化、环境自检 | [lab.py](lab.py) 和 [environment.py](environment.py)，已有实验跳过初始化 |
+| 异步回归和权限检查 | [async_checks.py](async_checks.py)，按下方 5A 或 5B 选择参数。MinIO、AMQP 和 Chrome 由运行器直接调度 |
+| 暂存、分片与历史修订专项 | [resumable.py](resumable.py)、[parts_recovery.py](parts_recovery.py)、[history_retry.py](history_retry.py)。分片恢复会中断隔离上传服务 |
+| 清单和容量边界 | [batch_faults.py](batch_faults.py)、[limits.py](limits.py)、[quota.py](quota.py)。配额实验会执行清理，需单独的空闲实验 |
+| 清理专项 | [stage_check.py](stage_check.py) 使用本轮 stage1 样本，[parts_cleanup.py](parts_cleanup.py) 使用指定的分片样本。这两项会访问暂存对象，执行前核对样本归属 |
+| 百份回归 | [batch.py](batch.py) 保留造数和复核命令。[async_hundred.py](async_hundred.py) 从合成样本发起异步登记和逐行对账 |
+| 性能与盘点 | [async_benchmark.py](async_benchmark.py) 采样，[async_ledger.py](async_ledger.py) 核对清单，[async_report.py](async_report.py) 汇总，[async_inventory.py](async_inventory.py) 复核事件和原件 |
+| 投递切换与回退 | [relay_handover.py](relay_handover.py)、[shared_handoff.py](shared_handoff.py)、[async_rollback.py](async_rollback.py) 分别验证 Relay 交接、事件表切换与同步回退 |
+
 ## 环境边界
 
 [lab.py](lab.py) 固定使用本机 Docker Desktop 的 desktop-linux 上下文、项目 `dp-async-f6b8572`、工作树的 `tmp/go-reg-lab/lab.env`、显式的四个 Compose 文件和 local-oidc、local-redis、hybrid-fixture 三个 profile。上传覆盖文件是 [compose.upload-lab.yaml](../../deploy/compose/compose.upload-lab.yaml)。只有前端和 Keycloak 映射到回环端口 31842、31843。Go、Python、数据库、合同 MinIO、RabbitMQ、Redis、Milvus、etcd、向量存储 MinIO 和模型替身位于内部网络。原有文档 Worker 在隔离环境套用 [profile_documents.py](profile_documents.py) 记录向量调用与 Milvus 的耗时、调用数、字节数，不产生新的服务。
@@ -18,6 +39,17 @@
 ## 第四阶段
 
 在 f8601d0 的独立树中查看当时的同步脚本、复测步骤与 [第四阶段结果](../../docs/architecture/go-resumable-results.md)。该项目和端口保持原样。回退联测仅在第五阶段实验网络加载旧 Linux 二进制，不使用该树的中间件。
+
+### 历史脚本索引
+
+当前 Go API 的 [旧提交入口](../../services/go/internal/uploads/submit.go) 固定返回 409。新任务需先授权再派发，收到 202 后等到登记回执才算成功。旧脚本依赖当时的二进制、数据库和项目名，按下表回看对应版本。单独复制旧脚本到当前实验可能导致误判或误操作。
+
+| 旧实验 | 历史入口 | 当前对应检查 |
+| --- | --- | --- |
+| 早期分库盘点与回执复查 | [前三阶段](https://github.com/Heresy0/DocPilot/tree/f6b85722e977a8cd739cccfb5bb1537938375ac1/scripts/loadtest) 的 `legacy.py`、`replay.py` | 原件与事件用 `async_inventory.py`，历史版本引用用 `history.py` |
+| 同步写入、故障和开关 | 同一提交的 `atomic.py`、`cutover.py`、`downstream.py`、`pressure.py`、`recovery.py`、`switches.py` | 当前事务、恢复与隔离用 `async_checks.py`，同步二进制回退用 `async_rollback.py` |
+| 同步性能对照 | 同一提交的 `serial.py`、`mixed.py`、`contrast.py` 和 `batch.py send` | 当前三组测量用 `async_benchmark.py`，早期报告仍可用 [report.py](report.py) 读取 |
+| 分片与历史迁移同步基线 | [第四阶段实验说明](https://github.com/Heresy0/DocPilot/blob/f8601d05e0831514159dde7fd35f2bd347d857e2/scripts/loadtest/README.md) | 当前专项见上表，原有报告仅适用于当时版本 |
 
 ## 准备与启动
 
@@ -159,4 +191,4 @@ python scripts/loadtest/lab.py stop
 
 若系统时钟回拨，确认时间可能早于可投递时间。逐项对账和盘点均保留严格时间断言，在输出业务核对和双副本证据后报告失败。按事件 ID 比对主库提交、原始投递日志、任务与代次，单独记录时钟异常。不得修订主库时间戳来消除历史失败。
 
-清理按每次最多 500 个会话执行，按需重复预览与应用。盘点只读，故障注入产生的未引用候选和隔离项需与已登记版本分开统计。停止仅针对指定实验，保留卷、镜像和原始结果。不要执行 down -v 或全局清理。历史分库检查脚本 legacy.py 仅针对上次已停用的合成实验，常规验收无需运行。
+清理按每次最多 500 个会话执行，按需重复预览与应用。盘点只读，故障注入产生的未引用候选和隔离项需与已登记版本分开统计。停止仅针对指定实验，保留卷、镜像和原始结果。不要执行 down -v 或全局清理。

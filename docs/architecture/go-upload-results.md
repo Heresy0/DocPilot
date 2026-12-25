@@ -6,9 +6,9 @@
 | --- | --- |
 | 模块图、登记事务、运行参数和迁移回退步骤 | [Go 服务说明](../../services/go/README.md) |
 | 幂等键、请求体、状态、错误码及恢复方式 | [HTTP 和单项执行契约](../../api-contracts/uploads.md) |
-| 本地启动、关闭、故障注入顺序 | [隔离实验说明](../../scripts/loadtest/README.md) |
+| 本地启动、关闭、故障注入顺序 | [隔离实验说明](https://github.com/Heresy0/DocPilot/blob/f6b85722e977a8cd739cccfb5bb1537938375ac1/scripts/loadtest/README.md) |
 | 全量清单、版本、事件、引用及修正后状态 | [100 行对账表](go-upload-rows.csv) |
-| 按实验目录汇总的时延、流量、采样与错误 | [早期脱敏指标](go-upload-metrics.json)、[限额内混跑](go-upload-mixed.json)及[汇总脚本](../../scripts/loadtest/report.py) |
+| 按实验目录汇总的时延、流量、采样与错误 | [早期脱敏指标](go-upload-metrics.json)、[限额内混跑](go-upload-mixed.json)及[汇总脚本](https://github.com/Heresy0/DocPilot/blob/f6b85722e977a8cd739cccfb5bb1537938375ac1/scripts/loadtest/report.py) |
 
 ## 变更范围
 
@@ -21,7 +21,7 @@
 
 独立 Compose 项目 `dp-reg-9ad212b`，仅回环 29842 和 29843。使用 PostgreSQL、私有双桶 MinIO、Keycloak 合成 realm、RabbitMQ、Redis、Milvus、etcd、既有 Python Relay、文档 Worker 和内网模型替身。Go 测试容器 GOMAXPROCS=2、GOMEMLIMIT=92 MiB、硬限制 128 MiB，数据库连接池 8。Docker Desktop 与其他项目共享资源，未改全局配置。API 的文件上限为 20 MiB。显式 Compose 清单离线核实 23 个服务定义，包含初始化、探针和管理命令，8 个卷均以独立项目名为前缀。
 
-1. 隔离库实际为 `contracts`，同一数据库中存在 public 和 uploads，应用账号为 `upload_app`。Go 不连接历史实验的 upload_lab。各角色和授权由 [db.sql](../../scripts/loadtest/db.sql)、[迁移](../../services/go/migrations/)与[授权脚本](../../services/go/roles.sql)建立。清理角色不能登记合同，应用角色不能改 ACL、已发布指针和 Relay 投递状态。
+1. 隔离库实际为 `contracts`，同一数据库中存在 public 和 uploads，应用账号为 `upload_app`。Go 不连接历史实验的 upload_lab。各角色和授权由 [db.sql](https://github.com/Heresy0/DocPilot/blob/f6b85722e977a8cd739cccfb5bb1537938375ac1/scripts/loadtest/db.sql)、[迁移](../../services/go/migrations/)与[授权脚本](../../services/go/roles.sql)建立。清理角色不能登记合同，应用角色不能改 ACL、已发布指针和 Relay 投递状态。
 2. 暂存、原件写入、摘要验证均在业务事务外进行。先短事务领取，再保存候选键和版本证明。业务事务重新检查身份、授权链、模式、行修订、操作指纹及执行代次，锁定或创建合同。由 [contracts.Register](../../services/go/internal/contracts/register.go) 使用传入的 pgx.Tx 分配版本并写审计、任务、Outbox。[调用方](../../services/go/internal/uploads/transaction.go) 在同一事务写入会话受理结果。唯一约束和行锁共同处理竞争。已受理重放只读取原结果。
 3. PostgreSQL 触发器记录了同一事务号和后端进程。新版本为 pending，任务 queued / parse，初始尝试 0、上限 3。contract_outbox 初始事件有独立 UUID，kind=index，关联同一 task_id。Go 只推进 latest_version_no。复用时不追加事件，待复核和乱序完成均由原发布逻辑保护当前版本。
 4. 停用的旧分库实验只读核对了 179 项历史回执，含 167 项已受理和 12 项原未知结果，均与租户、用户、目标、摘要、大小、版本及任务一致。记录位于 `tmp/upload-lab/legacy-check-1797770904091285200.json`。保留原实验卷和历史迁移。本次同库实验从独立空库建立，没有跨库搬运或重放历史数据。
@@ -150,7 +150,7 @@ Go 比旧路径多一轮暂存写入与读取。原生摘要省掉一次正式�
 | 2 / 2 | 3.660 | 0.094 | 106.266 | 116.284 | 123.312 | 43.79 | 19.93 |
 | 2 / 1 复测 | 4.066 | 0.100 | 89.270 | 95.718 | 105.767 | 51.06 | 21.30 |
 
-前 3 行对应时间戳 1797773394158400700、1797773573059178900 和 1797773733759764500。对照由 [contrast.py](../../scripts/loadtest/contrast.py) 调整隔离上传服务的两个并发上限，同时限定发送线程和提交槽位。两路登记在这一轮缩短了提交窗口，队列高点升至 89，最后就绪更晚。保持默认最多两路传输与一路登记，浏览器按行推进。本表是同机有限轮次的观测，受缓存、索引和共享资源波动影响，无法据此确定稳定容量。
+前 3 行对应时间戳 1797773394158400700、1797773573059178900 和 1797773733759764500。对照由 [contrast.py](https://github.com/Heresy0/DocPilot/blob/f6b85722e977a8cd739cccfb5bb1537938375ac1/scripts/loadtest/contrast.py) 调整隔离上传服务的两个并发上限，同时限定发送线程和提交槽位。两路登记在这一轮缩短了提交窗口，队列高点升至 89，最后就绪更晚。保持默认最多两路传输与一路登记，浏览器按行推进。本表是同机有限轮次的观测，受缓存、索引和共享资源波动影响，无法据此确定稳定容量。
 
 ## 混合负载与恢复验收
 
@@ -222,9 +222,9 @@ Go 比旧路径多一轮暂存写入与读取。原生摘要省掉一次正式�
 
 ## 恢复后的权限与浏览器验收
 
-[权限联测](../../scripts/loadtest/permissions.py)用独立 Keycloak 实例及现有合成租户跑通 17 项。一个 sub 故意对应两个租户的本地用户时，Go 获取、提交以及 Python 详情均返回 403。取消歧义后原会话仍可查询。上传过程中、暂存完成后及正式原件保存后撤权均阻止新版本。授权行锁竞争试验通过 `pg_blocking_pids` 确认读者降级在等待登记事务。本次原操作返回 202，降级后不可见，恢复编辑权限后重放仍只有一个版本和任务。
+[权限联测](https://github.com/Heresy0/DocPilot/blob/f6b85722e977a8cd739cccfb5bb1537938375ac1/scripts/loadtest/permissions.py)用独立 Keycloak 实例及现有合成租户跑通 17 项。一个 sub 故意对应两个租户的本地用户时，Go 获取、提交以及 Python 详情均返回 403。取消歧义后原会话仍可查询。上传过程中、暂存完成后及正式原件保存后撤权均阻止新版本。授权行锁竞争试验通过 `pg_blocking_pids` 确认读者降级在等待登记事务。本次原操作返回 202，降级后不可见，恢复编辑权限后重放仍只有一个版本和任务。
 
-[时限与故障测试](../../scripts/loadtest/auth_outage.py)用 5 秒访问令牌进入登记，在会话写受理结果后延时 6 秒。提交前身份过期返回 401，最新号、生效号、版本、任务、事件、审计及受理数均为零。会话回到 staged，已核验候选保留。撤掉授权函数执行权限时查询和提交均为 503。恢复后同会话只建立 V1，原任务就绪且重放 ID 一致。
+[时限与故障测试](https://github.com/Heresy0/DocPilot/blob/f6b85722e977a8cd739cccfb5bb1537938375ac1/scripts/loadtest/auth_outage.py)用 5 秒访问令牌进入登记，在会话写受理结果后延时 6 秒。提交前身份过期返回 401，最新号、生效号、版本、任务、事件、审计及受理数均为零。会话回到 staged，已核验候选保留。撤掉授权函数执行权限时查询和提交均为 503。恢复后同会话只建立 V1，原任务就绪且重放 ID 一致。
 
 原完整容器的 JWKS 错误地址故障记录保留，没有为复测替换运行容器。本次用[同一个 Go 鉴权中间件](../../services/go/internal/platform/identity_lab_test.go)、合成用户真实令牌和隔离 Keycloak 公钥，在测试进程内先模拟 JWKS 503。首次请求被拒绝，未进入业务处理，恢复后同一验证器按原 sub 通过一次。令牌通过标准输入传入，未持久化。另核对 11 项数据库状态与最小权限，包括正式发布指针、Relay 状态、权限表保护、只读盘点和清理角色、合成账号授权恢复、无遗留测试触发器。证据为 `permissions-1797784017401319600.json`、`auth-outage-1797784039487951300.json` 和 `post-permissions-1797784040584602500.json`。
 
